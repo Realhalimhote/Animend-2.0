@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Architectural editorial A monogram -->
+    <path
+        android:fillColor="#FFF1F0ED"
+        android:pathData="M54,28 L33,78 L41.5,78 L46.8,64.5 L61.2,64.5 L66.5,78 L75,78 L54,28 Z M49.5,57.5 L54,45.5 L58.5,57.5 Z" />
+    <!-- Restrained crimson hanko seal accent -->
+    <path
+        android:fillColor="#FFA8323E"
+        android:pathData="M67,33 m-5.5,0 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0" />
+</vector>

@@ -1,0 +1,202 @@
+package com.example.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.sqlite.db.SupportSQLiteQuery
+import com.example.data.local.entity.AnimeEntity
+import com.example.data.local.entity.WatchlistEntryEntity
+import kotlinx.coroutines.flow.Flow
+
+data class AnimeSummaryTuple(
+    val animeId: Int,
+    val title: String,
+    val englishTitle: String?,
+    val japaneseTitle: String?,
+    val type: String?,
+    val year: Int?,
+    val score: Double?,
+    val rank: Int?,
+    val popularity: Int?,
+    val genresCsv: String,
+    val themesCsv: String,
+    val studiosCsv: String,
+    val coverUrl: String?
+)
+
+data class AnimeCandidateTuple(
+    val animeId: Int,
+    val title: String,
+    val englishTitle: String?,
+    val japaneseTitle: String?,
+    val synopsis: String?,
+    val type: String?,
+    val year: Int?,
+    val score: Double?,
+    val rank: Int?,
+    val popularity: Int?,
+    val genresCsv: String,
+    val themesCsv: String,
+    val demographicsCsv: String,
+    val studiosCsv: String,
+    val coverUrl: String?
+)
+
+data class WatchlistJoinedTuple(
+    val animeId: Int,
+    val title: String,
+    val englishTitle: String?,
+    val japaneseTitle: String?,
+    val type: String?,
+    val year: Int?,
+    val score: Double?,
+    val rank: Int?,
+    val popularity: Int?,
+    val genresCsv: String,
+    val themesCsv: String,
+    val studiosCsv: String,
+    val coverUrl: String?,
+    val status: String,
+    val isFavourite: Boolean,
+    val userRating: Int?,
+    val updatedAt: Long
+)
+
+@Dao
+interface AnimeDao {
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertBatch(items: List<AnimeEntity>)
+
+    @Query("SELECT COUNT(*) FROM anime")
+    suspend fun getAnimeCount(): Int
+
+    @Query("SELECT * FROM anime WHERE animeId = :animeId LIMIT 1")
+    suspend fun getAnimeById(animeId: Int): AnimeEntity?
+
+    @Query("SELECT * FROM anime WHERE animeId = :animeId LIMIT 1")
+    fun observeAnimeById(animeId: Int): Flow<AnimeEntity?>
+
+    @Query("UPDATE anime SET coverUrl = :coverUrl WHERE animeId = :animeId")
+    suspend fun updateCoverUrl(animeId: Int, coverUrl: String)
+
+    @Query(
+        """
+        SELECT animeId, title, englishTitle, japaneseTitle, type, year, score, rank, popularity,
+               genresCsv, themesCsv, studiosCsv, coverUrl
+        FROM anime
+        WHERE popularity IS NOT NULL AND popularity > 0
+          AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+        ORDER BY popularity ASC
+        LIMIT :limit
+        """
+    )
+    fun observePopularAnime(limit: Int = 20): Flow<List<AnimeSummaryTuple>>
+
+    @Query(
+        """
+        SELECT animeId, title, englishTitle, japaneseTitle, type, year, score, rank, popularity,
+               genresCsv, themesCsv, studiosCsv, coverUrl
+        FROM anime
+        WHERE score IS NOT NULL AND scoredBy IS NOT NULL AND scoredBy >= 5000
+          AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+        ORDER BY score DESC, scoredBy DESC
+        LIMIT :limit
+        """
+    )
+    fun observeTopRatedAnime(limit: Int = 20): Flow<List<AnimeSummaryTuple>>
+
+    @Query(
+        """
+        SELECT animeId, title, englishTitle, japaneseTitle, type, year, score, rank, popularity,
+               genresCsv, themesCsv, studiosCsv, coverUrl
+        FROM anime
+        WHERE year IS NOT NULL AND year <= :maxYear AND popularity IS NOT NULL AND popularity > 0
+          AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+        ORDER BY year DESC, popularity ASC
+        LIMIT :limit
+        """
+    )
+    fun observeRecentAnime(maxYear: Int = 2026, limit: Int = 20): Flow<List<AnimeSummaryTuple>>
+
+    @Query(
+        """
+        SELECT animeId, title, englishTitle, japaneseTitle, type, year, score, rank, popularity,
+               genresCsv, themesCsv, studiosCsv, coverUrl
+        FROM anime
+        WHERE genresToken LIKE '%|' || :genre || '|%'
+          AND score IS NOT NULL
+          AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+        ORDER BY CASE WHEN popularity IS NULL OR popularity <= 0 THEN 999999 ELSE popularity END ASC
+        LIMIT :limit
+        """
+    )
+    fun observeByGenre(genre: String, limit: Int = 18): Flow<List<AnimeSummaryTuple>>
+
+    @Query(
+        """
+        SELECT animeId, title, englishTitle, japaneseTitle, type, year, score, rank, popularity,
+               genresCsv, themesCsv, studiosCsv, coverUrl
+        FROM anime
+        WHERE rank IS NOT NULL AND rank BETWEEN 150 AND 2500
+          AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+        ORDER BY score DESC, members DESC
+        LIMIT :limit
+        """
+    )
+    fun observeContinueExploring(limit: Int = 18): Flow<List<AnimeSummaryTuple>>
+
+    @RawQuery
+    suspend fun searchDiscoverPaged(query: SupportSQLiteQuery): List<AnimeSummaryTuple>
+
+    @RawQuery
+    suspend fun queryRecommendationCandidates(query: SupportSQLiteQuery): List<AnimeCandidateTuple>
+
+    @Query("SELECT DISTINCT genresCsv FROM anime WHERE genresCsv != ''")
+    suspend fun getAllGenresCsv(): List<String>
+
+    @Query("SELECT DISTINCT themesCsv FROM anime WHERE themesCsv != ''")
+    suspend fun getAllThemesCsv(): List<String>
+
+    @Query("SELECT DISTINCT demographicsCsv FROM anime WHERE demographicsCsv != ''")
+    suspend fun getAllDemographicsCsv(): List<String>
+
+    @Query("SELECT studiosCsv FROM anime WHERE studiosCsv != ''")
+    suspend fun getAllStudiosCsv(): List<String>
+
+    @Query("SELECT DISTINCT type FROM anime WHERE type IS NOT NULL AND type != '' ORDER BY type ASC")
+    suspend fun getDistinctTypes(): List<String>
+
+    @Query("SELECT DISTINCT year FROM anime WHERE year IS NOT NULL AND year BETWEEN 1960 AND 2027 ORDER BY year DESC")
+    suspend fun getDistinctYears(): List<Int>
+}
+
+@Dao
+interface WatchlistDao {
+
+    @Query(
+        """
+        SELECT a.animeId, a.title, a.englishTitle, a.japaneseTitle, a.type, a.year, a.score, a.rank,
+               a.popularity, a.genresCsv, a.themesCsv, a.studiosCsv, a.coverUrl,
+               w.status, w.isFavourite, w.userRating, w.updatedAt
+        FROM watchlist_entries w
+        INNER JOIN anime a ON a.animeId = w.animeId
+        ORDER BY w.updatedAt DESC
+        """
+    )
+    fun observeAllWatchlistItems(): Flow<List<WatchlistJoinedTuple>>
+
+    @Query("SELECT * FROM watchlist_entries WHERE animeId = :animeId LIMIT 1")
+    fun observeEntry(animeId: Int): Flow<WatchlistEntryEntity?>
+
+    @Query("SELECT * FROM watchlist_entries WHERE animeId = :animeId LIMIT 1")
+    suspend fun getEntry(animeId: Int): WatchlistEntryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEntry(entry: WatchlistEntryEntity)
+
+    @Query("DELETE FROM watchlist_entries WHERE animeId = :animeId")
+    suspend fun deleteEntry(animeId: Int)
+}

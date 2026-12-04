@@ -1,0 +1,51 @@
+<resources>
+    <string name="app_name">AniMend</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_watchlist">Watchlist</string>
+    <string name="nav_profile">Profile</string>
+
+    <string name="import_title">Indexing Archive</string>
+    <string name="import_subtitle">Preparing your offline anime catalog for instant discovery and recommendations.</string>
+    <string name="import_retry">Retry Import</string>
+
+    <string name="onboarding_kicker">CURATION</string>
+    <string name="onboarding_title">Refine your tastes</string>
+    <string name="onboarding_subtitle">Select genres and themes you gravitate toward to shape your opening recommendations.</string>
+    <string name="onboarding_skip">Skip for now</string>
+    <string name="onboarding_continue">Enter AniMend</string>
+
+    <string name="home_kicker">EDITORIAL CATALOG</string>
+    <string name="home_search_hint">Search titles, studios, Japanese names…</string>
+    <string name="section_recommended">Recommended For You</string>
+    <string name="section_popular">Widely Popular</string>
+    <string name="section_top_rated">Critically Acclaimed</string>
+    <string name="section_recent">Recent Releases</string>
+    <string name="section_genre_spotlight">Genre Spotlight</string>
+    <string name="section_continue">Continue Exploring</string>
+
+    <string name="discover_title">Discover</string>
+    <string name="discover_search_placeholder">Search English, romaji, or Japanese title…</string>
+    <string name="discover_filters">Filters</string>
+    <string name="discover_clear_filters">Clear All</string>
+    <string name="discover_empty_title">No matching anime found</string>
+    <string name="discover_empty_subtitle">Adjust your search query or loosen active genre, theme, or year filters.</string>
+
+    <string name="details_synopsis">Synopsis</string>
+    <string name="details_information">Catalog Information</string>
+    <string name="details_similar">Similar Anime</string>
+    <string name="details_your_rating">Your Rating</string>
+    <string name="details_add_favourite">Favourite</string>
+    <string name="details_favourited">Favourited</string>
+
+    <string name="watchlist_title">Library</string>
+    <string name="watchlist_empty_title">Your library is quiet</string>
+    <string name="watchlist_empty_subtitle">Save anime from Home or Discover to track what you watch, plan, and favourite.</string>
+
+    <string name="profile_title">Profile</string>
+    <string name="profile_stats">Archive Summary</string>
+    <string name="profile_genres">Favourite Genres</string>
+    <string name="profile_themes">Preferred Themes</string>
+    <string name="profile_favourites">Favourites</string>
+    <string name="profile_ratings">Personal Ratings</string>
+</resources>

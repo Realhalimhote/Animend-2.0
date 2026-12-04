@@ -1,0 +1,31 @@
+package com.example.di
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import com.example.data.local.AniMendDatabase
+import com.example.data.preferences.UserPreferencesManager
+import com.example.data.remote.JikanApiService
+import com.example.data.repository.AnimeRepository
+
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+    val database: AniMendDatabase = AniMendDatabase.getInstance(appContext)
+    val preferencesManager: UserPreferencesManager = UserPreferencesManager(appContext)
+    val jikanApiService: JikanApiService = JikanApiService.create()
+    val repository: AnimeRepository = AnimeRepository(
+        context = appContext,
+        database = database,
+        preferencesManager = preferencesManager,
+        jikanApiService = jikanApiService
+    )
+}
+
+class RepositoryViewModelFactory<T : ViewModel>(
+    private val creator: () -> T
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <VM : ViewModel> create(modelClass: Class<VM>): VM {
+        return creator() as VM
+    }
+}

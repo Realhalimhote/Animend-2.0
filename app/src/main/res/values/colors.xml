@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="charcoal_background">#FF141414</color>
+    <color name="charcoal_surface">#FF1D1D1D</color>
+    <color name="warm_off_white">#FFF1F0ED</color>
+    <color name="muted_grey">#FF929292</color>
+    <color name="crimson_accent">#FFA8323E</color>
+    <color name="subtle_border">#FF303030</color>
+</resources>

@@ -1,0 +1,159 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.repository.AnimeRepository
+import com.example.domain.model.CatalogFacets
+import com.example.domain.model.ProfileStats
+import com.example.domain.model.WatchStatus
+import com.example.domain.model.WatchlistItem
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class WatchlistFilterTab(val label: String) {
+    ALL("All"),
+    WATCHING("Watching"),
+    PLANNED("Planned"),
+    WATCHED("Watched"),
+    FAVOURITES("Favourites")
+}
+
+data class WatchlistUiState(
+    val selectedTab: WatchlistFilterTab = WatchlistFilterTab.ALL,
+    val allItems: List<WatchlistItem> = emptyList(),
+    val filteredItems: List<WatchlistItem> = emptyList()
+)
+
+class WatchlistViewModel(
+    private val repository: AnimeRepository
+) : ViewModel() {
+
+    private val selectedTab = MutableStateFlow(WatchlistFilterTab.ALL)
+
+    val uiState: StateFlow<WatchlistUiState> = combine(
+        selectedTab,
+        repository.observeWatchlistItems()
+    ) { tab, items ->
+        val filtered = when (tab) {
+            WatchlistFilterTab.ALL -> items
+            WatchlistFilterTab.WATCHING -> items.filter { it.status == WatchStatus.WATCHING }
+            WatchlistFilterTab.PLANNED -> items.filter { it.status == WatchStatus.PLANNED }
+            WatchlistFilterTab.WATCHED -> items.filter { it.status == WatchStatus.WATCHED }
+            WatchlistFilterTab.FAVOURITES -> items.filter { it.isFavourite }
+        }
+        WatchlistUiState(
+            selectedTab = tab,
+            allItems = items,
+            filteredItems = filtered
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = WatchlistUiState()
+    )
+
+    fun selectTab(tab: WatchlistFilterTab) {
+        selectedTab.value = tab
+    }
+
+    fun updateStatus(animeId: Int, status: WatchStatus) {
+        viewModelScope.launch {
+            repository.setWatchStatus(animeId, status)
+        }
+    }
+
+    fun toggleFavourite(animeId: Int) {
+        viewModelScope.launch {
+            repository.toggleFavourite(animeId)
+        }
+    }
+
+    fun updateRating(animeId: Int, rating: Int?) {
+        viewModelScope.launch {
+            repository.setUserRating(animeId, rating)
+        }
+    }
+
+    fun remove(animeId: Int) {
+        viewModelScope.launch {
+            repository.removeFromWatchlist(animeId)
+        }
+    }
+}
+
+data class ProfileUiState(
+    val stats: ProfileStats = ProfileStats(),
+    val preferredGenres: List<String> = emptyList(),
+    val preferredThemes: List<String> = emptyList(),
+    val availableGenres: List<String> = emptyList(),
+    val availableThemes: List<String> = emptyList(),
+    val favouriteAnime: List<WatchlistItem> = emptyList(),
+    val ratedAnime: List<WatchlistItem> = emptyList()
+)
+
+class ProfileViewModel(
+    private val repository: AnimeRepository
+) : ViewModel() {
+
+    private val facetsState = MutableStateFlow(CatalogFacets())
+
+    val uiState: StateFlow<ProfileUiState> = combine(
+        repository.userPreferences,
+        repository.observeWatchlistItems(),
+        facetsState
+    ) { prefs, items, facets ->
+        val watchedCount = items.count { it.status == WatchStatus.WATCHED }
+        val watchingCount = items.count { it.status == WatchStatus.WATCHING }
+        val plannedCount = items.count { it.status == WatchStatus.PLANNED }
+        val favourites = items.filter { it.isFavourite }
+        val rated = items.filter { it.userRating != null }.sortedByDescending { it.userRating }
+        val avgRating = if (rated.isNotEmpty()) {
+            rated.mapNotNull { it.userRating }.average()
+        } else {
+            null
+        }
+
+        ProfileUiState(
+            stats = ProfileStats(
+                totalWatched = watchedCount,
+                totalWatchlist = items.size,
+                totalWatching = watchingCount,
+                totalPlanned = plannedCount,
+                totalFavourites = favourites.size,
+                averagePersonalRating = avgRating
+            ),
+            preferredGenres = prefs.preferredGenres,
+            preferredThemes = prefs.preferredThemes,
+            availableGenres = facets.genres,
+            availableThemes = facets.themes.take(28),
+            favouriteAnime = favourites,
+            ratedAnime = rated
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = ProfileUiState()
+    )
+
+    init {
+        viewModelScope.launch {
+            facetsState.value = repository.getCatalogFacets()
+        }
+    }
+
+    fun toggleGenre(genre: String) {
+        viewModelScope.launch {
+            repository.togglePreferredGenre(genre)
+        }
+    }
+
+    fun toggleTheme(theme: String) {
+        viewModelScope.launch {
+            repository.togglePreferredTheme(theme)
+        }
+    }
+}

@@ -1,0 +1,30 @@
+package com.example
+
+import androidx.sqlite.db.SupportSQLiteQuery
+import com.example.data.local.dao.AnimeCandidateTuple
+import com.example.data.local.dao.AnimeDao
+import com.example.data.local.dao.AnimeSummaryTuple
+import com.example.data.local.entity.AnimeEntity
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+
+object UnusedAnimeDaoStub : AnimeDao {
+    override suspend fun insertBatch(items: List<AnimeEntity>) = Unit
+    override suspend fun getAnimeCount(): Int = 0
+    override suspend fun getAnimeById(animeId: Int): AnimeEntity? = null
+    override fun observeAnimeById(animeId: Int): Flow<AnimeEntity?> = emptyFlow()
+    override suspend fun updateCoverUrl(animeId: Int, coverUrl: String) = Unit
+    override fun observePopularAnime(limit: Int): Flow<List<AnimeSummaryTuple>> = emptyFlow()
+    override fun observeTopRatedAnime(limit: Int): Flow<List<AnimeSummaryTuple>> = emptyFlow()
+    override fun observeRecentAnime(maxYear: Int, limit: Int): Flow<List<AnimeSummaryTuple>> = emptyFlow()
+    override fun observeByGenre(genre: String, limit: Int): Flow<List<AnimeSummaryTuple>> = emptyFlow()
+    override fun observeContinueExploring(limit: Int): Flow<List<AnimeSummaryTuple>> = emptyFlow()
+    override suspend fun searchDiscoverPaged(query: SupportSQLiteQuery): List<AnimeSummaryTuple> = emptyList()
+    override suspend fun queryRecommendationCandidates(query: SupportSQLiteQuery): List<AnimeCandidateTuple> = emptyList()
+    override suspend fun getAllGenresCsv(): List<String> = emptyList()
+    override suspend fun getAllThemesCsv(): List<String> = emptyList()
+    override suspend fun getAllDemographicsCsv(): List<String> = emptyList()
+    override suspend fun getAllStudiosCsv(): List<String> = emptyList()
+    override suspend fun getDistinctTypes(): List<String> = emptyList()
+    override suspend fun getDistinctYears(): List<Int> = emptyList()
+}
