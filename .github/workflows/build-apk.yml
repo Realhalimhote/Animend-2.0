@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -41,8 +41,10 @@ jobs:
             fi
           fi
 
-      - name: Set up Gradle
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
 
       - name: Prepare debug signing keystore
         run: |
@@ -90,8 +92,12 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --stacktrace --no-daemon
+          else
+            gradle :app:assembleDebug --stacktrace --no-daemon
+          fi
 
       - name: Verify APK contains bundled dataset
         run: |
@@ -134,7 +140,7 @@ jobs:
         run: |
           echo "=== Environment Diagnostics ==="
           java -version
-          ./gradlew --version || true
+          gradle --version || ./gradlew --version || true
           echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
           ls -la "${ANDROID_HOME:-/nonexistent}/platforms" 2>/dev/null || true
           echo "=== Build Reports ==="
