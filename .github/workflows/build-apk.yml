@@ -1,0 +1,150 @@
+name: Build AniMend Debug APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    name: Assemble Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK and accept licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare debug signing keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+            echo "Decoded debug.keystore from debug.keystore.base64"
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            echo "Generated fallback debug.keystore"
+          fi
+
+      - name: Verify bundled anime dataset asset
+        run: |
+          python3 - <<'EOF'
+          import csv, os, sys
+
+          path = "app/src/main/assets/anime_full_dataset.csv"
+          if not os.path.isfile(path):
+              sys.exit(f"ERROR: Missing bundled dataset at {path}")
+
+          valid_ids = set()
+          with open(path, "r", encoding="utf-8") as f:
+              for row in csv.DictReader(f):
+                  raw_id = (row.get("anime_id") or "").strip()
+                  title = (row.get("title") or "").strip()
+                  try:
+                      aid = int(float(raw_id))
+                  except ValueError:
+                      continue
+                  if aid > 0 and title:
+                      valid_ids.add(aid)
+
+          print(f"Verified dataset asset: {len(valid_ids)} unique valid anime records")
+          if len(valid_ids) < 28820:
+              sys.exit(f"ERROR: Expected at least 28820 valid records, found {len(valid_ids)}")
+          EOF
+
+      - name: Build Debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Verify APK contains bundled dataset
+        run: |
+          python3 - <<'EOF'
+          import csv, io, os, sys, zipfile
+
+          apk_path = "app/build/outputs/apk/debug/app-debug.apk"
+          if not os.path.isfile(apk_path):
+              sys.exit(f"ERROR: Expected APK not found at {apk_path}")
+
+          apk_size = os.path.getsize(apk_path)
+          print(f"APK built at {apk_path} ({apk_size} bytes)")
+
+          asset_entry = "assets/anime_full_dataset.csv"
+          with zipfile.ZipFile(apk_path, "r") as zf:
+              if asset_entry not in zf.namelist():
+                  sys.exit(f"ERROR: {asset_entry} is not packaged inside {apk_path}")
+              info = zf.getinfo(asset_entry)
+              print(f"Packaged asset: {info.filename} (uncompressed={info.file_size}, compressed={info.compress_size})")
+              valid_ids = set()
+              with zf.open(asset_entry, "r") as raw:
+                  text_stream = io.TextIOWrapper(raw, encoding="utf-8")
+                  for row in csv.DictReader(text_stream):
+                      raw_id = (row.get("anime_id") or "").strip()
+                      title = (row.get("title") or "").strip()
+                      try:
+                          aid = int(float(raw_id))
+                      except ValueError:
+                          continue
+                      if aid > 0 and title:
+                          valid_ids.add(aid)
+
+          print(f"Verified packaged APK dataset records: {len(valid_ids)}")
+          if len(valid_ids) < 28820:
+              sys.exit(f"ERROR: Expected at least 28820 records in APK asset, found {len(valid_ids)}")
+          EOF
+
+      - name: Collect build failure diagnostics
+        if: failure()
+        run: |
+          echo "=== Environment Diagnostics ==="
+          java -version
+          ./gradlew --version || true
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          ls -la "${ANDROID_HOME:-/nonexistent}/platforms" 2>/dev/null || true
+          echo "=== Build Reports ==="
+          find build app/build/reports -maxdepth 4 -type f 2>/dev/null || true
+          if [ -f build/reports/problems/problems-report.html ]; then
+            echo "Found Gradle problems report at build/reports/problems/problems-report.html"
+          fi
+
+      - name: Upload failure diagnostic reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: animend-build-diagnostics
+          path: |
+            build/reports/**
+            app/build/reports/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: animend-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
