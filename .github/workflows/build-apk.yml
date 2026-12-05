@@ -63,6 +63,9 @@ jobs:
         run: |
           set -euo pipefail
           CLEAN_B64="$(printf '%s' "${KEYSTORE_B64}" | tr -d '\r\n ')"
+          INPUT_STORE_PASSWORD="$(printf '%s' "${INPUT_STORE_PASSWORD}" | tr -d '\r\n')"
+          INPUT_KEY_PASSWORD="$(printf '%s' "${INPUT_KEY_PASSWORD}" | tr -d '\r\n')"
+
           if [ -n "${CLEAN_B64}" ]; then echo "::add-mask::${CLEAN_B64}"; fi
           if [ -n "${INPUT_STORE_PASSWORD}" ]; then echo "::add-mask::${INPUT_STORE_PASSWORD}"; fi
           if [ -n "${INPUT_KEY_PASSWORD}" ]; then echo "::add-mask::${INPUT_KEY_PASSWORD}"; fi
@@ -73,7 +76,10 @@ jobs:
           fi
 
           KEYSTORE_FILE="${RUNNER_TEMP}/animend-release.keystore"
-          printf '%s' "${CLEAN_B64}" | base64 --decode > "${KEYSTORE_FILE}"
+          if ! printf '%s' "${CLEAN_B64}" | base64 --decode > "${KEYSTORE_FILE}"; then
+            echo "::error::Failed to Base64-decode ANIMEND_RELEASE_KEYSTORE_BASE64."
+            exit 1
+          fi
           chmod 600 "${KEYSTORE_FILE}"
 
           if [ ! -s "${KEYSTORE_FILE}" ]; then
@@ -81,11 +87,33 @@ jobs:
             exit 1
           fi
 
+          KS_FORMAT="$(KEYSTORE_FILE="${KEYSTORE_FILE}" python3 - <<'PY'
+          import os
+          with open(os.environ["KEYSTORE_FILE"], "rb") as f:
+              head = f.read(4)
+          if head == b"\xfe\xed\xfe\xed":
+              print("JKS")
+          elif len(head) >= 2 and head[0] == 0x30 and head[1] in (0x80, 0x81, 0x82, 0x83, 0x84):
+              print("PKCS12_ASN1")
+          elif head.startswith(b"PK"):
+              print("ZIP_ARCHIVE")
+          else:
+              print("UNKNOWN_FORMAT")
+          PY
+          )"
+          echo "Decoded keystore container format probe: ${KS_FORMAT}"
+
           # Verify the 'upload' alias expected by app/build.gradle.kts exists without exposing secrets
-          CERT_OUTPUT="$(keytool -list -v -keystore "${KEYSTORE_FILE}" -storepass:env INPUT_STORE_PASSWORD -alias upload 2>&1)" || {
-            echo "::error::Release keystore validation failed for alias 'upload'. Check ANIMEND_RELEASE_KEYSTORE_BASE64 and ANIMEND_RELEASE_STORE_PASSWORD."
+          if ! CERT_OUTPUT="$(keytool -list -v -keystore "${KEYSTORE_FILE}" -storepass:env INPUT_STORE_PASSWORD -alias upload 2>&1)"; then
+            KEYTOOL_REASON="$(printf '%s\n' "${CERT_OUTPUT}" | grep -m1 'keytool error:' || printf '%s\n' "${CERT_OUTPUT}" | head -n 1)"
+            if ALL_OUTPUT="$(keytool -list -keystore "${KEYSTORE_FILE}" -storepass:env INPUT_STORE_PASSWORD 2>&1)"; then
+              FOUND_ALIASES="$(printf '%s\n' "${ALL_OUTPUT}" | awk -F',' '/Entry/ {print $1}' | paste -sd ', ' -)"
+              echo "::error::Keystore unlocked with ANIMEND_RELEASE_STORE_PASSWORD (format=${KS_FORMAT}), but alias 'upload' was not found. Available entries: [${FOUND_ALIASES:-none}]."
+            else
+              echo "::error::Release keystore validation failed for alias 'upload' (format=${KS_FORMAT}). ${KEYTOOL_REASON}. Check ANIMEND_RELEASE_KEYSTORE_BASE64 and ANIMEND_RELEASE_STORE_PASSWORD."
+            fi
             exit 1
-          }
+          fi
 
           CERT_SHA256="$(printf '%s\n' "${CERT_OUTPUT}" | awk -F'SHA256:' '/SHA256:/ {gsub(/^[ \t]+/, "", $2); print $2; exit}')"
           CERT_SHA256_HEX="$(printf '%s' "${CERT_SHA256}" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
