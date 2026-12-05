@@ -90,7 +90,7 @@ class BackupRestoreUnitTest {
         val sourceCoordinator = BackupRestoreCoordinator(
             watchlistStore = sourceStore,
             preferencesStore = sourcePrefs,
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2
         )
@@ -116,7 +116,7 @@ class BackupRestoreUnitTest {
         val targetCoordinator = BackupRestoreCoordinator(
             watchlistStore = targetStore,
             preferencesStore = targetPrefs,
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2
         )
@@ -170,7 +170,7 @@ class BackupRestoreUnitTest {
             WatchlistEntryEntity(11887, WatchStatus.WATCHING.name, isFavourite = true, userRating = 8, updatedAt = 400L)
         )
         val (json, _) = BackupCodec.encode(
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2,
             exportedAtEpochMs = 1_764_880_000_000L,
@@ -186,7 +186,7 @@ class BackupRestoreUnitTest {
         val coordinator = BackupRestoreCoordinator(
             watchlistStore = targetStore,
             preferencesStore = targetPrefs,
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2
         )
@@ -227,7 +227,7 @@ class BackupRestoreUnitTest {
     @Test
     fun validation_rejectsUnsupportedFutureSchemaTamperedChecksumAndInvalidFields() {
         val validJson = BackupCodec.encode(
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2,
             exportedAtEpochMs = 1_764_880_000_000L,
@@ -239,11 +239,11 @@ class BackupRestoreUnitTest {
 
         // 1. Empty / corrupt JSON
         assertTrue(
-            BackupCodec.decodeAndValidate(ByteArray(0), "com.aistudio.animend.k7x2mq")
+            BackupCodec.decodeAndValidate(ByteArray(0), "com.drxgon.animend")
                 is BackupValidationResult.Invalid
         )
         assertTrue(
-            BackupCodec.decodeAndValidate("{corrupt".toByteArray(), "com.aistudio.animend.k7x2mq")
+            BackupCodec.decodeAndValidate("{corrupt".toByteArray(), "com.drxgon.animend")
                 is BackupValidationResult.Invalid
         )
 
@@ -251,7 +251,7 @@ class BackupRestoreUnitTest {
         val futureSchemaJson = validJson.replace("\"schemaVersion\": 1", "\"schemaVersion\": 99")
         val futureResult = BackupCodec.decodeAndValidate(
             futureSchemaJson.toByteArray(Charsets.UTF_8),
-            "com.aistudio.animend.k7x2mq"
+            "com.drxgon.animend"
         )
         assertTrue(futureResult is BackupValidationResult.Invalid)
         assertTrue((futureResult as BackupValidationResult.Invalid).reason.contains("v99"))
@@ -260,7 +260,7 @@ class BackupRestoreUnitTest {
         val tamperedJson = validJson.replace("\"userRating\": 9", "\"userRating\": 10")
         val tamperedResult = BackupCodec.decodeAndValidate(
             tamperedJson.toByteArray(Charsets.UTF_8),
-            "com.aistudio.animend.k7x2mq"
+            "com.drxgon.animend"
         )
         assertTrue(tamperedResult is BackupValidationResult.Invalid)
         assertTrue((tamperedResult as BackupValidationResult.Invalid).reason.contains("SHA-256"))
@@ -280,7 +280,7 @@ class BackupRestoreUnitTest {
         val badChecksum = BackupCodec.computePayloadChecksum(
             format = BackupCodec.BACKUP_FORMAT,
             schemaVersion = 1,
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             exportedAtEpochMs = 1_764_880_000_000L,
             entries = badEntries,
             preferences = badPrefs
@@ -289,7 +289,7 @@ class BackupRestoreUnitTest {
             {
               "format": "animend-backup",
               "schemaVersion": 1,
-              "applicationId": "com.aistudio.animend.k7x2mq",
+              "applicationId": "com.drxgon.animend",
               "appVersionName": "2.1",
               "appVersionCode": 2,
               "exportedAtEpochMs": 1764880000000,
@@ -302,7 +302,7 @@ class BackupRestoreUnitTest {
         """.trimIndent()
         val badRatingResult = BackupCodec.decodeAndValidate(
             badRatingJson.toByteArray(Charsets.UTF_8),
-            "com.aistudio.animend.k7x2mq"
+            "com.drxgon.animend"
         )
         assertTrue(badRatingResult is BackupValidationResult.Invalid)
     }
@@ -340,7 +340,7 @@ class BackupRestoreUnitTest {
         }
 
         val (incomingJson, _) = BackupCodec.encode(
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2,
             exportedAtEpochMs = 1_764_880_000_000L,
@@ -353,7 +353,7 @@ class BackupRestoreUnitTest {
         val coordinator = BackupRestoreCoordinator(
             watchlistStore = watchlistStore,
             preferencesStore = failingPreferencesStore,
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2
         )
@@ -379,13 +379,13 @@ class BackupRestoreUnitTest {
         val coordinator = BackupRestoreCoordinator(
             watchlistStore = store,
             preferencesStore = prefs,
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2
         )
 
         val partialJson = BackupCodec.encode(
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2,
             exportedAtEpochMs = 1_764_880_000_000L,
@@ -401,7 +401,7 @@ class BackupRestoreUnitTest {
         assertEquals(listOf(999999), partialResult.skippedUnknownAnimeIds)
 
         val allUnknownJson = BackupCodec.encode(
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2,
             exportedAtEpochMs = 1_764_880_000_000L,
@@ -430,7 +430,7 @@ class BackupRestoreUnitTest {
         }
 
         val (incomingJson, _) = BackupCodec.encode(
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2,
             exportedAtEpochMs = 1_764_880_000_000L,
@@ -448,7 +448,7 @@ class BackupRestoreUnitTest {
         val coordinator = BackupRestoreCoordinator(
             watchlistStore = failingRoomStore,
             preferencesStore = targetPrefs,
-            applicationId = "com.aistudio.animend.k7x2mq",
+            applicationId = "com.drxgon.animend",
             appVersionName = "2.1",
             appVersionCode = 2
         )

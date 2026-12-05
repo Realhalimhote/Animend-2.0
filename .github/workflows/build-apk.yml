@@ -62,13 +62,18 @@ jobs:
           INPUT_KEY_PASSWORD: ${{ secrets.ANIMEND_RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "${KEYSTORE_B64}" ] || [ -z "${INPUT_STORE_PASSWORD}" ] || [ -z "${INPUT_KEY_PASSWORD}" ]; then
+          CLEAN_B64="$(printf '%s' "${KEYSTORE_B64}" | tr -d '\r\n ')"
+          if [ -n "${CLEAN_B64}" ]; then echo "::add-mask::${CLEAN_B64}"; fi
+          if [ -n "${INPUT_STORE_PASSWORD}" ]; then echo "::add-mask::${INPUT_STORE_PASSWORD}"; fi
+          if [ -n "${INPUT_KEY_PASSWORD}" ]; then echo "::add-mask::${INPUT_KEY_PASSWORD}"; fi
+
+          if [ -z "${CLEAN_B64}" ] || [ -z "${INPUT_STORE_PASSWORD}" ] || [ -z "${INPUT_KEY_PASSWORD}" ]; then
             echo "::error::Missing required GitHub Secrets: ANIMEND_RELEASE_KEYSTORE_BASE64, ANIMEND_RELEASE_STORE_PASSWORD, and ANIMEND_RELEASE_KEY_PASSWORD must all be configured. Fallback key generation is disabled."
             exit 1
           fi
 
-          KEYSTORE_FILE="${RUNNER_TEMP}/animend-release-upload.jks"
-          printf '%s' "${KEYSTORE_B64}" | tr -d '\r\n ' | base64 --decode > "${KEYSTORE_FILE}"
+          KEYSTORE_FILE="${RUNNER_TEMP}/animend-release.keystore"
+          printf '%s' "${CLEAN_B64}" | base64 --decode > "${KEYSTORE_FILE}"
           chmod 600 "${KEYSTORE_FILE}"
 
           if [ ! -s "${KEYSTORE_FILE}" ]; then
@@ -83,16 +88,19 @@ jobs:
           }
 
           CERT_SHA256="$(printf '%s\n' "${CERT_OUTPUT}" | awk -F'SHA256:' '/SHA256:/ {gsub(/^[ \t]+/, "", $2); print $2; exit}')"
-          if [ -z "${CERT_SHA256}" ]; then
+          CERT_SHA256_HEX="$(printf '%s' "${CERT_SHA256}" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "${CERT_SHA256_HEX}" ]; then
             echo "::error::Unable to read release certificate SHA-256 fingerprint."
             exit 1
           fi
 
-          echo "::add-mask::${INPUT_STORE_PASSWORD}"
-          echo "::add-mask::${INPUT_KEY_PASSWORD}"
-          echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
-          echo "STORE_PASSWORD=${INPUT_STORE_PASSWORD}" >> "$GITHUB_ENV"
-          echo "KEY_PASSWORD=${INPUT_KEY_PASSWORD}" >> "$GITHUB_ENV"
+          DELIM="ANIMEND_EOF_$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
+          {
+            printf 'KEYSTORE_PATH=%s\n' "${KEYSTORE_FILE}"
+            printf 'EXPECTED_CERT_SHA256_HEX=%s\n' "${CERT_SHA256_HEX}"
+            printf 'STORE_PASSWORD<<%s\n%s\n%s\n' "${DELIM}" "${INPUT_STORE_PASSWORD}" "${DELIM}"
+            printf 'KEY_PASSWORD<<%s\n%s\n%s\n' "${DELIM}" "${INPUT_KEY_PASSWORD}" "${DELIM}"
+          } >> "$GITHUB_ENV"
           echo "Expected release signing SHA-256: ${CERT_SHA256}"
 
       - name: Verify bundled anime dataset asset
@@ -123,26 +131,21 @@ jobs:
 
       - name: Run unit tests
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew :app:testDebugUnitTest --tests "com.example.AnimeCatalogUnitTest" --tests "com.example.BackupRestoreUnitTest" --stacktrace --no-daemon
-          else
-            gradle :app:testDebugUnitTest --tests "com.example.AnimeCatalogUnitTest" --tests "com.example.BackupRestoreUnitTest" --stacktrace --no-daemon
-          fi
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest --tests "com.example.AnimeCatalogUnitTest" --tests "com.example.BackupRestoreUnitTest" --stacktrace --no-daemon
 
       - name: Build Permanently Signed Release APK
         env:
           ANIMEND_VERSION_CODE: ${{ github.event.inputs.version_code }}
           ANIMEND_VERSION_NAME: ${{ github.event.inputs.version_name }}
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew :app:assembleRelease --stacktrace --no-daemon
-          else
-            gradle :app:assembleRelease --stacktrace --no-daemon
-          fi
+          chmod +x ./gradlew
+          ./gradlew :app:assembleRelease --stacktrace --no-daemon
 
-      - name: Verify Release APK dataset and signing certificate
+      - name: Verify Release APK metadata, dataset, and signing certificate
+        env:
+          REQUESTED_VERSION_CODE: ${{ github.event.inputs.version_code }}
+          REQUESTED_VERSION_NAME: ${{ github.event.inputs.version_name }}
         run: |
           set -euo pipefail
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
@@ -151,12 +154,67 @@ jobs:
             exit 1
           fi
 
-          python3 - <<'EOF'
-          import csv, io, os, sys, zipfile
+          AAPT2="$(find "${ANDROID_HOME}/build-tools" -name aapt2 | sort -V | tail -n 1)"
+          if [ -z "$AAPT2" ]; then
+            echo "::error::aapt2 not found in ${ANDROID_HOME}/build-tools"
+            exit 1
+          fi
+
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in ${ANDROID_HOME}/build-tools"
+            exit 1
+          fi
+
+          BADGING_OUT="$("$AAPT2" dump badging "$APK_PATH")"
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
+          printf '%s\n' "$VERIFY_OUT"
+
+          if printf '%s\n' "$VERIFY_OUT" | grep -q "CN=Android Debug"; then
+            echo "::error::Release APK is signed with a debug certificate! Aborting."
+            exit 1
+          fi
+
+          BADGING_OUT="$BADGING_OUT" VERIFY_OUT="$VERIFY_OUT" python3 - <<'EOF'
+          import csv, io, os, re, sys, zipfile
 
           apk_path = "app/build/outputs/apk/release/app-release.apk"
           apk_size = os.path.getsize(apk_path)
           print(f"Release APK built at {apk_path} ({apk_size} bytes)")
+
+          badging = os.environ["BADGING_OUT"]
+          m_pkg = re.search(
+              r"^package:\s+name='([^']+)'\s+versionCode='([^']+)'\s+versionName='([^']+)'",
+              badging,
+              re.MULTILINE,
+          )
+          if not m_pkg:
+              sys.exit("ERROR: Failed to parse applicationId/versionCode/versionName from aapt2 output.")
+
+          app_id, ver_code, ver_name = m_pkg.group(1), m_pkg.group(2), m_pkg.group(3)
+          expected_ver_code = os.environ.get("REQUESTED_VERSION_CODE", "").strip() or "2"
+          expected_ver_name = os.environ.get("REQUESTED_VERSION_NAME", "").strip() or "2.1"
+
+          if app_id != "com.drxgon.animend":
+              sys.exit(f"ERROR: Expected applicationId 'com.drxgon.animend', got '{app_id}'")
+          if ver_code != expected_ver_code:
+              sys.exit(f"ERROR: Expected versionCode '{expected_ver_code}', got '{ver_code}'")
+          if ver_name != expected_ver_name:
+              sys.exit(f"ERROR: Expected versionName '{expected_ver_name}', got '{ver_name}'")
+          print(f"Verified APK metadata: applicationId={app_id}, versionCode={ver_code}, versionName={ver_name}")
+
+          verify_out = os.environ["VERIFY_OUT"]
+          m_sha = re.search(r"Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", verify_out)
+          if not m_sha:
+              sys.exit("ERROR: Failed to parse Signer #1 certificate SHA-256 digest from apksigner.")
+          apk_cert_sha = m_sha.group(1).lower()
+          expected_cert_sha = os.environ.get("EXPECTED_CERT_SHA256_HEX", "").strip().lower()
+          if not expected_cert_sha or apk_cert_sha != expected_cert_sha:
+              sys.exit(
+                  f"ERROR: APK signing certificate SHA-256 ({apk_cert_sha}) does not match "
+                  f"decoded keystore certificate ({expected_cert_sha})."
+              )
+          print(f"Verified APK signing certificate matches decoded keystore SHA-256: {apk_cert_sha}")
 
           asset_entry = "assets/anime_full_dataset.csv"
           with zipfile.ZipFile(apk_path, "r") as zf:
@@ -177,30 +235,22 @@ jobs:
           print(f"Verified packaged release APK dataset records: {len(valid_ids)}")
           if len(valid_ids) < 28820:
               sys.exit(f"ERROR: Expected at least 28820 records in APK asset, found {len(valid_ids)}")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as sf:
+                  sf.write("### AniMend Release APK Verification\n")
+                  sf.write(f"- **APK:** `{apk_path}` ({apk_size} bytes)\n")
+                  sf.write(f"- **applicationId:** `{app_id}`\n")
+                  sf.write(f"- **versionCode:** `{ver_code}`\n")
+                  sf.write(f"- **versionName:** `{ver_name}`\n")
+                  sf.write(f"- **Dataset Records:** `{len(valid_ids)}`\n")
+                  sf.write(f"- **Signer #1 Certificate SHA-256:** `{apk_cert_sha}`\n")
           EOF
-
-          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
-          if [ -z "$APKSIGNER" ]; then
-            echo "::error::apksigner not found in ${ANDROID_HOME}/build-tools"
-            exit 1
-          fi
-
-          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
-          printf '%s\n' "$VERIFY_OUT"
-          if printf '%s\n' "$VERIFY_OUT" | grep -q "CN=Android Debug"; then
-            echo "::error::Release APK is signed with a debug certificate! Aborting."
-            exit 1
-          fi
-
-          {
-            echo "### AniMend Release APK Verification"
-            echo "- **APK:** \`${APK_PATH}\`"
-            printf '%s\n' "$VERIFY_OUT" | grep -E "Signer #1 certificate DN|Signer #1 certificate SHA-256 digest" | sed 's/^/- /'
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clean temporary keystore file
         if: always()
-        run: rm -f "${RUNNER_TEMP}/animend-release-upload.jks"
+        run: rm -f "${RUNNER_TEMP}/animend-release.keystore"
 
       - name: Collect build failure diagnostics
         if: failure()
