@@ -53,6 +53,7 @@ import com.example.di.AppContainer
 import com.example.di.RepositoryViewModelFactory
 import com.example.ui.components.HairlineDivider
 import com.example.ui.screens.AnimeDetailsScreen
+import com.example.ui.screens.BackupRestoreScreen
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ImportProgressScreen
@@ -60,6 +61,7 @@ import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.WatchlistScreen
 import com.example.ui.viewmodel.AppGateUiState
+import com.example.ui.viewmodel.BackupRestoreViewModel
 import com.example.ui.viewmodel.DetailsViewModel
 import com.example.ui.viewmodel.DiscoverViewModel
 import com.example.ui.viewmodel.HomeViewModel
@@ -72,6 +74,7 @@ object AniMendRoutes {
     const val DISCOVER = "discover"
     const val WATCHLIST = "watchlist"
     const val PROFILE = "profile"
+    const val BACKUP_RESTORE = "backup_restore"
     const val DETAILS_PATTERN = "details/{animeId}"
 
     fun details(animeId: Int): String = "details/$animeId"
@@ -364,7 +367,29 @@ private fun MainScaffold(appContainer: AppContainer) {
                             onToggleTheme = profileViewModel::toggleTheme,
                             onAnimeClick = { animeId ->
                                 navController.navigate(AniMendRoutes.details(animeId))
+                            },
+                            onOpenBackupRestore = {
+                                navController.navigate(AniMendRoutes.BACKUP_RESTORE)
                             }
+                        )
+                    }
+
+                    composable(AniMendRoutes.BACKUP_RESTORE) {
+                        val backupViewModel: BackupRestoreViewModel = viewModel(
+                            factory = RepositoryViewModelFactory {
+                                BackupRestoreViewModel(appContainer.repository)
+                            }
+                        )
+                        val backupState by backupViewModel.uiState.collectAsStateWithLifecycle()
+                        BackupRestoreScreen(
+                            uiState = backupState,
+                            suggestedExportFileName = backupViewModel::suggestedExportFileName,
+                            onExportToUri = backupViewModel::exportToUri,
+                            onInspectBackupUri = backupViewModel::inspectBackupUri,
+                            onSelectRestoreMode = backupViewModel::selectRestoreMode,
+                            onConfirmRestore = backupViewModel::confirmRestore,
+                            onClearStatus = backupViewModel::clearStatus,
+                            onBack = { navController.popBackStack() }
                         )
                     }
 

@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File
 
 plugins {
   alias(libs.plugins.android.application)
@@ -16,8 +17,19 @@ android {
     applicationId = "com.aistudio.animend.k7x2mq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+
+    val baseVersionCode = 2
+    val requestedVersionCode = providers.gradleProperty("animendVersionCode").orNull?.toIntOrNull()
+      ?: providers.environmentVariable("ANIMEND_VERSION_CODE").orNull?.toIntOrNull()
+    if (requestedVersionCode != null && requestedVersionCode < baseVersionCode) {
+      throw GradleException(
+        "versionCode must increase monotonically (>= $baseVersionCode), got $requestedVersionCode."
+      )
+    }
+    versionCode = requestedVersionCode ?: baseVersionCode
+    versionName = providers.gradleProperty("animendVersionName").orNull?.takeIf { it.isNotBlank() }
+      ?: providers.environmentVariable("ANIMEND_VERSION_NAME").orNull?.takeIf { it.isNotBlank() }
+      ?: "2.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -68,6 +80,53 @@ android {
     includeInApk = false
     includeInBundle = true
   }
+}
+
+val verifyReleaseSigningConfig = tasks.register("verifyReleaseSigningConfig") {
+  group = "verification"
+  description = "Fails fast when release signing keystore or credentials are missing."
+  val defaultKeystorePath = "${rootDir.absolutePath}/my-upload-key.jks"
+  val keystorePathProvider = providers.environmentVariable("KEYSTORE_PATH")
+    .orElse(defaultKeystorePath)
+  val storePasswordProvider = providers.environmentVariable("STORE_PASSWORD").orElse("")
+  val keyPasswordProvider = providers.environmentVariable("KEY_PASSWORD").orElse("")
+
+  doLast {
+    val keystoreFile = File(keystorePathProvider.get())
+    val hasStorePassword = storePasswordProvider.get().isNotBlank()
+    val hasKeyPassword = keyPasswordProvider.get().isNotBlank()
+    if (!keystoreFile.isFile || !hasStorePassword || !hasKeyPassword) {
+      throw GradleException(
+        "Permanent release signing credentials are missing (keystoreExists=${keystoreFile.isFile}, " +
+          "storePasswordSet=$hasStorePassword, keyPasswordSet=$hasKeyPassword). " +
+          "Provide KEYSTORE_PATH (or my-upload-key.jks with alias 'upload'), STORE_PASSWORD, and KEY_PASSWORD. " +
+          "Never generate a fallback signing key."
+      )
+    }
+  }
+}
+
+val warnDebugSigningIdentity = tasks.register("warnDebugSigningIdentity") {
+  group = "verification"
+  description = "Logs an explicit warning about debug vs. release signing certificate incompatibility."
+  doLast {
+    logger.warn(
+      "SIGNING NOTICE: Debug build uses debugConfig (CN=Android Debug). " +
+        "It cannot update or be updated in-place by permanent release-signed APKs."
+    )
+  }
+}
+
+tasks.matching {
+  it.name == "validateSigningRelease" || it.name == "packageRelease" || it.name == "assembleRelease"
+}.configureEach {
+  dependsOn(verifyReleaseSigningConfig)
+}
+
+tasks.matching {
+  it.name == "assembleDebug" || it.name == "packageDebug"
+}.configureEach {
+  dependsOn(warnDebugSigningIdentity)
 }
 
 // Configure the Secrets Gradle Plugin to use .env and .env.example files

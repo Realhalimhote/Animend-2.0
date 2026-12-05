@@ -17,8 +17,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +38,8 @@ import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.EditorialSurfaceCard
 import com.example.ui.components.HairlineDivider
 import com.example.ui.viewmodel.ProfileUiState
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -42,6 +49,7 @@ fun ProfileScreen(
     onToggleGenre: (String) -> Unit,
     onToggleTheme: (String) -> Unit,
     onAnimeClick: (Int) -> Unit,
+    onOpenBackupRestore: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -126,6 +134,71 @@ fun ProfileScreen(
                         highlight = uiState.stats.averagePersonalRating != null,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+            HairlineDivider()
+        }
+
+        item(key = "backup_restore_entry") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                EditorialSectionHeader(
+                    kicker = stringResource(R.string.backup_kicker),
+                    title = stringResource(R.string.profile_backup_title)
+                )
+                EditorialSurfaceCard(
+                    onClick = onOpenBackupRestore,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("profile_backup_restore_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Shield,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.profile_backup_subtitle),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            val backupMeta = if (uiState.lastBackupAtMs != null) {
+                                val dateStr = DateFormat.getDateTimeInstance(
+                                    DateFormat.MEDIUM,
+                                    DateFormat.SHORT
+                                ).format(Date(uiState.lastBackupAtMs))
+                                "Last exported: $dateStr"
+                            } else {
+                                "Offline JSON archive via Storage Access Framework"
+                            }
+                            Text(
+                                text = backupMeta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = stringResource(R.string.profile_backup_title),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             HairlineDivider()

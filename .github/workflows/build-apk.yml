@@ -1,17 +1,26 @@
-name: Build AniMend Debug APK
+name: Build AniMend Release APK
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Optional monotonic versionCode override (>= 2; leave empty to use app/build.gradle.kts)"
+        required: false
+        default: ""
+      version_name:
+        description: "Optional versionName override (leave empty to use app/build.gradle.kts)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
-    name: Assemble Debug APK
+  build-release-apk:
+    name: Assemble Permanently Signed Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -46,23 +55,45 @@ jobs:
         with:
           gradle-version: "9.3.1"
 
-      - name: Prepare debug signing keystore
+      - name: Validate and decode permanent release signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANIMEND_RELEASE_KEYSTORE_BASE64 }}
+          INPUT_STORE_PASSWORD: ${{ secrets.ANIMEND_RELEASE_STORE_PASSWORD }}
+          INPUT_KEY_PASSWORD: ${{ secrets.ANIMEND_RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 --decode debug.keystore.base64 > debug.keystore
-            echo "Decoded debug.keystore from debug.keystore.base64"
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            echo "Generated fallback debug.keystore"
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64}" ] || [ -z "${INPUT_STORE_PASSWORD}" ] || [ -z "${INPUT_KEY_PASSWORD}" ]; then
+            echo "::error::Missing required GitHub Secrets: ANIMEND_RELEASE_KEYSTORE_BASE64, ANIMEND_RELEASE_STORE_PASSWORD, and ANIMEND_RELEASE_KEY_PASSWORD must all be configured. Fallback key generation is disabled."
+            exit 1
           fi
+
+          KEYSTORE_FILE="${RUNNER_TEMP}/animend-release-upload.jks"
+          printf '%s' "${KEYSTORE_B64}" | tr -d '\r\n ' | base64 --decode > "${KEYSTORE_FILE}"
+          chmod 600 "${KEYSTORE_FILE}"
+
+          if [ ! -s "${KEYSTORE_FILE}" ]; then
+            echo "::error::Decoded release keystore file is empty."
+            exit 1
+          fi
+
+          # Verify the 'upload' alias expected by app/build.gradle.kts exists without exposing secrets
+          CERT_OUTPUT="$(keytool -list -v -keystore "${KEYSTORE_FILE}" -storepass:env INPUT_STORE_PASSWORD -alias upload 2>&1)" || {
+            echo "::error::Release keystore validation failed for alias 'upload'. Check ANIMEND_RELEASE_KEYSTORE_BASE64 and ANIMEND_RELEASE_STORE_PASSWORD."
+            exit 1
+          }
+
+          CERT_SHA256="$(printf '%s\n' "${CERT_OUTPUT}" | awk -F'SHA256:' '/SHA256:/ {gsub(/^[ \t]+/, "", $2); print $2; exit}')"
+          if [ -z "${CERT_SHA256}" ]; then
+            echo "::error::Unable to read release certificate SHA-256 fingerprint."
+            exit 1
+          fi
+
+          echo "::add-mask::${INPUT_STORE_PASSWORD}"
+          echo "::add-mask::${INPUT_KEY_PASSWORD}"
+          echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=${INPUT_STORE_PASSWORD}" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=${INPUT_KEY_PASSWORD}" >> "$GITHUB_ENV"
+          echo "Expected release signing SHA-256: ${CERT_SHA256}"
 
       - name: Verify bundled anime dataset asset
         run: |
@@ -90,37 +121,50 @@ jobs:
               sys.exit(f"ERROR: Expected at least 28820 valid records, found {len(valid_ids)}")
           EOF
 
-      - name: Build Debug APK
+      - name: Run unit tests
         run: |
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --stacktrace --no-daemon
+            ./gradlew :app:testDebugUnitTest --tests "com.example.AnimeCatalogUnitTest" --tests "com.example.BackupRestoreUnitTest" --stacktrace --no-daemon
           else
-            gradle :app:assembleDebug --stacktrace --no-daemon
+            gradle :app:testDebugUnitTest --tests "com.example.AnimeCatalogUnitTest" --tests "com.example.BackupRestoreUnitTest" --stacktrace --no-daemon
           fi
 
-      - name: Verify APK contains bundled dataset
+      - name: Build Permanently Signed Release APK
+        env:
+          ANIMEND_VERSION_CODE: ${{ github.event.inputs.version_code }}
+          ANIMEND_VERSION_NAME: ${{ github.event.inputs.version_name }}
         run: |
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleRelease --stacktrace --no-daemon
+          else
+            gradle :app:assembleRelease --stacktrace --no-daemon
+          fi
+
+      - name: Verify Release APK dataset and signing certificate
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::Expected release APK not found at ${APK_PATH}"
+            exit 1
+          fi
+
           python3 - <<'EOF'
           import csv, io, os, sys, zipfile
 
-          apk_path = "app/build/outputs/apk/debug/app-debug.apk"
-          if not os.path.isfile(apk_path):
-              sys.exit(f"ERROR: Expected APK not found at {apk_path}")
-
+          apk_path = "app/build/outputs/apk/release/app-release.apk"
           apk_size = os.path.getsize(apk_path)
-          print(f"APK built at {apk_path} ({apk_size} bytes)")
+          print(f"Release APK built at {apk_path} ({apk_size} bytes)")
 
           asset_entry = "assets/anime_full_dataset.csv"
           with zipfile.ZipFile(apk_path, "r") as zf:
               if asset_entry not in zf.namelist():
                   sys.exit(f"ERROR: {asset_entry} is not packaged inside {apk_path}")
-              info = zf.getinfo(asset_entry)
-              print(f"Packaged asset: {info.filename} (uncompressed={info.file_size}, compressed={info.compress_size})")
               valid_ids = set()
               with zf.open(asset_entry, "r") as raw:
-                  text_stream = io.TextIOWrapper(raw, encoding="utf-8")
-                  for row in csv.DictReader(text_stream):
+                  for row in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8")):
                       raw_id = (row.get("anime_id") or "").strip()
                       title = (row.get("title") or "").strip()
                       try:
@@ -130,10 +174,33 @@ jobs:
                       if aid > 0 and title:
                           valid_ids.add(aid)
 
-          print(f"Verified packaged APK dataset records: {len(valid_ids)}")
+          print(f"Verified packaged release APK dataset records: {len(valid_ids)}")
           if len(valid_ids) < 28820:
               sys.exit(f"ERROR: Expected at least 28820 records in APK asset, found {len(valid_ids)}")
           EOF
+
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in ${ANDROID_HOME}/build-tools"
+            exit 1
+          fi
+
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
+          printf '%s\n' "$VERIFY_OUT"
+          if printf '%s\n' "$VERIFY_OUT" | grep -q "CN=Android Debug"; then
+            echo "::error::Release APK is signed with a debug certificate! Aborting."
+            exit 1
+          fi
+
+          {
+            echo "### AniMend Release APK Verification"
+            echo "- **APK:** \`${APK_PATH}\`"
+            printf '%s\n' "$VERIFY_OUT" | grep -E "Signer #1 certificate DN|Signer #1 certificate SHA-256 digest" | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean temporary keystore file
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/animend-release-upload.jks"
 
       - name: Collect build failure diagnostics
         if: failure()
@@ -142,12 +209,7 @@ jobs:
           java -version
           gradle --version || ./gradlew --version || true
           echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
-          ls -la "${ANDROID_HOME:-/nonexistent}/platforms" 2>/dev/null || true
-          echo "=== Build Reports ==="
           find build app/build/reports -maxdepth 4 -type f 2>/dev/null || true
-          if [ -f build/reports/problems/problems-report.html ]; then
-            echo "Found Gradle problems report at build/reports/problems/problems-report.html"
-          fi
 
       - name: Upload failure diagnostic reports
         if: failure()
@@ -160,10 +222,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload Debug APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: animend-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: animend-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30

@@ -92,7 +92,8 @@ data class ProfileUiState(
     val availableGenres: List<String> = emptyList(),
     val availableThemes: List<String> = emptyList(),
     val favouriteAnime: List<WatchlistItem> = emptyList(),
-    val ratedAnime: List<WatchlistItem> = emptyList()
+    val ratedAnime: List<WatchlistItem> = emptyList(),
+    val lastBackupAtMs: Long? = null
 )
 
 class ProfileViewModel(
@@ -131,7 +132,8 @@ class ProfileViewModel(
             availableGenres = facets.genres,
             availableThemes = facets.themes.take(28),
             favouriteAnime = favourites,
-            ratedAnime = rated
+            ratedAnime = rated,
+            lastBackupAtMs = prefs.lastBackupAtMs
         )
     }.stateIn(
         scope = viewModelScope,

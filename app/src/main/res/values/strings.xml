@@ -48,4 +48,14 @@
     <string name="profile_themes">Preferred Themes</string>
     <string name="profile_favourites">Favourites</string>
     <string name="profile_ratings">Personal Ratings</string>
+    <string name="profile_backup_title">Backup &amp; Restore</string>
+    <string name="profile_backup_subtitle">Export or restore your watchlist, favourites, ratings, and taste preferences.</string>
+
+    <string name="backup_kicker">DATA PROTECTION</string>
+    <string name="backup_title">Backup &amp; Restore</string>
+    <string name="backup_export_action">Export Backup</string>
+    <string name="backup_import_action">Select Backup File</string>
+    <string name="backup_confirm_restore">Confirm Restore</string>
+    <string name="backup_cancel">Cancel</string>
+    <string name="backup_back_cd">Navigate back</string>
 </resources>

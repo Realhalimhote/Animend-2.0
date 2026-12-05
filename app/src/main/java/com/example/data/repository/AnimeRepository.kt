@@ -1,7 +1,17 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.room.withTransaction
+import com.example.BuildConfig
+import com.example.data.backup.BackupCodec
+import com.example.data.backup.BackupExportResult
+import com.example.data.backup.BackupInspectSummary
+import com.example.data.backup.BackupRestoreCoordinator
+import com.example.data.backup.BackupRestoreResult
+import com.example.data.backup.RestoreMode
+import com.example.data.backup.WatchlistTransactionStore
 import com.example.data.csv.AnimeCsvParser
 import com.example.data.local.AniMendDatabase
 import com.example.data.local.dao.AnimeSummaryTuple
@@ -57,9 +67,43 @@ class AnimeRepository(
     val importStatus: StateFlow<ImportStatus> = _importStatus.asStateFlow()
 
     private val importMutex = Mutex()
+    private val backupMutex = Mutex()
     private val coverFetchMutex = Mutex()
     private val coverQueueSemaphore = Semaphore(permits = 6)
     private val attemptedCoverIds = Collections.synchronizedSet(HashSet<Int>())
+
+    private val watchlistTransactionStore = object : WatchlistTransactionStore {
+        override suspend fun getExistingCatalogIds(ids: List<Int>): Set<Int> {
+            val found = HashSet<Int>(ids.size)
+            ids.distinct().chunked(500).forEach { chunk ->
+                found.addAll(animeDao.getExistingAnimeIds(chunk))
+            }
+            return found
+        }
+
+        override suspend fun getAllEntriesSnapshot(): List<WatchlistEntryEntity> =
+            watchlistDao.getAllEntriesSnapshot()
+
+        override suspend fun runInTransaction(block: suspend () -> Unit) {
+            database.withTransaction { block() }
+        }
+
+        override suspend fun deleteAllEntries() {
+            watchlistDao.deleteAllEntries()
+        }
+
+        override suspend fun upsertEntries(entries: List<WatchlistEntryEntity>) {
+            watchlistDao.upsertEntries(entries)
+        }
+    }
+
+    val backupCoordinator = BackupRestoreCoordinator(
+        watchlistStore = watchlistTransactionStore,
+        preferencesStore = preferencesManager,
+        applicationId = BuildConfig.APPLICATION_ID,
+        appVersionName = BuildConfig.VERSION_NAME,
+        appVersionCode = BuildConfig.VERSION_CODE
+    )
 
     @Volatile
     private var nextAllowedJikanRequestAtMs: Long = 0L
@@ -354,6 +398,100 @@ class AnimeRepository(
 
     suspend fun togglePreferredTheme(theme: String) {
         preferencesManager.togglePreferredTheme(theme)
+    }
+
+    suspend fun getWatchlistSnapshotCount(): Int = withContext(Dispatchers.IO) {
+        watchlistDao.getAllEntriesSnapshot().size
+    }
+
+    suspend fun exportBackupToUri(uri: Uri): Result<BackupExportResult> = backupMutex.withLock {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val (json, baseResult) = backupCoordinator.exportJson()
+                val stream = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: context.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Unable to open destination file for writing.")
+                stream.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                }
+                val fileName = resolveDisplayName(uri) ?: "animend-backup.json"
+                preferencesManager.setLastBackupMetadata(
+                    timestampMs = baseResult.exportedAtEpochMs,
+                    fileName = fileName
+                )
+                baseResult.copy(fileName = fileName)
+            }
+        }
+    }
+
+    suspend fun inspectBackupFromUri(uri: Uri): Result<BackupInspectSummary> = backupMutex.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                val inputStream = context.contentResolver.openInputStream(uri)
+                    ?: return@withContext Result.failure(
+                        IllegalStateException("Unable to open selected backup file.")
+                    )
+                val bytes = inputStream.use { stream ->
+                    readBoundedBytes(stream, BackupCodec.MAX_BACKUP_BYTES + 1)
+                }
+                backupCoordinator.inspectBackup(bytes)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    suspend fun restoreBackup(
+        summary: BackupInspectSummary,
+        mode: RestoreMode
+    ): Result<BackupRestoreResult> = backupMutex.withLock {
+        withContext(Dispatchers.IO) {
+            try {
+                Result.success(backupCoordinator.restore(summary, mode))
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Int): ByteArray {
+        val buffer = ByteArray(8192)
+        val out = java.io.ByteArrayOutputStream()
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                return ByteArray(maxBytes) // Triggers explicit > MAX_BACKUP_BYTES error in BackupCodec
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        return runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull() ?: uri.lastPathSegment
     }
 
     private fun splitPipe(raw: String): List<String> =

@@ -121,7 +121,9 @@ data class UserPreferences(
     val importCompletedVersion: Int = 0,
     val onboardingCompleted: Boolean = false,
     val preferredGenres: List<String> = emptyList(),
-    val preferredThemes: List<String> = emptyList()
+    val preferredThemes: List<String> = emptyList(),
+    val lastBackupAtMs: Long? = null,
+    val lastBackupFileName: String? = null
 )
 
 data class ProfileStats(

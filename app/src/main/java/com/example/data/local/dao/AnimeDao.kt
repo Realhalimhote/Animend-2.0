@@ -171,6 +171,9 @@ interface AnimeDao {
 
     @Query("SELECT DISTINCT year FROM anime WHERE year IS NOT NULL AND year BETWEEN 1960 AND 2027 ORDER BY year DESC")
     suspend fun getDistinctYears(): List<Int>
+
+    @Query("SELECT animeId FROM anime WHERE animeId IN (:ids)")
+    suspend fun getExistingAnimeIds(ids: List<Int>): List<Int>
 }
 
 @Dao
@@ -199,4 +202,13 @@ interface WatchlistDao {
 
     @Query("DELETE FROM watchlist_entries WHERE animeId = :animeId")
     suspend fun deleteEntry(animeId: Int)
+
+    @Query("SELECT * FROM watchlist_entries ORDER BY updatedAt DESC, animeId ASC")
+    suspend fun getAllEntriesSnapshot(): List<WatchlistEntryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEntries(entries: List<WatchlistEntryEntity>)
+
+    @Query("DELETE FROM watchlist_entries")
+    suspend fun deleteAllEntries()
 }
