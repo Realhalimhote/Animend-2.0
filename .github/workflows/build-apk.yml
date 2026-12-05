@@ -232,16 +232,24 @@ jobs:
           print(f"Verified APK metadata: applicationId={app_id}, versionCode={ver_code}, versionName={ver_name}")
 
           verify_out = os.environ["VERIFY_OUT"]
-          m_sha = re.search(r"Signer #1 certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", verify_out)
-          if not m_sha:
-              sys.exit("ERROR: Failed to parse Signer #1 certificate SHA-256 digest from apksigner.")
-          apk_cert_sha = m_sha.group(1).lower()
-          expected_cert_sha = os.environ.get("EXPECTED_CERT_SHA256_HEX", "").strip().lower()
-          if not expected_cert_sha or apk_cert_sha != expected_cert_sha:
+          digest_matches = re.findall(
+              r"(?:V\d+\s+Signer:\s+|Signer\s+#\d+\s+)certificate\s+SHA-256\s+digest:\s*([0-9a-fA-F:]+)",
+              verify_out,
+              flags=re.IGNORECASE,
+          )
+          normalized_digests = [
+              re.sub(r":", "", d).strip().lower() for d in digest_matches if d.strip()
+          ]
+          normalized_digests = [d for d in normalized_digests if re.fullmatch(r"[0-9a-f]{64}", d)]
+          if not normalized_digests:
+              sys.exit("ERROR: Failed to parse certificate SHA-256 digest from apksigner output.")
+          expected_cert_sha = re.sub(r":", "", os.environ.get("EXPECTED_CERT_SHA256_HEX", "")).strip().lower()
+          if not expected_cert_sha or any(d != expected_cert_sha for d in normalized_digests):
               sys.exit(
-                  f"ERROR: APK signing certificate SHA-256 ({apk_cert_sha}) does not match "
+                  f"ERROR: APK signing certificate SHA-256 ({normalized_digests}) does not match "
                   f"decoded keystore certificate ({expected_cert_sha})."
               )
+          apk_cert_sha = normalized_digests[0]
           print(f"Verified APK signing certificate matches decoded keystore SHA-256: {apk_cert_sha}")
 
           asset_entry = "assets/anime_full_dataset.csv"
