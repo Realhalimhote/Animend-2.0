@@ -10,10 +10,12 @@ import com.example.domain.model.SortOption
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -32,8 +34,30 @@ class DiscoverViewModel(
     private val repository: AnimeRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(DiscoverUiState())
-    val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
+    private val baseState = MutableStateFlow(DiscoverUiState())
+    val uiState: StateFlow<DiscoverUiState> = combine(
+        baseState,
+        repository.coverUpdates
+    ) { state, updates ->
+        if (updates.isEmpty() || state.results.isEmpty()) {
+            state
+        } else {
+            state.copy(
+                results = state.results.map { item ->
+                    val updated = updates[item.animeId]
+                    if (item.coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
+                        item.copy(coverUrl = updated)
+                    } else {
+                        item
+                    }
+                }
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = DiscoverUiState()
+    )
 
     private val criteriaFlow = MutableStateFlow(FilterCriteria())
     private var searchJob: Job? = null
@@ -41,7 +65,7 @@ class DiscoverViewModel(
     init {
         viewModelScope.launch {
             val facets = repository.getCatalogFacets()
-            _uiState.update { it.copy(facets = facets) }
+            baseState.update { it.copy(facets = facets) }
         }
         viewModelScope.launch {
             criteriaFlow
@@ -116,11 +140,11 @@ class DiscoverViewModel(
     }
 
     fun loadNextPage() {
-        val state = _uiState.value
+        val state = baseState.value
         if (state.isLoading || state.isLoadingMore || !state.hasMore) return
 
         val nextPage = state.currentPage + 1
-        _uiState.update { it.copy(isLoadingMore = true) }
+        baseState.update { it.copy(isLoadingMore = true) }
 
         viewModelScope.launch {
             val pageItems = repository.discoverAnimePaged(
@@ -128,7 +152,7 @@ class DiscoverViewModel(
                 page = nextPage,
                 pageSize = PAGE_SIZE
             )
-            _uiState.update { current ->
+            baseState.update { current ->
                 current.copy(
                     results = (current.results + pageItems).distinctBy { it.animeId },
                     isLoadingMore = false,
@@ -148,19 +172,19 @@ class DiscoverViewModel(
     private fun updateCriteria(transform: (FilterCriteria) -> FilterCriteria) {
         val updated = transform(criteriaFlow.value)
         criteriaFlow.value = updated
-        _uiState.update { it.copy(criteria = updated) }
+        baseState.update { it.copy(criteria = updated) }
     }
 
     private fun loadFirstPage(criteria: FilterCriteria) {
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, currentPage = 0, hasMore = true) }
+            baseState.update { it.copy(isLoading = true, currentPage = 0, hasMore = true) }
             val firstPage = repository.discoverAnimePaged(
                 criteria = criteria,
                 page = 0,
                 pageSize = PAGE_SIZE
             )
-            _uiState.update { current ->
+            baseState.update { current ->
                 current.copy(
                     results = firstPage,
                     isLoading = false,

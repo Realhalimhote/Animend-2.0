@@ -19,7 +19,11 @@ import com.example.data.local.dao.WatchlistJoinedTuple
 import com.example.data.local.entity.AnimeEntity
 import com.example.data.local.entity.WatchlistEntryEntity
 import com.example.data.local.query.DiscoverQueryBuilder
+import android.util.Log
 import com.example.data.preferences.UserPreferencesManager
+import com.example.data.remote.AndroidConnectivityMonitor
+import com.example.data.remote.ConnectivityMonitor
+import com.example.data.remote.CoverUrlUtils
 import com.example.data.remote.JikanApiService
 import com.example.domain.model.AnimeDetail
 import com.example.domain.model.AnimeSummary
@@ -30,7 +34,9 @@ import com.example.domain.model.WatchStatus
 import com.example.domain.model.WatchlistItem
 import com.example.domain.recommendation.RecommendationEngine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,12 +45,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 sealed interface ImportStatus {
     data object Checking : ImportStatus
@@ -57,11 +66,13 @@ class AnimeRepository(
     private val context: Context,
     private val database: AniMendDatabase,
     private val preferencesManager: UserPreferencesManager,
-    private val jikanApiService: JikanApiService
+    private val jikanApiService: JikanApiService,
+    private val connectivityMonitor: ConnectivityMonitor = AndroidConnectivityMonitor(context)
 ) {
     private val animeDao = database.animeDao()
     private val watchlistDao = database.watchlistDao()
     val recommendationEngine = RecommendationEngine(animeDao)
+    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _importStatus = MutableStateFlow<ImportStatus>(ImportStatus.Checking)
     val importStatus: StateFlow<ImportStatus> = _importStatus.asStateFlow()
@@ -69,8 +80,31 @@ class AnimeRepository(
     private val importMutex = Mutex()
     private val backupMutex = Mutex()
     private val coverFetchMutex = Mutex()
-    private val coverQueueSemaphore = Semaphore(permits = 6)
-    private val attemptedCoverIds = Collections.synchronizedSet(HashSet<Int>())
+    private val coverQueueSemaphore = Semaphore(permits = MAX_QUEUED_COVER_REQUESTS)
+    private val inFlightCoverIds = ConcurrentHashMap.newKeySet<Int>()
+    private val coverCooldowns = ConcurrentHashMap<Int, CoverCooldown>()
+    private val pendingOfflineCoverIds = Collections.synchronizedSet(LinkedHashSet<Int>())
+    private val _coverUpdates = MutableStateFlow<Map<Int, String>>(emptyMap())
+    val coverUpdates: StateFlow<Map<Int, String>> = _coverUpdates.asStateFlow()
+    val isOnline: StateFlow<Boolean> = connectivityMonitor.isOnline
+
+    private data class CoverCooldown(
+        val retryAtMs: Long,
+        val isTransient: Boolean
+    )
+
+    init {
+        repositoryScope.launch {
+            var wasOnline = connectivityMonitor.isCurrentlyOnline()
+            connectivityMonitor.isOnline
+                .collect { online ->
+                    if (online && !wasOnline) {
+                        onConnectivityRestored()
+                    }
+                    wasOnline = online
+                }
+        }
+    }
 
     private val watchlistTransactionStore = object : WatchlistTransactionStore {
         override suspend fun getExistingCatalogIds(ids: List<Int>): Set<Int> {
@@ -275,50 +309,197 @@ class AnimeRepository(
         ).also { cachedFacets = it }
     }
 
-    suspend fun fetchCoverIfMissing(animeId: Int) {
-        if (animeId in attemptedCoverIds) return
-        if (!coverQueueSemaphore.tryAcquire()) return
+    suspend fun fetchCoverIfMissing(animeId: Int, highPriority: Boolean = false) {
+        if (_coverUpdates.value.containsKey(animeId)) return
+
+        val cooldown = coverCooldowns[animeId]
+        if (cooldown != null && System.currentTimeMillis() < cooldown.retryAtMs) return
+
+        if (!inFlightCoverIds.add(animeId)) return
+
+        var acquiredPermit = false
         try {
+            if (!highPriority) {
+                acquiredPermit = coverQueueSemaphore.tryAcquire()
+                if (!acquiredPermit) return
+            }
+
             withContext(Dispatchers.IO) {
                 try {
                     val existing = animeDao.getAnimeById(animeId) ?: return@withContext
-                    if (!existing.coverUrl.isNullOrBlank()) {
-                        attemptedCoverIds.add(animeId)
+                    val existingNormalized = CoverUrlUtils.normalizeCoverUrl(existing.coverUrl)
+                    if (existingNormalized != null) {
+                        if (existingNormalized != existing.coverUrl) {
+                            animeDao.updateCoverUrl(animeId, existingNormalized)
+                        }
+                        publishCoverUrl(animeId, existingNormalized)
+                        return@withContext
+                    }
+
+                    if (!connectivityMonitor.isCurrentlyOnline()) {
+                        enqueueOfflineCoverId(animeId)
                         return@withContext
                     }
 
                     coverFetchMutex.withLock {
-                        if (!attemptedCoverIds.add(animeId)) return@withLock
-                        val now = System.currentTimeMillis()
-                        val waitMs = nextAllowedJikanRequestAtMs - now
-                        if (waitMs > 0L) {
-                            delay(waitMs)
+                        if (_coverUpdates.value.containsKey(animeId)) return@withLock
+                        val lockedCooldown = coverCooldowns[animeId]
+                        if (lockedCooldown != null && System.currentTimeMillis() < lockedCooldown.retryAtMs) {
+                            return@withLock
                         }
 
-                        try {
-                            val response = jikanApiService.getAnimeById(animeId)
-                            nextAllowedJikanRequestAtMs = System.currentTimeMillis() + JIKAN_COOLDOWN_MS
-                            val url = response.data?.images?.jpg?.largeImageUrl
-                                ?: response.data?.images?.jpg?.imageUrl
-                                ?: response.data?.images?.webp?.largeImageUrl
-                                ?: response.data?.images?.webp?.imageUrl
-                            if (!url.isNullOrBlank()) {
-                                animeDao.updateCoverUrl(animeId, url)
-                                recommendationEngine.invalidateCache()
+                        val rechecked = animeDao.getAnimeById(animeId) ?: return@withLock
+                        val recheckedNormalized = CoverUrlUtils.normalizeCoverUrl(rechecked.coverUrl)
+                        if (recheckedNormalized != null) {
+                            if (recheckedNormalized != rechecked.coverUrl) {
+                                animeDao.updateCoverUrl(animeId, recheckedNormalized)
                             }
-                        } catch (httpEx: HttpException) {
-                            val backoff = if (httpEx.code() == 429) JIKAN_RATE_LIMIT_BACKOFF_MS else JIKAN_COOLDOWN_MS
-                            nextAllowedJikanRequestAtMs = System.currentTimeMillis() + backoff
+                            publishCoverUrl(animeId, recheckedNormalized)
+                            return@withLock
+                        }
+
+                        if (!connectivityMonitor.isCurrentlyOnline()) {
+                            enqueueOfflineCoverId(animeId)
+                            return@withLock
+                        }
+
+                        var attempt = 0
+                        while (attempt < 2) {
+                            val waitMs = nextAllowedJikanRequestAtMs - System.currentTimeMillis()
+                            if (waitMs > 0L) {
+                                delay(waitMs)
+                            }
+                            if (!connectivityMonitor.isCurrentlyOnline()) {
+                                enqueueOfflineCoverId(animeId)
+                                break
+                            }
+
+                            try {
+                                val response = jikanApiService.getAnimeById(animeId)
+                                nextAllowedJikanRequestAtMs = System.currentTimeMillis() + JIKAN_COOLDOWN_MS
+                                val url = CoverUrlUtils.selectBestCoverUrl(response)
+                                if (url != null) {
+                                    animeDao.updateCoverUrl(animeId, url)
+                                    publishCoverUrl(animeId, url)
+                                    coverCooldowns.remove(animeId)
+                                    pendingOfflineCoverIds.remove(animeId)
+                                    recommendationEngine.invalidateCache()
+                                } else {
+                                    coverCooldowns[animeId] = CoverCooldown(
+                                        retryAtMs = System.currentTimeMillis() + NOT_FOUND_COOLDOWN_MS,
+                                        isTransient = false
+                                    )
+                                    pendingOfflineCoverIds.remove(animeId)
+                                    logCoverWarning("Jikan returned no usable artwork URL for animeId=$animeId", null)
+                                }
+                                break
+                            } catch (httpEx: HttpException) {
+                                val code = httpEx.code()
+                                if (code == 429 && attempt == 0) {
+                                    val backoff = parseRetryAfterMs(httpEx) ?: JIKAN_RATE_LIMIT_BACKOFF_MS
+                                    nextAllowedJikanRequestAtMs = System.currentTimeMillis() + backoff
+                                    attempt++
+                                    continue
+                                }
+                                val backoff = if (code == 429) {
+                                    parseRetryAfterMs(httpEx) ?: JIKAN_RATE_LIMIT_BACKOFF_MS
+                                } else {
+                                    JIKAN_COOLDOWN_MS
+                                }
+                                nextAllowedJikanRequestAtMs = System.currentTimeMillis() + backoff
+                                val isNotFound = code == 404
+                                val itemCooldown = if (isNotFound) {
+                                    NOT_FOUND_COOLDOWN_MS
+                                } else {
+                                    TRANSIENT_ERROR_COOLDOWN_MS
+                                }
+                                coverCooldowns[animeId] = CoverCooldown(
+                                    retryAtMs = System.currentTimeMillis() + itemCooldown,
+                                    isTransient = !isNotFound
+                                )
+                                if (!isNotFound && !connectivityMonitor.isCurrentlyOnline()) {
+                                    enqueueOfflineCoverId(animeId)
+                                }
+                                logCoverWarning("Jikan HTTP $code while fetching cover for animeId=$animeId", httpEx)
+                                break
+                            }
                         }
                     }
                 } catch (ce: CancellationException) {
                     throw ce
-                } catch (_: Exception) {
-                    // Offline or transient network error: editorial typographic poster remains displayed
+                } catch (e: Exception) {
+                    coverCooldowns[animeId] = CoverCooldown(
+                        retryAtMs = System.currentTimeMillis() + TRANSIENT_ERROR_COOLDOWN_MS,
+                        isTransient = true
+                    )
+                    enqueueOfflineCoverId(animeId)
+                    logCoverWarning("Transient error fetching cover for animeId=$animeId: ${e.message}", e)
                 }
             }
         } finally {
-            coverQueueSemaphore.release()
+            if (acquiredPermit) {
+                coverQueueSemaphore.release()
+            }
+            inFlightCoverIds.remove(animeId)
+        }
+    }
+
+    private fun enqueueOfflineCoverId(animeId: Int) {
+        synchronized(pendingOfflineCoverIds) {
+            if (pendingOfflineCoverIds.size >= MAX_QUEUED_COVER_REQUESTS && animeId !in pendingOfflineCoverIds) {
+                val oldest = pendingOfflineCoverIds.firstOrNull()
+                if (oldest != null) {
+                    pendingOfflineCoverIds.remove(oldest)
+                }
+            }
+            pendingOfflineCoverIds.add(animeId)
+        }
+    }
+
+    private suspend fun onConnectivityRestored() {
+        // Clear transient network cooldowns so previously failed items can resume once back online,
+        // while keeping long NOT_FOUND cooldowns intact.
+        val iterator = coverCooldowns.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.value.isTransient) {
+                iterator.remove()
+            }
+        }
+
+        val pendingIds = synchronized(pendingOfflineCoverIds) {
+            val copy = pendingOfflineCoverIds.toList()
+            pendingOfflineCoverIds.clear()
+            copy
+        }
+        for (animeId in pendingIds) {
+            if (!connectivityMonitor.isCurrentlyOnline()) {
+                enqueueOfflineCoverId(animeId)
+                break
+            }
+            fetchCoverIfMissing(animeId)
+        }
+    }
+
+    private fun publishCoverUrl(animeId: Int, url: String) {
+        _coverUpdates.update { current ->
+            if (current[animeId] == url) current else current + (animeId to url)
+        }
+    }
+
+    private fun parseRetryAfterMs(httpEx: HttpException): Long? {
+        val raw = httpEx.response()?.headers()?.get("Retry-After")?.trim() ?: return null
+        val seconds = raw.toLongOrNull() ?: return null
+        return (seconds * 1000L).coerceIn(JIKAN_COOLDOWN_MS, MAX_RETRY_AFTER_MS)
+    }
+
+    private fun logCoverWarning(message: String, error: Throwable?) {
+        runCatching {
+            if (error != null) {
+                Log.w(TAG, message, error)
+            } else {
+                Log.w(TAG, message)
+            }
         }
     }
 
@@ -566,10 +747,15 @@ class AnimeRepository(
     )
 
     companion object {
+        private const val TAG = "AnimeRepository"
         const val CURRENT_IMPORT_VERSION = 1
         private const val MIN_EXPECTED_CATALOG_RECORDS = 28000
         private const val DATASET_ASSET_NAME = "anime_full_dataset.csv"
+        private const val MAX_QUEUED_COVER_REQUESTS = 64
         private const val JIKAN_COOLDOWN_MS = 420L
         private const val JIKAN_RATE_LIMIT_BACKOFF_MS = 2500L
+        private const val MAX_RETRY_AFTER_MS = 10_000L
+        private const val TRANSIENT_ERROR_COOLDOWN_MS = 15_000L
+        private const val NOT_FOUND_COOLDOWN_MS = 3_600_000L
     }
 }

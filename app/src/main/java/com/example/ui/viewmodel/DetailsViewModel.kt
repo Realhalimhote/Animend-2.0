@@ -32,12 +32,31 @@ class DetailsViewModel(
     val uiState: StateFlow<DetailsUiState> = combine(
         repository.observeAnimeDetail(animeId),
         similarAnime,
-        loadingSimilar
-    ) { detail, similar, isSimLoading ->
+        loadingSimilar,
+        repository.coverUpdates
+    ) { detail, similar, isSimLoading, updates ->
+        val updatedSimilar = if (updates.isEmpty()) {
+            similar
+        } else {
+            similar.map { rec ->
+                val updated = updates[rec.animeId]
+                if (rec.coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
+                    rec.copy(coverUrl = updated)
+                } else {
+                    rec
+                }
+            }
+        }
+        val detailWithCover = if (detail != null && detail.coverUrl.isNullOrBlank()) {
+            val updated = updates[detail.animeId]
+            if (!updated.isNullOrBlank()) detail.copy(coverUrl = updated) else detail
+        } else {
+            detail
+        }
         DetailsUiState(
-            anime = detail,
-            similarAnime = similar,
-            isLoading = detail == null,
+            anime = detailWithCover,
+            similarAnime = updatedSimilar,
+            isLoading = detailWithCover == null,
             isLoadingSimilar = isSimLoading
         )
     }.stateIn(
@@ -48,7 +67,7 @@ class DetailsViewModel(
 
     init {
         viewModelScope.launch {
-            repository.fetchCoverIfMissing(animeId)
+            repository.fetchCoverIfMissing(animeId, highPriority = true)
         }
         viewModelScope.launch {
             repository.observeAnimeDetail(animeId).collect { detail ->
@@ -83,7 +102,10 @@ class DetailsViewModel(
 
     fun requestCoverIfVisible(targetAnimeId: Int) {
         viewModelScope.launch {
-            repository.fetchCoverIfMissing(targetAnimeId)
+            repository.fetchCoverIfMissing(
+                animeId = targetAnimeId,
+                highPriority = (targetAnimeId == animeId)
+            )
         }
     }
 }

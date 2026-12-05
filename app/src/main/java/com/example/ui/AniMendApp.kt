@@ -32,7 +32,13 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -51,7 +57,9 @@ import androidx.navigation.navArgument
 import com.example.R
 import com.example.di.AppContainer
 import com.example.di.RepositoryViewModelFactory
+import com.example.ui.components.ArtworkConnectivityState
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.screens.AnimeDetailsScreen
 import com.example.ui.screens.BackupRestoreScreen
 import com.example.ui.screens.DiscoverScreen
@@ -201,8 +209,24 @@ private fun MainScaffold(appContainer: AppContainer) {
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
+    val isOnline by appContainer.connectivityMonitor.isOnline.collectAsStateWithLifecycle()
+    var reconnectEpoch by remember { mutableIntStateOf(0) }
+    var wasOnline by remember { mutableStateOf(isOnline) }
+
+    LaunchedEffect(isOnline) {
+        if (isOnline && !wasOnline) {
+            reconnectEpoch++
+        }
+        wasOnline = isOnline
+    }
+
+    val artworkConnectivity = remember(isOnline, reconnectEpoch) {
+        ArtworkConnectivityState(isOnline = isOnline, reconnectEpoch = reconnectEpoch)
+    }
+
+    CompositionLocalProvider(LocalArtworkConnectivity provides artworkConnectivity) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -355,7 +379,8 @@ private fun MainScaffold(appContainer: AppContainer) {
                             onUpdateStatus = watchlistViewModel::updateStatus,
                             onToggleFavourite = watchlistViewModel::toggleFavourite,
                             onRemove = watchlistViewModel::remove,
-                            onBrowseCatalog = { navigateToTopLevel(AniMendRoutes.DISCOVER) }
+                            onBrowseCatalog = { navigateToTopLevel(AniMendRoutes.DISCOVER) },
+                            onRequestCover = watchlistViewModel::requestCoverIfVisible
                         )
                     }
 
@@ -370,7 +395,8 @@ private fun MainScaffold(appContainer: AppContainer) {
                             },
                             onOpenBackupRestore = {
                                 navController.navigate(AniMendRoutes.BACKUP_RESTORE)
-                            }
+                            },
+                            onRequestCover = profileViewModel::requestCoverIfVisible
                         )
                     }
 
@@ -420,5 +446,6 @@ private fun MainScaffold(appContainer: AppContainer) {
                 }
             }
         }
+    }
     }
 }

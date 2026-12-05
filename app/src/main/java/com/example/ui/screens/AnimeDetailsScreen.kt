@@ -49,6 +49,7 @@ import com.example.ui.components.AnimePosterItem
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.components.MetadataPill
 import com.example.ui.viewmodel.DetailsUiState
 import java.util.Locale
@@ -111,6 +112,7 @@ fun AnimeDetailsScreen(
         HairlineDivider()
 
         val anime = uiState.anime
+        val connectivity = LocalArtworkConnectivity.current
         if (anime == null) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -125,6 +127,11 @@ fun AnimeDetailsScreen(
                 )
             }
         } else {
+            if (anime.coverUrl.isNullOrBlank()) {
+                LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
+                    onRequestCover(anime.animeId)
+                }
+            }
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWide = maxWidth >= 720.dp
                 if (isWide) {
@@ -553,6 +560,7 @@ private fun DetailsBodyContent(
     }
 
     if (uiState.similarAnime.isNotEmpty()) {
+        val connectivity = LocalArtworkConnectivity.current
         HairlineDivider(modifier = Modifier.padding(horizontal = 20.dp))
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EditorialSectionHeader(
@@ -565,8 +573,10 @@ private fun DetailsBodyContent(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(uiState.similarAnime, key = { "sim_${it.animeId}" }) { rec ->
-                    LaunchedEffect(rec.animeId) {
-                        onRequestCover(rec.animeId)
+                    if (rec.coverUrl.isNullOrBlank()) {
+                        LaunchedEffect(rec.animeId, connectivity.reconnectEpoch) {
+                            onRequestCover(rec.animeId)
+                        }
                     }
                     AnimePosterItem(
                         anime = rec,

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version_code:
-        description: "Optional monotonic versionCode override (>= 2; leave empty to use app/build.gradle.kts)"
+        description: "Optional monotonic versionCode override (>= 3; leave empty to use app/build.gradle.kts)"
         required: false
         default: ""
       version_name:
@@ -220,8 +220,8 @@ jobs:
               sys.exit("ERROR: Failed to parse applicationId/versionCode/versionName from aapt2 output.")
 
           app_id, ver_code, ver_name = m_pkg.group(1), m_pkg.group(2), m_pkg.group(3)
-          expected_ver_code = os.environ.get("REQUESTED_VERSION_CODE", "").strip() or "2"
-          expected_ver_name = os.environ.get("REQUESTED_VERSION_NAME", "").strip() or "2.1"
+          expected_ver_code = os.environ.get("REQUESTED_VERSION_CODE", "").strip() or "3"
+          expected_ver_name = os.environ.get("REQUESTED_VERSION_NAME", "").strip() or "2.1.1"
 
           if app_id != "com.drxgon.animend":
               sys.exit(f"ERROR: Expected applicationId 'com.drxgon.animend', got '{app_id}'")

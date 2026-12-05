@@ -18,7 +18,7 @@ android {
     minSdk = 24
     targetSdk = 36
 
-    val baseVersionCode = 2
+    val baseVersionCode = 3
     val requestedVersionCode = providers.gradleProperty("animendVersionCode").orNull?.toIntOrNull()
       ?: providers.environmentVariable("ANIMEND_VERSION_CODE").orNull?.toIntOrNull()
     if (requestedVersionCode != null && requestedVersionCode < baseVersionCode) {
@@ -29,7 +29,7 @@ android {
     versionCode = requestedVersionCode ?: baseVersionCode
     versionName = providers.gradleProperty("animendVersionName").orNull?.takeIf { it.isNotBlank() }
       ?: providers.environmentVariable("ANIMEND_VERSION_NAME").orNull?.takeIf { it.isNotBlank() }
-      ?: "2.1"
+      ?: "2.1.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

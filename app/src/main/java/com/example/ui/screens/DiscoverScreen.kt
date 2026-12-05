@@ -61,6 +61,7 @@ import com.example.ui.components.EditorialOutlinedButton
 import com.example.ui.components.EditorialPrimaryButton
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.viewmodel.DiscoverUiState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -84,6 +85,7 @@ fun DiscoverScreen(
 ) {
     var showFilterSheet by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
+    val connectivity = LocalArtworkConnectivity.current
 
     val shouldLoadMore by remember(uiState.results.size, uiState.hasMore, uiState.isLoadingMore) {
         derivedStateOf {
@@ -286,8 +288,10 @@ fun DiscoverScreen(
                     items = uiState.results,
                     key = { _, item -> item.animeId }
                 ) { _, anime ->
-                    LaunchedEffect(anime.animeId) {
-                        onRequestCover(anime.animeId)
+                    if (anime.coverUrl.isNullOrBlank()) {
+                        LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
+                            onRequestCover(anime.animeId)
+                        }
                     }
                     AnimePosterItem(
                         anime = anime,

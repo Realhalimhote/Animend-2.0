@@ -24,7 +24,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,10 +45,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.example.data.remote.CoverUrlUtils
 import com.example.domain.model.AnimeSummary
+import kotlinx.coroutines.delay
 import java.util.Locale
+
+data class ArtworkConnectivityState(
+    val isOnline: Boolean = true,
+    val reconnectEpoch: Int = 0
+)
+
+val LocalArtworkConnectivity = compositionLocalOf { ArtworkConnectivityState() }
 
 @Composable
 fun HairlineDivider(modifier: Modifier = Modifier) {
@@ -122,6 +140,37 @@ fun AnimePosterArtwork(
     modifier: Modifier = Modifier
 ) {
     val shape = MaterialTheme.shapes.small
+    val context = LocalContext.current
+    val connectivity = LocalArtworkConnectivity.current
+    val normalizedUrl = remember(coverUrl) { CoverUrlUtils.normalizeCoverUrl(coverUrl) }
+    var retryAttempt by remember(normalizedUrl) { mutableIntStateOf(0) }
+    var hasLoadedSuccessfully by remember(normalizedUrl) { mutableStateOf(false) }
+    var shouldRetry by remember(normalizedUrl) { mutableStateOf(false) }
+    var lastHandledReconnectEpoch by remember(normalizedUrl) {
+        mutableIntStateOf(connectivity.reconnectEpoch)
+    }
+
+    if (shouldRetry && retryAttempt < 2 && connectivity.isOnline) {
+        LaunchedEffect(normalizedUrl, retryAttempt) {
+            val delayMs = if (retryAttempt == 0) 1500L else 4000L
+            delay(delayMs)
+            shouldRetry = false
+            retryAttempt++
+        }
+    }
+
+    LaunchedEffect(normalizedUrl, connectivity.reconnectEpoch, connectivity.isOnline) {
+        if (connectivity.isOnline &&
+            connectivity.reconnectEpoch > lastHandledReconnectEpoch &&
+            normalizedUrl != null &&
+            !hasLoadedSuccessfully
+        ) {
+            lastHandledReconnectEpoch = connectivity.reconnectEpoch
+            shouldRetry = false
+            retryAttempt++
+        }
+    }
+
     Box(
         modifier = modifier
             .aspectRatio(2f / 3f)
@@ -129,37 +178,7 @@ fun AnimePosterArtwork(
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, shape)
     ) {
-        if (!coverUrl.isNullOrBlank()) {
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(coverUrl)
-                    .crossfade(220)
-                    .build(),
-                contentDescription = "$title poster artwork",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                loading = {
-                    TypographicPosterPlate(
-                        animeId = animeId,
-                        title = title,
-                        japaneseTitle = japaneseTitle,
-                        type = type,
-                        year = year,
-                        score = score
-                    )
-                },
-                error = {
-                    TypographicPosterPlate(
-                        animeId = animeId,
-                        title = title,
-                        japaneseTitle = japaneseTitle,
-                        type = type,
-                        year = year,
-                        score = score
-                    )
-                }
-            )
-        } else {
+        if (!hasLoadedSuccessfully) {
             TypographicPosterPlate(
                 animeId = animeId,
                 title = title,
@@ -167,6 +186,50 @@ fun AnimePosterArtwork(
                 type = type,
                 year = year,
                 score = score
+            )
+        }
+
+        if (normalizedUrl != null) {
+            val request = remember(normalizedUrl, context, retryAttempt) {
+                ImageRequest.Builder(context)
+                    .data(normalizedUrl)
+                    .diskCacheKey(normalizedUrl)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .networkCachePolicy(CachePolicy.ENABLED)
+                    .apply {
+                        if (retryAttempt > 0) {
+                            setParameter("retry_attempt", retryAttempt, memoryCacheKey = null)
+                        }
+                    }
+                    .crossfade(220)
+                    .build()
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = "$title poster artwork",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+                onLoading = {
+                    hasLoadedSuccessfully = false
+                },
+                onSuccess = {
+                    hasLoadedSuccessfully = true
+                    shouldRetry = false
+                },
+                onError = { error ->
+                    hasLoadedSuccessfully = false
+                    val throwable = error.result.throwable
+                    runCatching {
+                        Log.w(
+                            "AniMendPoster",
+                            "Failed loading poster animeId=$animeId url=$normalizedUrl attempt=$retryAttempt online=${connectivity.isOnline}: ${throwable.message}"
+                        )
+                    }
+                    if (connectivity.isOnline && retryAttempt < 2) {
+                        shouldRetry = true
+                    }
+                }
             )
         }
     }

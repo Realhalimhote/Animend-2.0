@@ -61,7 +61,8 @@ class HomeViewModel(
         genreSpotlightFlow,
         repository.observeContinueExploring(16),
         repository.userPreferences,
-        repository.observeWatchlistItems()
+        repository.observeWatchlistItems(),
+        repository.coverUpdates
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val recommended = values[0] as List<AnimeSummary>
@@ -79,6 +80,8 @@ class HomeViewModel(
         val prefs = values[7] as com.example.domain.model.UserPreferences
         @Suppress("UNCHECKED_CAST")
         val watchlist = values[8] as List<com.example.domain.model.WatchlistItem>
+        @Suppress("UNCHECKED_CAST")
+        val coverUpdates = values[9] as Map<Int, String>
 
         val hasSignals = prefs.preferredGenres.isNotEmpty() ||
             prefs.preferredThemes.isNotEmpty() ||
@@ -91,14 +94,14 @@ class HomeViewModel(
         }
 
         HomeUiState(
-            recommended = effectiveRecommended,
-            popular = popular,
-            topRated = topRated,
-            recent = recent,
+            recommended = effectiveRecommended.withCoverUpdates(coverUpdates),
+            popular = popular.withCoverUpdates(coverUpdates),
+            topRated = topRated.withCoverUpdates(coverUpdates),
+            recent = recent.withCoverUpdates(coverUpdates),
             spotlightGenres = HomeUiState.DEFAULT_SPOTLIGHT_GENRES,
             selectedGenre = genre,
-            genreSpotlightAnime = genreList,
-            continueExploring = continueList,
+            genreSpotlightAnime = genreList.withCoverUpdates(coverUpdates),
+            continueExploring = continueList.withCoverUpdates(coverUpdates),
             hasTasteSignals = hasSignals
         )
     }.stateIn(
@@ -106,6 +109,18 @@ class HomeViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = HomeUiState()
     )
+
+    private fun List<AnimeSummary>.withCoverUpdates(updates: Map<Int, String>): List<AnimeSummary> {
+        if (updates.isEmpty()) return this
+        return map { item ->
+            val updated = updates[item.animeId]
+            if (item.coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
+                item.copy(coverUrl = updated)
+            } else {
+                item
+            }
+        }
+    }
 
     init {
         viewModelScope.launch {

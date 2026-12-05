@@ -39,6 +39,7 @@ import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.EditorialSurfaceCard
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.components.MetadataPill
 import com.example.ui.viewmodel.HomeUiState
 import java.util.Locale
@@ -53,6 +54,7 @@ fun HomeScreen(
     onRequestCover: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val connectivity = LocalArtworkConnectivity.current
     val leadAnime = uiState.recommended.firstOrNull() ?: uiState.topRated.firstOrNull()
 
     LazyColumn(
@@ -122,8 +124,10 @@ fun HomeScreen(
 
         if (leadAnime != null) {
             item(key = "editorial_lead") {
-                LaunchedEffect(leadAnime.animeId) {
-                    onRequestCover(leadAnime.animeId)
+                if (leadAnime.coverUrl.isNullOrBlank()) {
+                    LaunchedEffect(leadAnime.animeId, connectivity.reconnectEpoch) {
+                        onRequestCover(leadAnime.animeId)
+                    }
                 }
                 HairlineDivider()
                 Column(
@@ -289,8 +293,10 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(uiState.genreSpotlightAnime, key = { "genre_${it.animeId}" }) { anime ->
-                    LaunchedEffect(anime.animeId) {
-                        onRequestCover(anime.animeId)
+                    if (anime.coverUrl.isNullOrBlank()) {
+                        LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
+                            onRequestCover(anime.animeId)
+                        }
                     }
                     AnimePosterItem(
                         anime = anime,
@@ -326,8 +332,10 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     pair.forEach { anime ->
-                        LaunchedEffect(anime.animeId) {
-                            onRequestCover(anime.animeId)
+                        if (anime.coverUrl.isNullOrBlank()) {
+                            LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
+                                onRequestCover(anime.animeId)
+                            }
                         }
                         AnimePosterItem(
                             anime = anime,
@@ -357,6 +365,7 @@ private fun PosterRailSection(
     onAnimeClick: (Int) -> Unit,
     onRequestCover: (Int) -> Unit
 ) {
+    val connectivity = LocalArtworkConnectivity.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Spacer(modifier = Modifier.height(24.dp))
         EditorialSectionHeader(
@@ -372,8 +381,10 @@ private fun PosterRailSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(items, key = { "${title}_${it.animeId}" }) { anime ->
-                LaunchedEffect(anime.animeId) {
-                    onRequestCover(anime.animeId)
+                if (anime.coverUrl.isNullOrBlank()) {
+                    LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
+                        onRequestCover(anime.animeId)
+                    }
                 }
                 AnimePosterItem(
                     anime = anime,
