@@ -9,6 +9,8 @@ import coil.ImageLoaderFactory
 import com.example.data.local.AniMendDatabase
 import com.example.data.local.entity.AnimeEntity
 import com.example.data.preferences.UserPreferencesManager
+import com.example.data.remote.AniListArtworkService
+import com.example.data.remote.ArtworkBatchService
 import com.example.data.remote.CoverUrlUtils
 import com.example.data.remote.JikanAnimeData
 import com.example.data.remote.JikanAnimeResponse
@@ -33,10 +35,12 @@ import org.robolectric.Shadows
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -48,7 +52,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
@@ -344,11 +350,202 @@ class ImageLoadingPipelineTest {
 
     @Test
     fun application_configuresCoilImageLoaderFactoryWithCacheAndImageHeaders() {
-        val app = context.applicationContext
+        val app = context.applicationContext as AniMendApplication
         assertTrue(app is ImageLoaderFactory)
         val loader = (app as ImageLoaderFactory).newImageLoader()
         assertNotNull(loader.memoryCache)
         assertNotNull(loader.diskCache)
+
+        var capturedRequest: Request? = null
+        val inspectClient = app.defaultImageHttpClient().newBuilder()
+            .addInterceptor { chain ->
+                capturedRequest = chain.request()
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(ByteArray(0).toResponseBody("image/webp".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        inspectClient.newCall(
+            Request.Builder().url("https://cdn.myanimelist.net/images/anime/4/19644l.jpg").build()
+        ).execute().close()
+
+        val req = capturedRequest
+        assertNotNull(req)
+        val accept = req?.header("Accept").orEmpty()
+        val userAgent = req?.header("User-Agent").orEmpty()
+        assertFalse("Must not advertise image/avif on Android 11+", accept.contains("image/avif", ignoreCase = true))
+        assertTrue(accept.contains("image/webp"))
+        assertTrue(accept.contains("image/jpeg"))
+        assertTrue(userAgent.startsWith("AniMend/"))
+        assertFalse("Must not spoof desktop Chrome User-Agent", userAgent.contains("Chrome/"))
+        assertNull("Must not send spoofed MAL Referer header", req?.header("Referer"))
+    }
+
+    @Test
+    fun aniListArtworkService_deserializesNormalizesAndRespectsSizePriority() = runBlocking {
+        var capturedUserAgent: String? = null
+        var capturedAccept: String? = null
+
+        val client = AniListArtworkService.defaultOkHttpClient().newBuilder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                capturedUserAgent = req.header("User-Agent")
+                capturedAccept = req.header("Accept")
+                val json = """
+                    {
+                      "data": {
+                        "Page": {
+                          "media": [
+                            {
+                              "idMal": 1,
+                              "coverImage": {
+                                "extraLarge": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1-xl.png",
+                                "large": "http://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1-lg.png",
+                                "medium": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/small/bx1-md.png"
+                              }
+                            },
+                            {
+                              "idMal": 5114,
+                              "coverImage": {
+                                "extraLarge": "//s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx5114-xl.jpg",
+                                "large": null,
+                                "medium": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/small/bx5114-md.jpg"
+                              }
+                            },
+                            {
+                              "idMal": 9993,
+                              "coverImage": {
+                                "large": "https://cdn.myanimelist.net/images/qm_50.gif",
+                                "medium": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/small/bx9993-md.jpg"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                """.trimIndent()
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val service = AniListArtworkService.create(client = client)
+        val result = service.fetchCoversByMalIds(listOf(1, 5114, 9993))
+
+        assertEquals(
+            "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1-lg.png",
+            result[1]
+        )
+        assertEquals(
+            "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx5114-xl.jpg",
+            result[5114]
+        )
+        assertEquals(
+            "https://s4.anilist.co/file/anilistcdn/media/anime/cover/small/bx9993-md.jpg",
+            result[9993]
+        )
+        assertTrue(capturedUserAgent.orEmpty().startsWith("AniMend/"))
+        assertEquals("application/json", capturedAccept)
+    }
+
+    @Test
+    fun repository_batchesCoverLookupsAndFallsBackToJikanForMissingOrFailedBatches() = runBlocking {
+        val ids = listOf(1, 5114, 9253, 20)
+        database.animeDao().insertBatch(
+            ids.mapIndexed { index, id ->
+                createAnimeEntity(id = id, title = "Anime $id", popularity = index + 1, score = 9.0)
+            }
+        )
+
+        val jikanCalls = CopyOnWriteArrayList<Int>()
+        val failBatch = AtomicBoolean(false)
+        val batchCallCount = AtomicInteger(0)
+
+        val jikanClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val id = req.url.pathSegments.last().toInt()
+                jikanCalls.add(id)
+                val imgUrl = "https://cdn.myanimelist.net/images/anime/7/${id}l.jpg"
+                val json = """{"data":{"mal_id":$id,"images":{"jpg":{"large_image_url":"$imgUrl"}}}}"""
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val batchService = object : ArtworkBatchService {
+            override suspend fun fetchCoversByMalIds(malIds: List<Int>): Map<Int, String> {
+                batchCallCount.incrementAndGet()
+                if (failBatch.get()) {
+                    throw IllegalStateException("Batch upstream timeout")
+                }
+                // Intentionally omit 9253 so repository must fall back to Jikan only for 9253
+                return malIds
+                    .filter { it != 9253 }
+                    .associateWith { id -> "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx$id.jpg" }
+            }
+        }
+
+        val repo = AnimeRepository(
+            context = context,
+            database = database,
+            preferencesManager = preferencesManager,
+            jikanApiService = JikanApiService.create(client = jikanClient),
+            connectivityMonitor = MutableConnectivityMonitor(initialOnline = true),
+            artworkBatchService = batchService
+        )
+
+        ids.map { id ->
+            async { repo.fetchCoverIfMissing(id) }
+        }.awaitAll()
+
+        assertTrue("Expected concurrent calls to coalesce into fewer batch requests", batchCallCount.get() <= 2)
+        assertEquals(listOf(9253), jikanCalls.toList())
+        assertEquals(
+            "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1.jpg",
+            database.animeDao().getAnimeById(1)?.coverUrl
+        )
+        assertEquals(
+            "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx5114.jpg",
+            database.animeDao().getAnimeById(5114)?.coverUrl
+        )
+        assertEquals(
+            "https://cdn.myanimelist.net/images/anime/7/9253l.jpg",
+            database.animeDao().getAnimeById(9253)?.coverUrl
+        )
+        assertEquals(
+            "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx20.jpg",
+            database.animeDao().getAnimeById(20)?.coverUrl
+        )
+
+        // Now verify full fallback to Jikan when batch service throws
+        val extraId = 16498
+        database.animeDao().insertBatch(
+            listOf(createAnimeEntity(id = extraId, title = "Attack on Titan", popularity = 5, score = 8.9))
+        )
+        failBatch.set(true)
+        repo.fetchCoverIfMissing(extraId, highPriority = true)
+
+        assertTrue(jikanCalls.contains(extraId))
+        assertEquals(
+            "https://cdn.myanimelist.net/images/anime/7/${extraId}l.jpg",
+            database.animeDao().getAnimeById(extraId)?.coverUrl
+        )
     }
 
     private fun createAnimeEntity(

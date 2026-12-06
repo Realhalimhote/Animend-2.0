@@ -11,7 +11,6 @@ import coil.request.ErrorResult
 import coil.request.ImageRequest
 import com.example.di.AppContainer
 import okhttp3.OkHttpClient
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 class AniMendApplication : Application(), ImageLoaderFactory {
@@ -33,13 +32,9 @@ class AniMendApplication : Application(), ImageLoaderFactory {
         .retryOnConnectionFailure(true)
         .addInterceptor { chain ->
             val original = chain.request()
-            val host = original.url.host.lowercase(Locale.ROOT)
             val builder = original.newBuilder()
-                .header("User-Agent", BROWSER_USER_AGENT)
-                .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
-            if (host == "myanimelist.net" || host.endsWith(".myanimelist.net")) {
-                builder.header("Referer", "https://myanimelist.net/")
-            }
+                .header("User-Agent", IMAGE_USER_AGENT)
+                .header("Accept", "image/webp,image/jpeg,image/png,image/*;q=0.8")
             chain.proceed(builder.build())
         }
         .build()
@@ -83,7 +78,6 @@ class AniMendApplication : Application(), ImageLoaderFactory {
         const val DISK_CACHE_DIR_NAME = "image_cache"
         const val DISK_CACHE_MAX_BYTES = 128L * 1024L * 1024L
         const val MEMORY_CACHE_MAX_PERCENT = 0.18
-        private const val BROWSER_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+        private val IMAGE_USER_AGENT = "AniMend/${BuildConfig.VERSION_NAME} (Android)"
     }
 }

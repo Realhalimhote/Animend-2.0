@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,14 +81,6 @@ class AndroidConnectivityMonitor(context: Context) : ConnectivityMonitor {
     }
 
     private fun isNetworkCapabilitiesUsable(capabilities: NetworkCapabilities): Boolean {
-        if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
-            return false
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
-        ) {
-            return false
-        }
-        return true
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 }

@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.data.local.AniMendDatabase
 import com.example.data.preferences.UserPreferencesManager
 import com.example.data.remote.AndroidConnectivityMonitor
+import com.example.data.remote.AniListArtworkService
+import com.example.data.remote.ArtworkBatchService
 import com.example.data.remote.ConnectivityMonitor
 import com.example.data.remote.JikanApiService
 import com.example.data.repository.AnimeRepository
@@ -15,13 +17,15 @@ class AppContainer(context: Context) {
     val database: AniMendDatabase = AniMendDatabase.getInstance(appContext)
     val preferencesManager: UserPreferencesManager = UserPreferencesManager(appContext)
     val jikanApiService: JikanApiService = JikanApiService.create()
+    val artworkBatchService: ArtworkBatchService = AniListArtworkService.create()
     val connectivityMonitor: ConnectivityMonitor = AndroidConnectivityMonitor(appContext)
     val repository: AnimeRepository = AnimeRepository(
         context = appContext,
         database = database,
         preferencesManager = preferencesManager,
         jikanApiService = jikanApiService,
-        connectivityMonitor = connectivityMonitor
+        connectivityMonitor = connectivityMonitor,
+        artworkBatchService = artworkBatchService
     )
 }
 
