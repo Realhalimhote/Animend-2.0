@@ -9,6 +9,7 @@ import com.example.domain.model.WatchStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -27,9 +28,21 @@ class DetailsViewModel(
     private val repository: AnimeRepository
 ) : ViewModel() {
 
+    private data class LibraryExclusionState(
+        val hardExcludedIds: Set<Int> = emptySet(),
+        val droppedIds: Set<Int> = emptySet()
+    )
+
+    private data class SimilarLoadKey(
+        val animeId: Int,
+        val includeExplicit: Boolean,
+        val hardExcludedIds: Set<Int>,
+        val droppedIds: Set<Int>
+    )
+
     private val similarAnime = MutableStateFlow<List<AnimeSummary>>(emptyList())
     private val loadingSimilar = MutableStateFlow(true)
-    private var loadedSimilarKey: Pair<Int, Boolean>? = null
+    private var loadedSimilarKey: SimilarLoadKey? = null
 
     val uiState: StateFlow<DetailsUiState> = combine(
         repository.observeAnimeDetail(animeId),
@@ -72,24 +85,65 @@ class DetailsViewModel(
             repository.fetchCoverIfMissing(animeId, highPriority = true)
         }
         viewModelScope.launch {
+            val exclusionFlow = repository.observeWatchlistItems()
+                .map { items ->
+                    val hardExcluded = HashSet<Int>()
+                    val dropped = HashSet<Int>()
+                    for (item in items) {
+                        when (item.status) {
+                            WatchStatus.WATCHED, WatchStatus.WATCHING -> hardExcluded.add(item.anime.animeId)
+                            WatchStatus.DROPPED -> dropped.add(item.anime.animeId)
+                            WatchStatus.PLANNED, WatchStatus.ON_HOLD, WatchStatus.NONE -> Unit
+                        }
+                    }
+                    LibraryExclusionState(
+                        hardExcludedIds = hardExcluded,
+                        droppedIds = dropped
+                    )
+                }
+                .distinctUntilChanged()
+
             combine(
                 repository.observeAnimeDetail(animeId),
                 repository.userPreferences
                     .map { it.includeExplicitContent == true }
-                    .distinctUntilChanged()
-            ) { detail, includeExplicit -> detail to includeExplicit }
-                .collect { (detail, includeExplicit) ->
-                    val key = detail?.let { it.animeId to includeExplicit }
-                    if (detail != null && loadedSimilarKey != key) {
-                        loadedSimilarKey = key
+                    .distinctUntilChanged(),
+                exclusionFlow
+            ) { detail, includeExplicit, exclusions ->
+                detail?.let {
+                    SimilarTrigger(
+                        key = SimilarLoadKey(
+                            animeId = it.animeId,
+                            includeExplicit = includeExplicit,
+                            hardExcludedIds = exclusions.hardExcludedIds,
+                            droppedIds = exclusions.droppedIds
+                        ),
+                        detail = it
+                    )
+                }
+            }
+                .distinctUntilChanged { old, new -> old?.key == new?.key }
+                .collectLatest { trigger ->
+                    if (trigger != null && loadedSimilarKey != trigger.key) {
                         loadingSimilar.value = true
-                        val recs = repository.getSimilarAnime(detail, includeExplicit = includeExplicit)
+                        val recs = repository.getSimilarAnime(
+                            detail = trigger.detail,
+                            includeExplicit = trigger.key.includeExplicit,
+                            excludedAnimeIds = trigger.key.hardExcludedIds,
+                            droppedAnimeIds = trigger.key.droppedIds
+                        )
                         similarAnime.value = recs
+                        loadedSimilarKey = trigger.key
                         loadingSimilar.value = false
                     }
                 }
         }
     }
+
+    private data class SimilarTrigger(
+        val key: SimilarLoadKey,
+        val detail: AnimeDetail
+    )
 
     fun setWatchStatus(status: WatchStatus) {
         viewModelScope.launch {

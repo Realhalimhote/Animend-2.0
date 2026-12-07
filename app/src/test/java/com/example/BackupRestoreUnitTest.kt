@@ -562,4 +562,69 @@ class BackupRestoreUnitTest {
         val validLegacy = legacyValidation as BackupValidationResult.Valid
         assertEquals(null, validLegacy.normalizedPreferences.includeExplicitContent)
     }
+
+    @Test
+    fun onHoldAndDroppedStatuses_roundTripMergeAndKeepLegacyCompatibility() = runTest {
+        val sourceStore = InMemoryTransactionalWatchlistStore(
+            initialEntries = listOf(
+                WatchlistEntryEntity(1, WatchStatus.ON_HOLD.name, isFavourite = true, userRating = 8, updatedAt = 1000L),
+                WatchlistEntryEntity(5, WatchStatus.DROPPED.name, isFavourite = false, userRating = 4, updatedAt = 2000L),
+                WatchlistEntryEntity(400, WatchStatus.PLANNED.name, isFavourite = false, userRating = null, updatedAt = 3000L),
+                WatchlistEntryEntity(11887, WatchStatus.WATCHING.name, isFavourite = false, userRating = 9, updatedAt = 4000L),
+                WatchlistEntryEntity(57666, WatchStatus.WATCHED.name, isFavourite = true, userRating = 10, updatedAt = 5000L)
+            )
+        )
+        val sourcePrefs = createTestPreferencesManager("status_source").apply {
+            setImportCompleted(1)
+            saveOnboardingPreferences(setOf("Action"), setOf("Space"))
+            setIncludeExplicitContent(false)
+        }
+        val sourceCoordinator = BackupRestoreCoordinator(
+            watchlistStore = sourceStore,
+            preferencesStore = sourcePrefs,
+            applicationId = "com.drxgon.animend",
+            appVersionName = "2.1.1",
+            appVersionCode = 3
+        )
+
+        val (json, exportResult) = sourceCoordinator.exportJson(nowEpochMs = 1_764_880_000_000L)
+        assertEquals(5, exportResult.exportedEntriesCount)
+        assertTrue(json.contains("\"status\": \"ON_HOLD\""))
+        assertTrue(json.contains("\"status\": \"DROPPED\""))
+
+        val targetStore = InMemoryTransactionalWatchlistStore(
+            initialEntries = listOf(
+                WatchlistEntryEntity(1, WatchStatus.WATCHING.name, isFavourite = false, userRating = null, updatedAt = 500L),
+                WatchlistEntryEntity(5, WatchStatus.PLANNED.name, isFavourite = false, userRating = null, updatedAt = 3500L)
+            )
+        )
+        val targetPrefs = createTestPreferencesManager("status_target").apply {
+            setImportCompleted(1)
+        }
+        val targetCoordinator = BackupRestoreCoordinator(
+            watchlistStore = targetStore,
+            preferencesStore = targetPrefs,
+            applicationId = "com.drxgon.animend",
+            appVersionName = "2.1.1",
+            appVersionCode = 3
+        )
+
+        val inspected = targetCoordinator.inspectBackup(json.toByteArray(Charsets.UTF_8)).getOrThrow()
+        assertEquals(5, inspected.validEntries.size)
+
+        // Merge preserves newer local status for 5 (3500 > 2000), updates older local 1 to ON_HOLD (1000 > 500)
+        targetCoordinator.restore(inspected, RestoreMode.MERGE)
+        val merged = targetStore.getAllEntriesSnapshot().associateBy { it.animeId }
+        assertEquals(WatchStatus.ON_HOLD.name, merged[1]?.status)
+        assertEquals(WatchStatus.PLANNED.name, merged[5]?.status)
+        assertEquals(WatchStatus.WATCHING.name, merged[11887]?.status)
+        assertEquals(WatchStatus.WATCHED.name, merged[57666]?.status)
+
+        // Replace restores all 5 exact statuses including DROPPED
+        targetCoordinator.restore(inspected, RestoreMode.REPLACE)
+        val replaced = targetStore.getAllEntriesSnapshot().associateBy { it.animeId }
+        assertEquals(WatchStatus.ON_HOLD.name, replaced[1]?.status)
+        assertEquals(WatchStatus.DROPPED.name, replaced[5]?.status)
+        assertEquals(4, replaced[5]?.userRating)
+    }
 }

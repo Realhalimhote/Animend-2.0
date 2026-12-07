@@ -29,7 +29,10 @@ class RecommendationEngine(
 
     private data class SimilarCacheKey(
         val animeId: Int,
-        val includeExplicit: Boolean
+        val includeExplicit: Boolean,
+        val excludedIds: Set<Int>,
+        val droppedIds: Set<Int>,
+        val allowDroppedResurface: Boolean
     )
 
     private data class PersonalizedCacheKey(
@@ -43,26 +46,70 @@ class RecommendationEngine(
     suspend fun getSimilarAnime(
         source: AnimeDetail,
         limit: Int = 14,
-        includeExplicit: Boolean = false
+        includeExplicit: Boolean = false,
+        excludedAnimeIds: Set<Int> = emptySet(),
+        droppedAnimeIds: Set<Int> = emptySet(),
+        resurfaceBucket: Long = currentResurfaceBucket()
     ): List<AnimeSummary> {
         if (limit <= 0) return emptyList()
-        val cacheKey = SimilarCacheKey(animeId = source.animeId, includeExplicit = includeExplicit)
+        val normalizedExcluded = excludedAnimeIds.toSet()
+        val normalizedDropped = droppedAnimeIds.filterNot { it in normalizedExcluded }.toSet()
+        val allowDroppedResurface = normalizedDropped.isNotEmpty() &&
+            shouldAllowDroppedResurface(source.animeId, resurfaceBucket)
+
+        val cacheKey = SimilarCacheKey(
+            animeId = source.animeId,
+            includeExplicit = includeExplicit,
+            excludedIds = normalizedExcluded,
+            droppedIds = normalizedDropped,
+            allowDroppedResurface = allowDroppedResurface
+        )
         similarCache[cacheKey]?.let { cached ->
             if (cached.size >= limit) return cached.take(limit)
         }
 
-        val candidates = fetchCandidates(source, includeExplicit = includeExplicit)
+        val candidates = fetchCandidates(
+            source = source,
+            includeExplicit = includeExplicit,
+            excludedAnimeIds = normalizedExcluded,
+            droppedAnimeIds = normalizedDropped,
+            allowDroppedResurface = allowDroppedResurface
+        )
         if (candidates.isEmpty()) return emptyList()
 
-        val selected = scoreAndDiversifyCandidates(source, candidates, limit)
+        val selected = scoreAndDiversifyCandidates(
+            source = source,
+            candidates = candidates,
+            limit = limit,
+            excludedAnimeIds = normalizedExcluded,
+            droppedAnimeIds = normalizedDropped,
+            allowDroppedResurface = allowDroppedResurface
+        )
         similarCache[cacheKey] = selected
         return selected
+    }
+
+    internal fun currentResurfaceBucket(nowMs: Long = System.currentTimeMillis()): Long =
+        nowMs / DROPPED_RESURFACE_WINDOW_MS
+
+    internal fun shouldAllowDroppedResurface(
+        sourceAnimeId: Int,
+        resurfaceBucket: Long
+    ): Boolean {
+        val mixed = (sourceAnimeId.toLong() * 2654435761L) xor
+            (resurfaceBucket * 2246822519L) xor
+            ((sourceAnimeId.toLong() shl 17) + resurfaceBucket)
+        val scrambled = mixed xor (mixed ushr 29)
+        return Math.floorMod(scrambled, DROPPED_RESURFACE_PERIOD) == 0L
     }
 
     internal fun scoreAndDiversifyCandidates(
         source: AnimeDetail,
         candidates: List<AnimeCandidateTuple>,
-        limit: Int = 14
+        limit: Int = 14,
+        excludedAnimeIds: Set<Int> = emptySet(),
+        droppedAnimeIds: Set<Int> = emptySet(),
+        allowDroppedResurface: Boolean = false
     ): List<AnimeSummary> {
         if (limit <= 0) return emptyList()
 
@@ -93,7 +140,11 @@ class RecommendationEngine(
             ).coerceAtLeast(0.01)
 
         val scored = candidates.asSequence()
-            .filter { it.animeId != source.animeId }
+            .filter { candidate ->
+                candidate.animeId != source.animeId &&
+                    candidate.animeId !in excludedAnimeIds &&
+                    (allowDroppedResurface || candidate.animeId !in droppedAnimeIds)
+            }
             .distinctBy { it.animeId }
             .map { candidate ->
                 val cGenresRaw = splitPipeList(candidate.genresCsv)
@@ -170,6 +221,9 @@ class RecommendationEngine(
                 ScoredCandidate(
                     candidate = candidate,
                     score = totalScore,
+                    normalizedBaseScore = normalizedBaseScore,
+                    isSameFranchise = isSameFranchise,
+                    isDropped = candidate.animeId in droppedAnimeIds,
                     franchiseKeys = cFranchiseKeys,
                     reason = reason
                 )
@@ -179,19 +233,38 @@ class RecommendationEngine(
 
         // Diversity pass: at most 1 entry per franchise in primary slots.
         // Backfill from deferred only if fewer than `limit` distinct franchises exist.
+        // Dropped entries never participate in backfill and at most 1 strong match can resurface.
         val selected = ArrayList<AnimeSummary>(limit)
         val selectedFranchises = ArrayList<Set<String>>(limit)
         val deferred = ArrayList<ScoredCandidate>()
+        var droppedResurfaced = false
 
         for (item in scored) {
+            if (item.isDropped) {
+                if (!allowDroppedResurface ||
+                    droppedResurfaced ||
+                    item.isSameFranchise ||
+                    item.normalizedBaseScore < DROPPED_RESURFACE_MIN_AFFINITY
+                ) {
+                    continue
+                }
+            }
             val alreadySeen = selectedFranchises.any { existing ->
                 sharesFranchise(existing, item.franchiseKeys)
             }
             if (!alreadySeen) {
-                selected.add(item.candidate.toSummary(matchReason = item.reason))
+                val reason = if (item.isDropped) {
+                    formatDroppedResurfaceReason(item.reason)
+                } else {
+                    item.reason
+                }
+                selected.add(item.candidate.toSummary(matchReason = reason))
                 selectedFranchises.add(item.franchiseKeys)
+                if (item.isDropped) {
+                    droppedResurfaced = true
+                }
                 if (selected.size >= limit) break
-            } else {
+            } else if (!item.isDropped) {
                 deferred.add(item)
             }
         }
@@ -322,6 +395,9 @@ class RecommendationEngine(
                 ScoredCandidate(
                     candidate = candidate,
                     score = rankScore,
+                    normalizedBaseScore = rankScore,
+                    isSameFranchise = false,
+                    isDropped = false,
                     franchiseKeys = extractFranchiseKeys(candidate.title, candidate.englishTitle),
                     reason = reason
                 )
@@ -347,7 +423,10 @@ class RecommendationEngine(
 
     private suspend fun fetchCandidates(
         source: AnimeDetail,
-        includeExplicit: Boolean
+        includeExplicit: Boolean,
+        excludedAnimeIds: Set<Int> = emptySet(),
+        droppedAnimeIds: Set<Int> = emptySet(),
+        allowDroppedResurface: Boolean = false
     ): List<AnimeCandidateTuple> {
         val clauses = ArrayList<String>()
         val clauseArgs = ArrayList<Any>()
@@ -393,6 +472,20 @@ class RecommendationEngine(
                 " AND LOWER(genresToken) NOT LIKE '%|erotica|%'"
         }
 
+        val sqlExcludedIds = (if (allowDroppedResurface) {
+            excludedAnimeIds
+        } else {
+            excludedAnimeIds + droppedAnimeIds
+        }).filter { it != source.animeId }
+            .take(MAX_SQL_EXCLUDED_IDS)
+
+        val excludedClause = if (sqlExcludedIds.isNotEmpty()) {
+            val placeholders = List(sqlExcludedIds.size) { "?" }.joinToString(",")
+            " AND animeId NOT IN ($placeholders)"
+        } else {
+            ""
+        }
+
         val matchScoreSql = if (scoreTerms.isNotEmpty()) {
             scoreTerms.joinToString(" + ")
         } else {
@@ -401,6 +494,7 @@ class RecommendationEngine(
 
         val whereBody = buildString {
             append("WHERE animeId != ?")
+            append(excludedClause)
             append(explicitFilter)
             append(" AND (")
             append(clauses.joinToString(" OR "))
@@ -423,8 +517,9 @@ class RecommendationEngine(
             append(") DESC, CASE WHEN score IS NULL THEN 0 ELSE score END DESC, ")
             append("CASE WHEN popularity IS NULL OR popularity <= 0 THEN 999999 ELSE popularity END ASC LIMIT 140")
         }
-        val multiArgs = ArrayList<Any>(1 + clauseArgs.size + scoreArgs.size).apply {
+        val multiArgs = ArrayList<Any>(1 + sqlExcludedIds.size + clauseArgs.size + scoreArgs.size).apply {
             add(source.animeId)
+            addAll(sqlExcludedIds)
             addAll(clauseArgs)
             addAll(scoreArgs)
         }
@@ -660,9 +755,20 @@ class RecommendationEngine(
         )
     }
 
+    private fun formatDroppedResurfaceReason(baseReason: String?): String {
+        return if (!baseReason.isNullOrBlank()) {
+            "Revisit · $baseReason"
+        } else {
+            "Worth another look"
+        }
+    }
+
     private data class ScoredCandidate(
         val candidate: AnimeCandidateTuple,
         val score: Double,
+        val normalizedBaseScore: Double,
+        val isSameFranchise: Boolean,
+        val isDropped: Boolean,
         val franchiseKeys: Set<String>,
         val reason: String?
     )
@@ -676,6 +782,10 @@ class RecommendationEngine(
         private const val WEIGHT_TYPE = 0.03
         private const val WEIGHT_QUALITY = 0.04
         private const val SAME_FRANCHISE_PENALTY = 0.20
+        private const val MAX_SQL_EXCLUDED_IDS = 800
+        private const val DROPPED_RESURFACE_WINDOW_MS = 6L * 60L * 60L * 1000L
+        private const val DROPPED_RESURFACE_PERIOD = 4L
+        internal const val DROPPED_RESURFACE_MIN_AFFINITY = 0.42
 
         private val NON_NARRATIVE_GENRES = setOf("award winning")
         private val NON_WORD_REGEX = Regex("[^a-z0-9]+")

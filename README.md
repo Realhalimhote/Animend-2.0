@@ -13,15 +13,16 @@ Offline-first Android anime discovery, recommendation, and personal watchlist ap
 - **Search Intelligence (`TitleSearchNormalizer` + FTS4)**: Case-insensitive, punctuation-normalized search supporting acronyms and common aliases (for example `aot`, `hxh`, `fmab`, `jjk`, `mha`, `bnha`, `sao`, `opm`, `re:zero`), multiplication-sign normalization (`x` ↔ `×`), relaxed plural matching, CJK substring fallback, and 7-tier relevance ranking.
 - **Content-Based & Personalized Recommendations (`RecommendationEngine`)**:
   - Similar anime recommendations using dynamic weights across genres, themes, synopsis keywords, studios, demographics, format type, and rating quality, with franchise grouping (`normalizeFranchiseKey`) to cap duplicate franchise sequels/variants.
+  - Similar Anime excludes `Watched` and `Watching` entries from the user's library (and normally excludes `Dropped`), keeps `Planned`, `On Hold`, and unwatchlisted titles eligible with candidate backfilling up to 14 items, reacts immediately to library status changes, and occasionally resurfaces at most one strong-affinity `Dropped` match labeled `Revisit`.
   - Home personalized recommendations driven by onboarding preferences plus positive watchlist signals (favourites, ratings `>= 7`, watched/watching entries), with the featured hero pick separated from the **Recommended For You** rail (including during cold-start `Top Rated` fallback) to avoid duplicate appearances.
 - **Explicit-Content Onboarding & Content Preferences**:
   - Prompts every user once after the Room catalogue is ready (on fresh installs after genre/theme onboarding, and on upgrades for existing users who have not yet answered) with an explicit `Yes` / `No` choice—neither pre-selected—stored as a nullable DataStore preference (`includeExplicitContent: Boolean?`).
   - When disabled (`false`), excludes `Rx - Hentai` rated titles (regardless of genre) as well as `Hentai` and `Erotica` genres across Home rails, Personalized recommendations, Discover browse/search/facets, and Similar Anime while keeping non-explicit mature titles (`R - 17+`, `R+ - Mild Nudity` without explicit tags) available.
   - Can be changed at any time under **Profile → Content Preferences → Include explicit anime**, immediately refreshing Home, Discover, and Details results without re-triggering onboarding or resetting data.
-- **Watchlist & Personal Archive**: Track status (`Watching`, `Planned`, `Watched`, `None`), favourites, and `1–10` personal ratings across restarts and updates.
+- **Watchlist & Personal Archive**: Track status (`Planned`, `Watching`, `Watched`, `On Hold`, `Dropped`, `None`), status filter tabs with live counts, favourites, and `1–10` personal ratings across restarts and updates.
 - **Persistent Artwork Cache**: Lazily fetches anime poster URLs via Jikan (`api.jikan.moe`) and AniList/GraphQL batch lookup when online, stores `coverUrl` in Room, and caches images locally with Coil (`512 MB` disk cache).
 - **Backup & Restore (`BackupRestoreCoordinator`)**:
-  - Exports and validates `animend-backup` v1 JSON backups protected by SHA-256 payload checksums, including watchlist entries, ratings, favourites, genre/theme taste preferences, and `includeExplicitContent` (while remaining backward-compatible with earlier v1 backups that omit `includeExplicitContent`).
+  - Exports and validates `animend-backup` v1 JSON backups protected by SHA-256 payload checksums, including watchlist entries (`PLANNED`, `WATCHING`, `WATCHED`, `ON_HOLD`, `DROPPED`, `NONE`), ratings, favourites, genre/theme taste preferences, and `includeExplicitContent` (while remaining backward-compatible with earlier v1 backups that omit `includeExplicitContent`).
   - Supports **Replace** and **Merge** (timestamp + tie-break) restore modes with two-stage Room transaction + rollback protection.
 
 ## Developer Build & Verification
@@ -36,9 +37,11 @@ Offline-first Android anime discovery, recommendation, and personal watchlist ap
 # Build debug APK (uses debugConfig keystore; cannot overwrite release-signed installs)
 gradle :app:assembleDebug
 
-# Run Home deduplication, Task 2, backup, search, and catalog Robolectric/unit tests
+# Run Home deduplication, Task 2, library status/similar filter, backup, search, and catalog tests
 gradle :app:testDebugUnitTest \
+  --tests "com.example.LibraryStatusAndSimilarFilterTest" \
   --tests "com.example.HomeDeduplicationTest" \
+  --tests "com.example.RecommendationAndMigrationTest" \
   --tests "com.example.ExplicitContentPreferenceTest" \
   --tests "com.example.BackupRestoreUnitTest" \
   --tests "com.example.SearchIntelligenceRobolectricTest" \

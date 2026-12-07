@@ -20,14 +20,17 @@ enum class WatchlistFilterTab(val label: String) {
     ALL("All"),
     WATCHING("Watching"),
     PLANNED("Planned"),
+    ON_HOLD("On Hold"),
     WATCHED("Watched"),
+    DROPPED("Dropped"),
     FAVOURITES("Favourites")
 }
 
 data class WatchlistUiState(
     val selectedTab: WatchlistFilterTab = WatchlistFilterTab.ALL,
     val allItems: List<WatchlistItem> = emptyList(),
-    val filteredItems: List<WatchlistItem> = emptyList()
+    val filteredItems: List<WatchlistItem> = emptyList(),
+    val tabCounts: Map<WatchlistFilterTab, Int> = emptyMap()
 )
 
 class WatchlistViewModel(
@@ -53,17 +56,29 @@ class WatchlistViewModel(
                 }
             }
         }
+        val counts = mapOf(
+            WatchlistFilterTab.ALL to items.size,
+            WatchlistFilterTab.WATCHING to items.count { it.status == WatchStatus.WATCHING },
+            WatchlistFilterTab.PLANNED to items.count { it.status == WatchStatus.PLANNED },
+            WatchlistFilterTab.ON_HOLD to items.count { it.status == WatchStatus.ON_HOLD },
+            WatchlistFilterTab.WATCHED to items.count { it.status == WatchStatus.WATCHED },
+            WatchlistFilterTab.DROPPED to items.count { it.status == WatchStatus.DROPPED },
+            WatchlistFilterTab.FAVOURITES to items.count { it.isFavourite }
+        )
         val filtered = when (tab) {
             WatchlistFilterTab.ALL -> items
             WatchlistFilterTab.WATCHING -> items.filter { it.status == WatchStatus.WATCHING }
             WatchlistFilterTab.PLANNED -> items.filter { it.status == WatchStatus.PLANNED }
+            WatchlistFilterTab.ON_HOLD -> items.filter { it.status == WatchStatus.ON_HOLD }
             WatchlistFilterTab.WATCHED -> items.filter { it.status == WatchStatus.WATCHED }
+            WatchlistFilterTab.DROPPED -> items.filter { it.status == WatchStatus.DROPPED }
             WatchlistFilterTab.FAVOURITES -> items.filter { it.isFavourite }
         }
         WatchlistUiState(
             selectedTab = tab,
             allItems = items,
-            filteredItems = filtered
+            filteredItems = filtered,
+            tabCounts = counts
         )
     }.stateIn(
         scope = viewModelScope,
@@ -145,6 +160,8 @@ class ProfileViewModel(
         val watchedCount = items.count { it.status == WatchStatus.WATCHED }
         val watchingCount = items.count { it.status == WatchStatus.WATCHING }
         val plannedCount = items.count { it.status == WatchStatus.PLANNED }
+        val onHoldCount = items.count { it.status == WatchStatus.ON_HOLD }
+        val droppedCount = items.count { it.status == WatchStatus.DROPPED }
         val favourites = items.filter { it.isFavourite }
         val rated = items.filter { it.userRating != null }.sortedByDescending { it.userRating }
         val avgRating = if (rated.isNotEmpty()) {
@@ -159,6 +176,8 @@ class ProfileViewModel(
                 totalWatchlist = items.size,
                 totalWatching = watchingCount,
                 totalPlanned = plannedCount,
+                totalOnHold = onHoldCount,
+                totalDropped = droppedCount,
                 totalFavourites = favourites.size,
                 averagePersonalRating = avgRating
             ),

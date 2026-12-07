@@ -384,7 +384,7 @@ private fun WatchlistControlSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf(WatchStatus.PLANNED, WatchStatus.WATCHING, WatchStatus.WATCHED).forEach { status ->
+            WatchStatus.trackedStatuses.forEach { status ->
                 val selected = anime.watchStatus == status
                 EditorialSelectableTag(
                     label = status.label,

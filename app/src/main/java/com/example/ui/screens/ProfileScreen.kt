@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -116,12 +117,54 @@ fun ProfileScreen(
                     StatCell(
                         label = "WATCHED",
                         value = uiState.stats.totalWatched.toString(),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("profile_stat_watched")
                     )
                     StatCell(
                         label = "IN LIBRARY",
                         value = uiState.stats.totalWatchlist.toString(),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("profile_stat_in_library")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StatCell(
+                        label = "WATCHING",
+                        value = uiState.stats.totalWatching.toString(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("profile_stat_watching")
+                    )
+                    StatCell(
+                        label = "PLANNED",
+                        value = uiState.stats.totalPlanned.toString(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("profile_stat_planned")
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StatCell(
+                        label = "ON HOLD",
+                        value = uiState.stats.totalOnHold.toString(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("profile_stat_on_hold")
+                    )
+                    StatCell(
+                        label = "DROPPED",
+                        value = uiState.stats.totalDropped.toString(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("profile_stat_dropped")
                     )
                 }
                 Row(
@@ -131,7 +174,9 @@ fun ProfileScreen(
                     StatCell(
                         label = "FAVOURITES",
                         value = uiState.stats.totalFavourites.toString(),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("profile_stat_favourites")
                     )
                     StatCell(
                         label = "AVG RATING",
@@ -139,7 +184,9 @@ fun ProfileScreen(
                             String.format(Locale.US, "%.1f", it)
                         } ?: "—",
                         highlight = uiState.stats.averagePersonalRating != null,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("profile_stat_avg_rating")
                     )
                 }
             }
@@ -426,7 +473,7 @@ private fun StatCell(
     modifier: Modifier = Modifier,
     highlight: Boolean = false
 ) {
-    EditorialSurfaceCard(modifier = modifier) {
+    EditorialSurfaceCard(modifier = modifier.semantics(mergeDescendants = true) {}) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)

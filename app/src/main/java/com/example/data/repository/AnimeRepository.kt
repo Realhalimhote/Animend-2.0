@@ -282,16 +282,41 @@ class AnimeRepository(
 
     suspend fun getSimilarAnime(
         detail: AnimeDetail,
-        includeExplicit: Boolean? = null
+        includeExplicit: Boolean? = null,
+        excludedAnimeIds: Set<Int>? = null,
+        droppedAnimeIds: Set<Int>? = null,
+        resurfaceBucket: Long = recommendationEngine.currentResurfaceBucket()
     ): List<AnimeSummary> =
         withContext(Dispatchers.IO) {
             val effectiveIncludeExplicit = includeExplicit
                 ?: (preferencesManager.preferencesFlow.first().includeExplicitContent == true)
+            val effectiveExcludedIds: Set<Int>
+            val effectiveDroppedIds: Set<Int>
+            if (excludedAnimeIds != null && droppedAnimeIds != null) {
+                effectiveExcludedIds = excludedAnimeIds
+                effectiveDroppedIds = droppedAnimeIds
+            } else {
+                val entries = watchlistDao.getAllEntriesSnapshot()
+                val computedExcluded = HashSet<Int>()
+                val computedDropped = HashSet<Int>()
+                for (entry in entries) {
+                    when (WatchStatus.fromStorage(entry.status)) {
+                        WatchStatus.WATCHED, WatchStatus.WATCHING -> computedExcluded.add(entry.animeId)
+                        WatchStatus.DROPPED -> computedDropped.add(entry.animeId)
+                        WatchStatus.PLANNED, WatchStatus.ON_HOLD, WatchStatus.NONE -> Unit
+                    }
+                }
+                effectiveExcludedIds = excludedAnimeIds ?: computedExcluded
+                effectiveDroppedIds = droppedAnimeIds ?: computedDropped
+            }
             applyCachedCoverUpdates(
                 recommendationEngine.getSimilarAnime(
                     source = detail,
                     limit = 14,
-                    includeExplicit = effectiveIncludeExplicit
+                    includeExplicit = effectiveIncludeExplicit,
+                    excludedAnimeIds = effectiveExcludedIds,
+                    droppedAnimeIds = effectiveDroppedIds,
+                    resurfaceBucket = resurfaceBucket
                 )
             )
         }

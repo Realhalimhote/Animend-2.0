@@ -4,11 +4,25 @@ enum class WatchStatus(val label: String) {
     NONE("Not in Library"),
     PLANNED("Planned"),
     WATCHING("Watching"),
-    WATCHED("Watched");
+    WATCHED("Watched"),
+    ON_HOLD("On Hold"),
+    DROPPED("Dropped");
 
     companion object {
+        val trackedStatuses: List<WatchStatus> = listOf(
+            PLANNED,
+            WATCHING,
+            WATCHED,
+            ON_HOLD,
+            DROPPED
+        )
+
         fun fromStorage(raw: String?): WatchStatus {
-            return entries.firstOrNull { it.name == raw } ?: NONE
+            val normalized = raw?.trim()?.uppercase()
+            return when (normalized) {
+                "ON HOLD", "ON_HOLD", "ONHOLD" -> ON_HOLD
+                else -> entries.firstOrNull { it.name == normalized } ?: NONE
+            }
         }
     }
 }
@@ -134,6 +148,8 @@ data class ProfileStats(
     val totalWatchlist: Int = 0,
     val totalWatching: Int = 0,
     val totalPlanned: Int = 0,
+    val totalOnHold: Int = 0,
+    val totalDropped: Int = 0,
     val totalFavourites: Int = 0,
     val averagePersonalRating: Double? = null
 )

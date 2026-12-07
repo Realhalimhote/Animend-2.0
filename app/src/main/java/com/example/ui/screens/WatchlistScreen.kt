@@ -88,10 +88,14 @@ fun WatchlistScreen(
                 )
             }
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.testTag("watchlist_tabs_row")
+            ) {
                 items(WatchlistFilterTab.entries) { tab ->
+                    val count = uiState.tabCounts[tab] ?: 0
                     EditorialSelectableTag(
-                        label = tab.label,
+                        label = "${tab.label} ($count)",
                         selected = uiState.selectedTab == tab,
                         onClick = { onSelectTab(tab) },
                         modifier = Modifier.testTag("watchlist_tab_${tab.name.lowercase()}")
@@ -255,11 +259,14 @@ private fun WatchlistRowCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(WatchStatus.PLANNED, WatchStatus.WATCHING, WatchStatus.WATCHED).forEach { status ->
+                WatchStatus.trackedStatuses.forEach { status ->
                     EditorialSelectableTag(
                         label = status.label,
                         selected = item.status == status,
-                        onClick = { onUpdateStatus(status) }
+                        onClick = { onUpdateStatus(status) },
+                        modifier = Modifier.testTag(
+                            "watchlist_card_status_${item.anime.animeId}_${status.name.lowercase()}"
+                        )
                     )
                 }
             }
