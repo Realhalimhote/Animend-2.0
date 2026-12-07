@@ -33,6 +33,7 @@ import com.example.R
 import com.example.ui.components.EditorialOutlinedButton
 import com.example.ui.components.EditorialPrimaryButton
 import com.example.ui.components.EditorialSelectableTag
+import com.example.ui.components.EditorialSurfaceCard
 import com.example.ui.components.HairlineDivider
 
 @Composable
@@ -256,6 +257,86 @@ fun OnboardingScreen(
                     .weight(1f)
                     .testTag("onboarding_continue_button")
             )
+        }
+    }
+}
+
+@Composable
+fun ExplicitContentPromptScreen(
+    onSelectIncludeExplicit: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        EditorialSurfaceCard(
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .testTag("explicit_content_prompt")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Text(
+                        text = stringResource(R.string.explicit_prompt_kicker),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.explicit_prompt_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+
+                Text(
+                    text = stringResource(R.string.explicit_prompt_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                HairlineDivider()
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    EditorialOutlinedButton(
+                        text = stringResource(R.string.explicit_prompt_yes),
+                        onClick = { onSelectIncludeExplicit(true) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("explicit_prompt_yes_button")
+                    )
+                    EditorialOutlinedButton(
+                        text = stringResource(R.string.explicit_prompt_no),
+                        onClick = { onSelectIncludeExplicit(false) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("explicit_prompt_no_button")
+                    )
+                }
+            }
         }
     }
 }

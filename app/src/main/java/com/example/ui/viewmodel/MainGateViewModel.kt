@@ -23,6 +23,7 @@ sealed interface AppGateUiState {
         val selectedGenres: Set<String>,
         val selectedThemes: Set<String>
     ) : AppGateUiState
+    data object ExplicitContentPrompt : AppGateUiState
     data object Ready : AppGateUiState
 }
 
@@ -49,9 +50,7 @@ class MainGateViewModel(
             )
             is ImportStatus.Error -> AppGateUiState.ImportError(importStatus.message)
             ImportStatus.Ready -> {
-                if (prefs.onboardingCompleted) {
-                    AppGateUiState.Ready
-                } else {
+                if (!prefs.onboardingCompleted) {
                     val loadedFacets = facets
                     if (loadedFacets == null) {
                         AppGateUiState.Loading
@@ -63,6 +62,10 @@ class MainGateViewModel(
                             selectedThemes = themes
                         )
                     }
+                } else if (prefs.includeExplicitContent == null) {
+                    AppGateUiState.ExplicitContentPrompt
+                } else {
+                    AppGateUiState.Ready
                 }
             }
         }
@@ -77,7 +80,7 @@ class MainGateViewModel(
         viewModelScope.launch {
             repository.importStatus.collect { status ->
                 if (status == ImportStatus.Ready && facetsState.value == null) {
-                    facetsState.value = repository.getCatalogFacets()
+                    facetsState.value = repository.getCatalogFacets(includeExplicit = false)
                 }
             }
         }
@@ -113,6 +116,12 @@ class MainGateViewModel(
     fun skipOnboarding() {
         viewModelScope.launch {
             repository.skipOnboarding()
+        }
+    }
+
+    fun setIncludeExplicitContent(includeExplicit: Boolean) {
+        viewModelScope.launch {
+            repository.setIncludeExplicitContent(includeExplicit)
         }
     }
 }

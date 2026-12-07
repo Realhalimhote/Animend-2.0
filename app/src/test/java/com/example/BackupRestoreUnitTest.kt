@@ -325,7 +325,8 @@ class BackupRestoreUnitTest {
             override suspend fun applyReplace(
                 genres: Set<String>,
                 themes: Set<String>,
-                onboardingCompleted: Boolean
+                onboardingCompleted: Boolean,
+                includeExplicitContent: Boolean?
             ) {
                 throw IOException("Simulated DataStore I/O failure after Room commit")
             }
@@ -333,7 +334,8 @@ class BackupRestoreUnitTest {
             override suspend fun applyMerge(
                 genres: Set<String>,
                 themes: Set<String>,
-                onboardingCompleted: Boolean
+                onboardingCompleted: Boolean,
+                includeExplicitContent: Boolean?
             ) {
                 throw IOException("Simulated DataStore I/O failure after Room commit")
             }
@@ -468,5 +470,96 @@ class BackupRestoreUnitTest {
         assertEquals(1, prefsAfter.importCompletedVersion)
         assertEquals(listOf("Drama"), prefsAfter.preferredGenres)
         assertEquals(listOf("Psychological"), prefsAfter.preferredThemes)
+    }
+
+    @Test
+    fun explicitPreference_roundTripsAndPreservesLegacyV1BackupCompatibility() = runTest {
+        // 1. Replace mode preserves explicit preference when present in backup
+        val sourceStore = InMemoryTransactionalWatchlistStore(
+            initialEntries = listOf(
+                WatchlistEntryEntity(1, WatchStatus.WATCHED.name, true, 10, 1000L)
+            )
+        )
+        val sourcePrefs = createTestPreferencesManager("explicit_source").apply {
+            setImportCompleted(1)
+            saveOnboardingPreferences(setOf("Action"), setOf("Space"))
+            setIncludeExplicitContent(true)
+        }
+        val sourceCoordinator = BackupRestoreCoordinator(
+            watchlistStore = sourceStore,
+            preferencesStore = sourcePrefs,
+            applicationId = "com.drxgon.animend",
+            appVersionName = "2.1.1",
+            appVersionCode = 3
+        )
+        val (exportedTrueJson, _) = sourceCoordinator.exportJson(nowEpochMs = 1_764_880_000_000L)
+        assertTrue(exportedTrueJson.contains("\"includeExplicitContent\": true"))
+
+        val unansweredTargetPrefs = createTestPreferencesManager("explicit_unanswered").apply {
+            setImportCompleted(1)
+            saveOnboardingPreferences(setOf("Drama"), emptySet())
+        }
+        assertEquals(null, unansweredTargetPrefs.getSnapshot().includeExplicitContent)
+        val targetCoordinator = BackupRestoreCoordinator(
+            watchlistStore = InMemoryTransactionalWatchlistStore(),
+            preferencesStore = unansweredTargetPrefs,
+            applicationId = "com.drxgon.animend",
+            appVersionName = "2.1.1",
+            appVersionCode = 3
+        )
+        val inspectedTrue = targetCoordinator.inspectBackup(exportedTrueJson.toByteArray(Charsets.UTF_8)).getOrThrow()
+        targetCoordinator.restore(inspectedTrue, RestoreMode.MERGE)
+        assertEquals(true, unansweredTargetPrefs.getSnapshot().includeExplicitContent)
+
+        // 2. Merge mode keeps existing local answered choice even if incoming differs
+        val falseBackupJson = BackupCodec.encode(
+            applicationId = "com.drxgon.animend",
+            appVersionName = "2.1.1",
+            appVersionCode = 3,
+            exportedAtEpochMs = 1_764_880_000_100L,
+            entries = listOf(WatchlistEntryEntity(1, WatchStatus.WATCHED.name, true, 10, 1000L)),
+            preferences = UserPreferences(onboardingCompleted = true, includeExplicitContent = false)
+        ).first
+        val inspectedFalse = targetCoordinator.inspectBackup(falseBackupJson.toByteArray(Charsets.UTF_8)).getOrThrow()
+        targetCoordinator.restore(inspectedFalse, RestoreMode.MERGE)
+        assertEquals(true, unansweredTargetPrefs.getSnapshot().includeExplicitContent)
+
+        // Replace mode overwrites local explicit preference when incoming backup specifies false
+        targetCoordinator.restore(inspectedFalse, RestoreMode.REPLACE)
+        assertEquals(false, unansweredTargetPrefs.getSnapshot().includeExplicitContent)
+
+        // 3. Legacy v1 JSON without "includeExplicitContent" property passes SHA-256 validation
+        val legacyEntries = listOf(BackupWatchlistEntry(1, WatchStatus.WATCHED.name, true, 9, 500L))
+        val legacyPrefs = BackupPreferences(listOf("Action"), listOf("Space"), true, includeExplicitContent = null)
+        val legacyChecksum = BackupCodec.computePayloadChecksum(
+            format = BackupCodec.BACKUP_FORMAT,
+            schemaVersion = 1,
+            applicationId = "com.drxgon.animend",
+            exportedAtEpochMs = 1_764_880_000_000L,
+            entries = legacyEntries,
+            preferences = legacyPrefs
+        )
+        val legacyJson = """
+            {
+              "format": "animend-backup",
+              "schemaVersion": 1,
+              "applicationId": "com.drxgon.animend",
+              "appVersionName": "2.1.1",
+              "appVersionCode": 3,
+              "exportedAtEpochMs": 1764880000000,
+              "checksumSha256": "$legacyChecksum",
+              "watchlistEntries": [
+                {"animeId": 1, "status": "WATCHED", "isFavourite": true, "userRating": 9, "updatedAt": 500}
+              ],
+              "preferences": {"preferredGenres": ["Action"], "preferredThemes": ["Space"], "onboardingCompleted": true}
+            }
+        """.trimIndent()
+        val legacyValidation = BackupCodec.decodeAndValidate(
+            legacyJson.toByteArray(Charsets.UTF_8),
+            "com.drxgon.animend"
+        )
+        assertTrue(legacyValidation is BackupValidationResult.Valid)
+        val validLegacy = legacyValidation as BackupValidationResult.Valid
+        assertEquals(null, validLegacy.normalizedPreferences.includeExplicitContent)
     }
 }

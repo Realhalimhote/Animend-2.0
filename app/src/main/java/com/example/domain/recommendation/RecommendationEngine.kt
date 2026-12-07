@@ -7,30 +7,55 @@ import com.example.domain.model.AnimeDetail
 import com.example.domain.model.AnimeSummary
 import java.util.Collections
 import java.util.Locale
-import kotlin.math.min
 
 class RecommendationEngine(
     private val animeDao: AnimeDao
 ) {
-    private val cache: MutableMap<Int, List<AnimeSummary>> = Collections.synchronizedMap(
-        object : LinkedHashMap<Int, List<AnimeSummary>>(128, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, List<AnimeSummary>>?): Boolean {
+    private val similarCache: MutableMap<SimilarCacheKey, List<AnimeSummary>> = Collections.synchronizedMap(
+        object : LinkedHashMap<SimilarCacheKey, List<AnimeSummary>>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<SimilarCacheKey, List<AnimeSummary>>?): Boolean {
                 return size > 120
             }
         }
     )
 
+    private val personalizedCache: MutableMap<PersonalizedCacheKey, List<AnimeSummary>> = Collections.synchronizedMap(
+        object : LinkedHashMap<PersonalizedCacheKey, List<AnimeSummary>>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PersonalizedCacheKey, List<AnimeSummary>>?): Boolean {
+                return size > 24
+            }
+        }
+    )
+
+    private data class SimilarCacheKey(
+        val animeId: Int,
+        val includeExplicit: Boolean
+    )
+
+    private data class PersonalizedCacheKey(
+        val targetGenres: List<String>,
+        val targetThemes: List<String>,
+        val excludedIds: Set<Int>,
+        val limit: Int,
+        val includeExplicit: Boolean
+    )
+
     suspend fun getSimilarAnime(
         source: AnimeDetail,
-        limit: Int = 14
+        limit: Int = 14,
+        includeExplicit: Boolean = false
     ): List<AnimeSummary> {
-        cache[source.animeId]?.let { return it }
+        if (limit <= 0) return emptyList()
+        val cacheKey = SimilarCacheKey(animeId = source.animeId, includeExplicit = includeExplicit)
+        similarCache[cacheKey]?.let { cached ->
+            if (cached.size >= limit) return cached.take(limit)
+        }
 
-        val candidates = fetchCandidates(source)
+        val candidates = fetchCandidates(source, includeExplicit = includeExplicit)
         if (candidates.isEmpty()) return emptyList()
 
         val selected = scoreAndDiversifyCandidates(source, candidates, limit)
-        cache[source.animeId] = selected
+        similarCache[cacheKey] = selected
         return selected
     }
 
@@ -39,63 +64,132 @@ class RecommendationEngine(
         candidates: List<AnimeCandidateTuple>,
         limit: Int = 14
     ): List<AnimeSummary> {
-        val sourceGenres = source.genres.map { it.lowercase(Locale.ROOT) }.toSet()
+        if (limit <= 0) return emptyList()
+
+        val sourceGenres = filterNarrativeGenres(source.genres)
         val sourceThemes = source.themes.map { it.lowercase(Locale.ROOT) }.toSet()
         val sourceDemos = source.demographics.map { it.lowercase(Locale.ROOT) }.toSet()
         val sourceStudios = source.studios.map { it.lowercase(Locale.ROOT) }.toSet()
-        val sourceType = source.type?.lowercase(Locale.ROOT)
+        val sourceType = source.type?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
         val sourceKeywords = extractKeywords(source.synopsis)
-        val sourceFranchise = normalizeFranchiseKey(source.title)
+        val sourceFranchiseKeys = extractFranchiseKeys(source.title, source.englishTitle)
+
+        // Dynamic active weight sum: missing metadata on source never collapses weights to zero.
+        val hasGenres = sourceGenres.isNotEmpty()
+        val hasThemes = sourceThemes.isNotEmpty()
+        val hasSynopsis = sourceKeywords.isNotEmpty()
+        val hasStudios = sourceStudios.isNotEmpty()
+        val hasDemos = sourceDemos.isNotEmpty()
+        val hasType = sourceType != null
+
+        val activeWeightSum = (
+            (if (hasGenres) WEIGHT_GENRE else 0.0) +
+                (if (hasThemes) WEIGHT_THEME else 0.0) +
+                (if (hasSynopsis) WEIGHT_SYNOPSIS else 0.0) +
+                (if (hasStudios) WEIGHT_STUDIO else 0.0) +
+                (if (hasDemos) WEIGHT_DEMOGRAPHIC else 0.0) +
+                (if (hasType) WEIGHT_TYPE else 0.0) +
+                WEIGHT_QUALITY
+            ).coerceAtLeast(0.01)
 
         val scored = candidates.asSequence()
             .filter { it.animeId != source.animeId }
             .distinctBy { it.animeId }
             .map { candidate ->
-                val cGenres = splitPipeList(candidate.genresCsv).map { it.lowercase(Locale.ROOT) }.toSet()
-                val cThemes = splitPipeList(candidate.themesCsv).map { it.lowercase(Locale.ROOT) }.toSet()
+                val cGenresRaw = splitPipeList(candidate.genresCsv)
+                val cThemesRaw = splitPipeList(candidate.themesCsv)
+                val cStudiosRaw = splitPipeList(candidate.studiosCsv)
+
+                val cGenres = filterNarrativeGenres(cGenresRaw)
+                val cThemes = cThemesRaw.map { it.lowercase(Locale.ROOT) }.toSet()
                 val cDemos = splitPipeList(candidate.demographicsCsv).map { it.lowercase(Locale.ROOT) }.toSet()
-                val cStudios = splitPipeList(candidate.studiosCsv).map { it.lowercase(Locale.ROOT) }.toSet()
+                val cStudios = cStudiosRaw.map { it.lowercase(Locale.ROOT) }.toSet()
 
-                val genreScore = jaccard(sourceGenres, cGenres)
-                val themeScore = jaccard(sourceThemes, cThemes)
-                val demoScore = jaccard(sourceDemos, cDemos)
-                val studioMatch = if (sourceStudios.isNotEmpty() && sourceStudios.any { it in cStudios }) 1.0 else 0.0
-                val typeMatch = if (!sourceType.isNullOrBlank() && candidate.type?.lowercase(Locale.ROOT) == sourceType) 1.0 else 0.0
+                val genreScore = if (hasGenres) jaccard(sourceGenres, cGenres) else 0.0
+                val themeScore = if (hasThemes) jaccard(sourceThemes, cThemes) else 0.0
+                val demoScore = if (hasDemos) jaccard(sourceDemos, cDemos) else 0.0
+                val studioMatch = if (hasStudios && sourceStudios.any { it in cStudios }) 1.0 else 0.0
+                val typeMatch = if (hasType && candidate.type?.trim()?.lowercase(Locale.ROOT) == sourceType) 1.0 else 0.0
 
-                val synopsisScore = if (sourceKeywords.isNotEmpty() && !candidate.synopsis.isNullOrBlank()) {
+                val synopsisScore = if (hasSynopsis && !candidate.synopsis.isNullOrBlank()) {
                     jaccard(sourceKeywords, extractKeywords(candidate.synopsis))
                 } else {
                     0.0
                 }
 
                 val qualityBoost = ((candidate.score ?: 5.5) / 10.0).coerceIn(0.0, 1.0)
-                val franchisePenalty = if (normalizeFranchiseKey(candidate.title) == sourceFranchise) 0.14 else 0.0
 
-                val totalScore = (genreScore * 0.43) +
-                    (themeScore * 0.30) +
-                    (synopsisScore * 0.13) +
-                    (studioMatch * 0.05) +
-                    (demoScore * 0.04) +
-                    (typeMatch * 0.03) +
-                    (qualityBoost * 0.04) -
-                    franchisePenalty
+                val weightedSignals = (if (hasGenres) genreScore * WEIGHT_GENRE else 0.0) +
+                    (if (hasThemes) themeScore * WEIGHT_THEME else 0.0) +
+                    (if (hasSynopsis) synopsisScore * WEIGHT_SYNOPSIS else 0.0) +
+                    (if (hasStudios) studioMatch * WEIGHT_STUDIO else 0.0) +
+                    (if (hasDemos) demoScore * WEIGHT_DEMOGRAPHIC else 0.0) +
+                    (if (hasType) typeMatch * WEIGHT_TYPE else 0.0) +
+                    (qualityBoost * WEIGHT_QUALITY)
 
-                ScoredCandidate(candidate, totalScore)
+                val normalizedBaseScore = weightedSignals / activeWeightSum
+
+                val matchedGenres = if (hasGenres) {
+                    cGenresRaw.filter { it.lowercase(Locale.ROOT) in sourceGenres && !isNonNarrativeGenre(it) }
+                } else {
+                    emptyList()
+                }
+                val matchedThemes = if (hasThemes) {
+                    cThemesRaw.filter { it.lowercase(Locale.ROOT) in sourceThemes }
+                } else {
+                    emptyList()
+                }
+                val matchedStudios = if (hasStudios) {
+                    cStudiosRaw.filter { it.lowercase(Locale.ROOT) in sourceStudios }
+                } else {
+                    emptyList()
+                }
+
+                // Reward true multi-signal overlap above broad single-tag matches.
+                val multiSignalBonus =
+                    (if (matchedGenres.size >= 2) 0.04 else 0.0) +
+                        (if (matchedGenres.isNotEmpty() && matchedThemes.isNotEmpty()) 0.04 else 0.0) +
+                        (if (matchedStudios.isNotEmpty() && (matchedGenres.isNotEmpty() || matchedThemes.isNotEmpty())) 0.03 else 0.0)
+
+                val cFranchiseKeys = extractFranchiseKeys(candidate.title, candidate.englishTitle)
+                val isSameFranchise = sharesFranchise(sourceFranchiseKeys, cFranchiseKeys)
+                val franchisePenalty = if (isSameFranchise) SAME_FRANCHISE_PENALTY else 0.0
+
+                val totalScore = normalizedBaseScore + multiSignalBonus - franchisePenalty
+
+                val reason = buildSimilarityReason(
+                    isSameFranchise = isSameFranchise,
+                    matchedGenres = matchedGenres,
+                    matchedThemes = matchedThemes,
+                    matchedStudios = matchedStudios,
+                    synopsisScore = synopsisScore,
+                    typeMatch = typeMatch > 0.0,
+                    candidateType = candidate.type
+                )
+
+                ScoredCandidate(
+                    candidate = candidate,
+                    score = totalScore,
+                    franchiseKeys = cFranchiseKeys,
+                    reason = reason
+                )
             }
             .sortedByDescending { it.score }
             .toList()
 
-        // Diversity pass: avoid flooding results with multiple seasons/OVAs of the exact same franchise
+        // Diversity pass: at most 1 entry per franchise in primary slots.
+        // Backfill from deferred only if fewer than `limit` distinct franchises exist.
         val selected = ArrayList<AnimeSummary>(limit)
-        val franchiseCounts = HashMap<String, Int>()
+        val selectedFranchises = ArrayList<Set<String>>(limit)
         val deferred = ArrayList<ScoredCandidate>()
 
         for (item in scored) {
-            val key = normalizeFranchiseKey(item.candidate.title)
-            val count = franchiseCounts[key] ?: 0
-            if (count < 1) {
-                selected.add(item.candidate.toSummary())
-                franchiseCounts[key] = count + 1
+            val alreadySeen = selectedFranchises.any { existing ->
+                sharesFranchise(existing, item.franchiseKeys)
+            }
+            if (!alreadySeen) {
+                selected.add(item.candidate.toSummary(matchReason = item.reason))
+                selectedFranchises.add(item.franchiseKeys)
                 if (selected.size >= limit) break
             } else {
                 deferred.add(item)
@@ -105,7 +199,7 @@ class RecommendationEngine(
         if (selected.size < limit) {
             for (item in deferred) {
                 if (selected.size >= limit) break
-                selected.add(item.candidate.toSummary())
+                selected.add(item.candidate.toSummary(matchReason = item.reason))
             }
         }
 
@@ -117,13 +211,17 @@ class RecommendationEngine(
         preferredThemes: List<String>,
         positiveSeedAnime: List<AnimeSummary>,
         excludedAnimeIds: Set<Int>,
-        limit: Int = 18
+        limit: Int = 18,
+        includeExplicit: Boolean = false
     ): List<AnimeSummary> {
+        if (limit <= 0) return emptyList()
+
         val targetGenres = (preferredGenres + positiveSeedAnime.flatMap { it.genres })
+            .filterNot { isNonNarrativeGenre(it) || (!includeExplicit && isExplicitGenre(it)) }
             .groupingBy { it }
             .eachCount()
             .entries
-            .sortedByDescending { it.value }
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
             .take(5)
             .map { it.key }
 
@@ -131,13 +229,22 @@ class RecommendationEngine(
             .groupingBy { it }
             .eachCount()
             .entries
-            .sortedByDescending { it.value }
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
             .take(4)
             .map { it.key }
 
         if (targetGenres.isEmpty() && targetThemes.isEmpty()) {
             return emptyList()
         }
+
+        val cacheKey = PersonalizedCacheKey(
+            targetGenres = targetGenres,
+            targetThemes = targetThemes,
+            excludedIds = excludedAnimeIds,
+            limit = limit,
+            includeExplicit = includeExplicit
+        )
+        personalizedCache[cacheKey]?.let { return it }
 
         val clauses = ArrayList<String>()
         val args = ArrayList<Any>()
@@ -150,14 +257,21 @@ class RecommendationEngine(
             args.add("%|$t|%")
         }
 
+        val explicitClause = if (includeExplicit) {
+            ""
+        } else {
+            "\n                  AND (rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')" +
+                "\n                  AND LOWER(genresToken) NOT LIKE '%|hentai|%'" +
+                "\n                  AND LOWER(genresToken) NOT LIKE '%|erotica|%'"
+        }
+
         val sql = buildString {
             append(
                 """
                 SELECT animeId, title, englishTitle, japaneseTitle, synopsis, type, year, score, rank,
                        popularity, genresCsv, themesCsv, demographicsCsv, studiosCsv, coverUrl
                 FROM anime
-                WHERE score IS NOT NULL AND score >= 6.5
-                  AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+                WHERE score IS NOT NULL AND score >= 6.5$explicitClause
                   AND (
                 """.trimIndent()
             )
@@ -171,89 +285,182 @@ class RecommendationEngine(
 
         val genreSet = targetGenres.map { it.lowercase(Locale.ROOT) }.toSet()
         val themeSet = targetThemes.map { it.lowercase(Locale.ROOT) }.toSet()
+        val hasGenres = genreSet.isNotEmpty()
+        val hasThemes = themeSet.isNotEmpty()
+        val activeWeightSum = ((if (hasGenres) 0.50 else 0.0) + (if (hasThemes) 0.30 else 0.0) + 0.20)
+            .coerceAtLeast(0.01)
 
         val scored = candidates.asSequence()
             .filter { it.animeId !in excludedAnimeIds }
             .map { candidate ->
-                val cGenres = splitPipeList(candidate.genresCsv).map { it.lowercase(Locale.ROOT) }.toSet()
-                val cThemes = splitPipeList(candidate.themesCsv).map { it.lowercase(Locale.ROOT) }.toSet()
-                val genreHits = cGenres.count { it in genreSet }.toDouble() / genreSet.size.coerceAtLeast(1)
-                val themeHits = cThemes.count { it in themeSet }.toDouble() / themeSet.size.coerceAtLeast(1)
+                val cGenresRaw = splitPipeList(candidate.genresCsv)
+                val cThemesRaw = splitPipeList(candidate.themesCsv)
+                val cGenres = filterNarrativeGenres(cGenresRaw)
+                val cThemes = cThemesRaw.map { it.lowercase(Locale.ROOT) }.toSet()
+
+                val genreHits = if (hasGenres) {
+                    cGenres.count { it in genreSet }.toDouble() / genreSet.size.coerceAtLeast(1)
+                } else {
+                    0.0
+                }
+                val themeHits = if (hasThemes) {
+                    cThemes.count { it in themeSet }.toDouble() / themeSet.size.coerceAtLeast(1)
+                } else {
+                    0.0
+                }
                 val ratingScore = ((candidate.score ?: 6.5) - 5.0).coerceIn(0.0, 5.0) / 5.0
-                val rankScore = (genreHits * 0.50) + (themeHits * 0.30) + (ratingScore * 0.20)
-                ScoredCandidate(candidate, rankScore)
+                val rankScore = (
+                    (if (hasGenres) genreHits * 0.50 else 0.0) +
+                        (if (hasThemes) themeHits * 0.30 else 0.0) +
+                        (ratingScore * 0.20)
+                    ) / activeWeightSum
+
+                val matchedGenres = cGenresRaw.filter { it.lowercase(Locale.ROOT) in genreSet }
+                val matchedThemes = cThemesRaw.filter { it.lowercase(Locale.ROOT) in themeSet }
+                val reason = buildPersonalizedReason(matchedGenres, matchedThemes)
+
+                ScoredCandidate(
+                    candidate = candidate,
+                    score = rankScore,
+                    franchiseKeys = extractFranchiseKeys(candidate.title, candidate.englishTitle),
+                    reason = reason
+                )
             }
             .sortedByDescending { it.score }
             .toList()
 
-        val seenFranchises = HashSet<String>()
+        val selectedFranchises = ArrayList<Set<String>>(limit)
         val result = ArrayList<AnimeSummary>(limit)
         for (item in scored) {
-            val key = normalizeFranchiseKey(item.candidate.title)
-            if (seenFranchises.add(key)) {
-                result.add(item.candidate.toSummary())
+            val alreadySeen = selectedFranchises.any { existing ->
+                sharesFranchise(existing, item.franchiseKeys)
+            }
+            if (!alreadySeen) {
+                result.add(item.candidate.toSummary(matchReason = item.reason))
+                selectedFranchises.add(item.franchiseKeys)
                 if (result.size >= limit) break
             }
         }
+        personalizedCache[cacheKey] = result
         return result
     }
 
-    private suspend fun fetchCandidates(source: AnimeDetail): List<AnimeCandidateTuple> {
+    private suspend fun fetchCandidates(
+        source: AnimeDetail,
+        includeExplicit: Boolean
+    ): List<AnimeCandidateTuple> {
         val clauses = ArrayList<String>()
-        val args = ArrayList<Any>()
+        val clauseArgs = ArrayList<Any>()
+        val scoreTerms = ArrayList<String>()
+        val scoreArgs = ArrayList<Any>()
 
-        source.genres.take(3).forEach { genre ->
+        val narrativeGenres = source.genres.filterNot { isNonNarrativeGenre(it) }
+        val queryGenres = if (narrativeGenres.isNotEmpty()) narrativeGenres else source.genres
+
+        queryGenres.take(3).forEach { genre ->
             clauses.add("genresToken LIKE ?")
-            args.add("%|$genre|%")
+            val pattern = "%|$genre|%"
+            clauseArgs.add(pattern)
+            scoreTerms.add("(CASE WHEN genresToken LIKE ? THEN 2 ELSE 0 END)")
+            scoreArgs.add(pattern)
         }
         source.themes.take(3).forEach { theme ->
             clauses.add("themesToken LIKE ?")
-            args.add("%|$theme|%")
+            val pattern = "%|$theme|%"
+            clauseArgs.add(pattern)
+            scoreTerms.add("(CASE WHEN themesToken LIKE ? THEN 2 ELSE 0 END)")
+            scoreArgs.add(pattern)
         }
         source.studios.take(1).forEach { studio ->
             clauses.add("studiosToken LIKE ?")
-            args.add("%|$studio|%")
+            val pattern = "%|$studio|%"
+            clauseArgs.add(pattern)
+            scoreTerms.add("(CASE WHEN studiosToken LIKE ? THEN 1 ELSE 0 END)")
+            scoreArgs.add(pattern)
         }
 
         if (clauses.isEmpty() && !source.type.isNullOrBlank()) {
             clauses.add("type = ?")
-            args.add(source.type)
+            clauseArgs.add(source.type)
         }
         if (clauses.isEmpty()) return emptyList()
 
-        val allowExplicit = source.genres.any { it.equals("Hentai", true) || it.equals("Erotica", true) }
-        val explicitFilter = if (allowExplicit) {
+        val explicitFilter = if (includeExplicit) {
             ""
         } else {
-            " AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'"
+            " AND (rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')" +
+                " AND LOWER(genresToken) NOT LIKE '%|hentai|%'" +
+                " AND LOWER(genresToken) NOT LIKE '%|erotica|%'"
         }
 
-        val sql = buildString {
+        val matchScoreSql = if (scoreTerms.isNotEmpty()) {
+            scoreTerms.joinToString(" + ")
+        } else {
+            "0"
+        }
+
+        val whereBody = buildString {
+            append("WHERE animeId != ?")
+            append(explicitFilter)
+            append(" AND (")
+            append(clauses.joinToString(" OR "))
+            append(")")
+        }
+
+        // Bucket 1: Multi-signal + top-scored candidates so close multi-tag matches aren't crowded out
+        val multiSignalSql = buildString {
             append(
                 """
                 SELECT animeId, title, englishTitle, japaneseTitle, synopsis, type, year, score, rank,
                        popularity, genresCsv, themesCsv, demographicsCsv, studiosCsv, coverUrl
                 FROM anime
-                WHERE animeId != ?
                 """.trimIndent()
             )
-            append(explicitFilter)
-            append(" AND (")
-            append(clauses.joinToString(" OR "))
-            append(") ORDER BY CASE WHEN score IS NULL THEN 0 ELSE score END DESC, CASE WHEN popularity IS NULL OR popularity <= 0 THEN 999999 ELSE popularity END ASC LIMIT 180")
+            append(" ")
+            append(whereBody)
+            append(" ORDER BY (")
+            append(matchScoreSql)
+            append(") DESC, CASE WHEN score IS NULL THEN 0 ELSE score END DESC, ")
+            append("CASE WHEN popularity IS NULL OR popularity <= 0 THEN 999999 ELSE popularity END ASC LIMIT 140")
         }
-
-        val fullArgs = ArrayList<Any>(args.size + 1)
-        fullArgs.add(source.animeId)
-        fullArgs.addAll(args)
-
-        return animeDao.queryRecommendationCandidates(
-            SimpleSQLiteQuery(sql, fullArgs.toTypedArray())
+        val multiArgs = ArrayList<Any>(1 + clauseArgs.size + scoreArgs.size).apply {
+            add(source.animeId)
+            addAll(clauseArgs)
+            addAll(scoreArgs)
+        }
+        val multiBucket = animeDao.queryRecommendationCandidates(
+            SimpleSQLiteQuery(multiSignalSql, multiArgs.toTypedArray())
         )
+
+        // Bucket 2: Popularity-balanced candidates with matching signals (avoid missing iconic series)
+        val popularitySql = buildString {
+            append(
+                """
+                SELECT animeId, title, englishTitle, japaneseTitle, synopsis, type, year, score, rank,
+                       popularity, genresCsv, themesCsv, demographicsCsv, studiosCsv, coverUrl
+                FROM anime
+                """.trimIndent()
+            )
+            append(" ")
+            append(whereBody)
+            append(" ORDER BY (")
+            append(matchScoreSql)
+            append(") DESC, CASE WHEN popularity IS NULL OR popularity <= 0 THEN 999999 ELSE popularity END ASC LIMIT 60")
+        }
+        val popBucket = animeDao.queryRecommendationCandidates(
+            SimpleSQLiteQuery(popularitySql, multiArgs.toTypedArray())
+        )
+
+        if (popBucket.isEmpty()) return multiBucket
+        val merged = LinkedHashMap<Int, AnimeCandidateTuple>(multiBucket.size + popBucket.size)
+        multiBucket.forEach { merged.putIfAbsent(it.animeId, it) }
+        popBucket.forEach { merged.putIfAbsent(it.animeId, it) }
+        return merged.values.toList()
     }
 
     fun invalidateCache() {
-        cache.clear()
+        similarCache.clear()
+        personalizedCache.clear()
     }
 
     internal fun jaccard(a: Set<String>, b: Set<String>): Double {
@@ -285,21 +492,156 @@ class RecommendationEngine(
     }
 
     internal fun normalizeFranchiseKey(title: String): String {
-        val base = title
-            .lowercase(Locale.ROOT)
-            .substringBefore(":")
+        val rawLower = title.trim().lowercase(Locale.ROOT)
+            .replace("×", " x ")
+        val withoutParens = PAREN_BRACKET_REGEX.replace(rawLower, " ")
+        val afterColon = truncateAtSubtitleDelimiter(withoutParens, ":")
+        val afterDash = afterColon
             .substringBefore(" - ")
-            .replace(SEASON_SUFFIX_REGEX, "")
+            .substringBefore(" — ")
+        val afterDotArc = truncateAtDotArc(afterDash)
+        val withoutDecorators = FRANCHISE_DECORATOR_REGEX.replace(afterDotArc, " ")
+        val withoutSuffixes = SEASON_SUFFIX_REGEX.replace(withoutDecorators, " ")
+        val cleanedWords = withoutSuffixes
+            .replace(NON_WORD_REGEX, " ")
             .trim()
-        val words = base.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
-        return words.take(min(3, words.size)).joinToString(" ")
+            .split(WHITESPACE_REGEX)
+            .filter { it.isNotBlank() }
+
+        val finalWords = if (cleanedWords.isEmpty()) {
+            withoutDecorators.replace(NON_WORD_REGEX, " ").trim()
+                .split(WHITESPACE_REGEX).filter { it.isNotBlank() }
+        } else {
+            cleanedWords
+        }
+        return finalWords.take(4).joinToString(" ")
+    }
+
+    private fun truncateAtSubtitleDelimiter(text: String, delimiter: String): String {
+        val idx = text.indexOf(delimiter)
+        if (idx < 0) return text
+        val prefix = text.substring(0, idx).trim()
+        // Avoid truncating short stylised prefixes such as "Re:Zero" vs "Re:CREATORS".
+        return if (prefix.length >= 3) prefix else text
+    }
+
+    private fun truncateAtDotArc(text: String): String {
+        val idx = text.indexOf(". ")
+        if (idx < 0) return text
+        val prefix = text.substring(0, idx).trim()
+        val lastWord = prefix.substringAfterLast(' ').trim()
+        // Avoid truncating honorifics like "Dr. Stone" or "Mr. Tonegawa" while still collapsing "Gintama. Porori-hen".
+        return if (lastWord.length >= 5) prefix else text
+    }
+
+    internal fun extractFranchiseKeys(title: String, englishTitle: String? = null): Set<String> {
+        val keys = LinkedHashSet<String>(2)
+        normalizeFranchiseKey(title).takeIf { it.isNotEmpty() }?.let { keys.add(it) }
+        if (!englishTitle.isNullOrBlank()) {
+            normalizeFranchiseKey(englishTitle).takeIf { it.isNotEmpty() }?.let { keys.add(it) }
+        }
+        return keys
+    }
+
+    internal fun sharesFranchise(keysA: Set<String>, keysB: Set<String>): Boolean {
+        if (keysA.isEmpty() || keysB.isEmpty()) return false
+        for (a in keysA) {
+            for (b in keysB) {
+                if (a == b) return true
+                // Allow multi-word root containment (e.g. "one piece" -> "one piece adventures")
+                // without merging unrelated single-word series like "dragon ball" and "dragon crisis".
+                if (isMultiWordRootMatch(a, b) || isMultiWordRootMatch(b, a)) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun isMultiWordRootMatch(shorter: String, longer: String): Boolean {
+        if (longer.length <= shorter.length) return false
+        val wordCount = shorter.count { it == ' ' } + 1
+        if (wordCount < 2 || shorter.length < 7) return false
+        return longer.startsWith("$shorter ")
+    }
+
+    private fun filterNarrativeGenres(genres: List<String>): Set<String> {
+        return genres
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && !isNonNarrativeGenre(it) }
+            .map { it.lowercase(Locale.ROOT) }
+            .toSet()
+    }
+
+    private fun isNonNarrativeGenre(genre: String): Boolean {
+        return genre.trim().lowercase(Locale.ROOT) in NON_NARRATIVE_GENRES
+    }
+
+    private fun isExplicitGenre(genre: String): Boolean {
+        val lowered = genre.trim().lowercase(Locale.ROOT)
+        return lowered == "hentai" || lowered == "erotica"
+    }
+
+    private fun buildSimilarityReason(
+        isSameFranchise: Boolean,
+        matchedGenres: List<String>,
+        matchedThemes: List<String>,
+        matchedStudios: List<String>,
+        synopsisScore: Double,
+        typeMatch: Boolean,
+        candidateType: String?
+    ): String? {
+        if (isSameFranchise) return "Related in franchise"
+        return when {
+            matchedGenres.isNotEmpty() && matchedThemes.isNotEmpty() ->
+                "Similar genre and themes"
+            matchedGenres.size >= 2 && matchedStudios.isNotEmpty() ->
+                "Similar genres · ${matchedStudios.first()}"
+            matchedGenres.size >= 2 ->
+                "Similar genres"
+            matchedThemes.isNotEmpty() && matchedStudios.isNotEmpty() ->
+                "Shared themes · ${matchedStudios.first()}"
+            matchedThemes.size >= 2 ->
+                "Shared themes"
+            matchedStudios.isNotEmpty() && matchedGenres.isNotEmpty() ->
+                "${matchedGenres.first()} · ${matchedStudios.first()}"
+            matchedStudios.isNotEmpty() ->
+                "Same studio"
+            synopsisScore >= 0.04 ->
+                "Similar storyline"
+            matchedThemes.isNotEmpty() ->
+                "Shared theme: ${matchedThemes.first()}"
+            matchedGenres.isNotEmpty() ->
+                "Similar genre: ${matchedGenres.first()}"
+            typeMatch && !candidateType.isNullOrBlank() ->
+                "Similar $candidateType pick"
+            else -> null
+        }
+    }
+
+    private fun buildPersonalizedReason(
+        matchedGenres: List<String>,
+        matchedThemes: List<String>
+    ): String? {
+        return when {
+            matchedGenres.isNotEmpty() && matchedThemes.isNotEmpty() ->
+                "${matchedGenres.first()} · ${matchedThemes.first()}"
+            matchedGenres.size >= 2 ->
+                "${matchedGenres[0]} · ${matchedGenres[1]}"
+            matchedGenres.isNotEmpty() ->
+                "Matches ${matchedGenres.first()}"
+            matchedThemes.isNotEmpty() ->
+                "Shared theme: ${matchedThemes.first()}"
+            else -> null
+        }
     }
 
     private fun splitPipeList(raw: String): List<String> {
         return if (raw.isBlank()) emptyList() else raw.split("|").filter { it.isNotBlank() }
     }
 
-    private fun AnimeCandidateTuple.toSummary(): AnimeSummary {
+    private fun AnimeCandidateTuple.toSummary(matchReason: String? = null): AnimeSummary {
         return AnimeSummary(
             animeId = animeId,
             title = title,
@@ -313,19 +655,53 @@ class RecommendationEngine(
             genres = splitPipeList(genresCsv),
             themes = splitPipeList(themesCsv),
             studios = splitPipeList(studiosCsv),
-            coverUrl = coverUrl
+            coverUrl = coverUrl,
+            matchReason = matchReason
         )
     }
 
     private data class ScoredCandidate(
         val candidate: AnimeCandidateTuple,
-        val score: Double
+        val score: Double,
+        val franchiseKeys: Set<String>,
+        val reason: String?
     )
 
     companion object {
+        private const val WEIGHT_GENRE = 0.43
+        private const val WEIGHT_THEME = 0.30
+        private const val WEIGHT_SYNOPSIS = 0.13
+        private const val WEIGHT_STUDIO = 0.05
+        private const val WEIGHT_DEMOGRAPHIC = 0.04
+        private const val WEIGHT_TYPE = 0.03
+        private const val WEIGHT_QUALITY = 0.04
+        private const val SAME_FRANCHISE_PENALTY = 0.20
+
+        private val NON_NARRATIVE_GENRES = setOf("award winning")
         private val NON_WORD_REGEX = Regex("[^a-z0-9]+")
         private val WHITESPACE_REGEX = Regex("\\s+")
-        private val SEASON_SUFFIX_REGEX = Regex("\\b(season\\s*\\d+|\\d+(st|nd|rd|th)\\s*season|part\\s*\\d+|movie\\s*\\d*|ova|specials?|ii|iii|iv)\\b")
+        private val PAREN_BRACKET_REGEX = Regex("\\([^)]*\\)|\\[[^\\]]*\\]")
+        private val FRANCHISE_DECORATOR_REGEX = Regex("['’`°★☆•!?]")
+        private val SEASON_SUFFIX_REGEX = Regex(
+            "\\b(" +
+                "(the\\s+)?final\\s+season|" +
+                "season\\s*\\d+|" +
+                "\\d+(st|nd|rd|th)\\s*season|" +
+                "part\\s*\\d+|" +
+                "cour\\s*\\d+|" +
+                "on\\s+theater(?:\\s+\\d*d)?|" +
+                "the\\s+movie|" +
+                "movie\\s*\\d*|" +
+                "film\\s*\\d*|" +
+                "ova|oad|ona|specials?|recap|chronicle|picture\\s+drama|" +
+                "gaiden|fan\\s+letter|pilot|" +
+                "kanketsu[- ]hen|porori[- ]hen|enchousen|" +
+                "[a-z]+[- ]hen|" +
+                "ii|iii|iv|v|" +
+                "\\d+" +
+                ")\\b"
+        )
+
         private val STOPWORDS = setOf(
             "about", "after", "against", "along", "also", "although", "another", "around",
             "because", "become", "becomes", "before", "begin", "begins", "being", "between",

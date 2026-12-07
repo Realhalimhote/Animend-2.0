@@ -14,11 +14,13 @@ import com.example.data.backup.RestoreMode
 import com.example.data.backup.WatchlistTransactionStore
 import com.example.data.csv.AnimeCsvParser
 import com.example.data.local.AniMendDatabase
+import com.example.data.local.dao.AnimeSearchCandidateTuple
 import com.example.data.local.dao.AnimeSummaryTuple
 import com.example.data.local.dao.WatchlistJoinedTuple
 import com.example.data.local.entity.AnimeEntity
 import com.example.data.local.entity.WatchlistEntryEntity
 import com.example.data.local.query.DiscoverQueryBuilder
+import com.example.data.local.query.TitleSearchNormalizer
 import android.util.Log
 import com.example.data.preferences.UserPreferencesManager
 import com.example.data.remote.AndroidConnectivityMonitor
@@ -30,6 +32,7 @@ import com.example.domain.model.AnimeDetail
 import com.example.domain.model.AnimeSummary
 import com.example.domain.model.CatalogFacets
 import com.example.domain.model.FilterCriteria
+import com.example.domain.model.SortOption
 import com.example.domain.model.UserPreferences
 import com.example.domain.model.WatchStatus
 import com.example.domain.model.WatchlistItem
@@ -147,8 +150,7 @@ class AnimeRepository(
     @Volatile
     private var nextAllowedJikanRequestAtMs: Long = 0L
 
-    @Volatile
-    private var cachedFacets: CatalogFacets? = null
+    private val cachedFacetsByExplicit = ConcurrentHashMap<Boolean, CatalogFacets>()
 
     val userPreferences: Flow<UserPreferences> = preferencesManager.preferencesFlow
 
@@ -192,8 +194,7 @@ class AnimeRepository(
                     count
                 }
                 if (parsedCount > 0) {
-                    cachedFacets = null
-                    recommendationEngine.invalidateCache()
+                    invalidateCatalogDerivedCaches()
                 }
                 _importStatus.value = ImportStatus.Ready
             } catch (ce: CancellationException) {
@@ -206,20 +207,42 @@ class AnimeRepository(
         }
     }
 
-    fun observePopularAnime(limit: Int = 20): Flow<List<AnimeSummary>> =
-        animeDao.observePopularAnime(limit).map { list -> list.map { it.toDomain() } }
+    /**
+     * Future-proof helper for incremental catalog syncs: ensures `searchNormalized` & FTS4
+     * triggers update automatically and invalidates catalog/recommendation caches without touching user data.
+     */
+    suspend fun upsertCatalogRecords(records: List<AnimeEntity>) = withContext(Dispatchers.IO) {
+        if (records.isEmpty()) return@withContext
+        database.withTransaction {
+            animeDao.insertBatch(records)
+        }
+        invalidateCatalogDerivedCaches()
+    }
 
-    fun observeTopRatedAnime(limit: Int = 20): Flow<List<AnimeSummary>> =
-        animeDao.observeTopRatedAnime(limit).map { list -> list.map { it.toDomain() } }
+    fun invalidateCatalogDerivedCaches() {
+        cachedFacetsByExplicit.clear()
+        recommendationEngine.invalidateCache()
+    }
 
-    fun observeRecentAnime(limit: Int = 20): Flow<List<AnimeSummary>> =
-        animeDao.observeRecentAnime(maxYear = 2026, limit = limit).map { list -> list.map { it.toDomain() } }
+    fun observePopularAnime(limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummary>> =
+        animeDao.observePopularAnime(limit, includeExplicit).map { list -> list.map { it.toDomain() } }
 
-    fun observeByGenre(genre: String, limit: Int = 18): Flow<List<AnimeSummary>> =
-        animeDao.observeByGenre(genre, limit).map { list -> list.map { it.toDomain() } }
+    fun observeTopRatedAnime(limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummary>> =
+        animeDao.observeTopRatedAnime(limit, includeExplicit).map { list -> list.map { it.toDomain() } }
 
-    fun observeContinueExploring(limit: Int = 18): Flow<List<AnimeSummary>> =
-        animeDao.observeContinueExploring(limit).map { list -> list.map { it.toDomain() } }
+    fun observeRecentAnime(limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummary>> =
+        animeDao.observeRecentAnime(maxYear = 2026, limit = limit, includeExplicit = includeExplicit)
+            .map { list -> list.map { it.toDomain() } }
+
+    fun observeByGenre(
+        genre: String,
+        limit: Int = 18,
+        includeExplicit: Boolean = false
+    ): Flow<List<AnimeSummary>> =
+        animeDao.observeByGenre(genre, limit, includeExplicit).map { list -> list.map { it.toDomain() } }
+
+    fun observeContinueExploring(limit: Int = 18, includeExplicit: Boolean = false): Flow<List<AnimeSummary>> =
+        animeDao.observeContinueExploring(limit, includeExplicit).map { list -> list.map { it.toDomain() } }
 
     fun observeWatchlistItems(): Flow<List<WatchlistItem>> =
         watchlistDao.observeAllWatchlistItems().map { list -> list.map { it.toDomain() } }
@@ -246,18 +269,31 @@ class AnimeRepository(
             .map { it.anime }
         val excluded = watchlist.map { it.anime.animeId }.toSet()
 
-        recommendationEngine.getPersonalizedRecommendations(
+        val base = recommendationEngine.getPersonalizedRecommendations(
             preferredGenres = preferences.preferredGenres,
             preferredThemes = preferences.preferredThemes,
             positiveSeedAnime = positiveSeeds,
             excludedAnimeIds = excluded,
-            limit = 18
+            limit = 18,
+            includeExplicit = preferences.includeExplicitContent == true
         )
+        applyCachedCoverUpdates(base)
     }
 
-    suspend fun getSimilarAnime(detail: AnimeDetail): List<AnimeSummary> =
+    suspend fun getSimilarAnime(
+        detail: AnimeDetail,
+        includeExplicit: Boolean? = null
+    ): List<AnimeSummary> =
         withContext(Dispatchers.IO) {
-            recommendationEngine.getSimilarAnime(detail, limit = 14)
+            val effectiveIncludeExplicit = includeExplicit
+                ?: (preferencesManager.preferencesFlow.first().includeExplicitContent == true)
+            applyCachedCoverUpdates(
+                recommendationEngine.getSimilarAnime(
+                    source = detail,
+                    limit = 14,
+                    includeExplicit = effectiveIncludeExplicit
+                )
+            )
         }
 
     suspend fun discoverAnimePaged(
@@ -265,17 +301,103 @@ class AnimeRepository(
         page: Int,
         pageSize: Int = 40
     ): List<AnimeSummary> = withContext(Dispatchers.IO) {
-        val built = DiscoverQueryBuilder.buildDiscoverQuery(criteria, page, pageSize)
-        animeDao.searchDiscoverPaged(built.toSupportSQLiteQuery())
-            .map { it.toDomain() }
+        val safePage = page.coerceAtLeast(0)
+        val trimmedQuery = criteria.query.trim()
+        if (trimmedQuery.isEmpty()) {
+            val built = DiscoverQueryBuilder.buildDiscoverQuery(criteria, safePage, pageSize)
+            return@withContext animeDao.searchDiscoverPaged(built.toSupportSQLiteQuery())
+                .map { it.toDomain() }
+        }
+
+        val candidateLimit = maxOf(SEARCH_CANDIDATE_FLOOR, (safePage + 1) * pageSize + 120)
+        val merged = LinkedHashMap<Int, AnimeSearchCandidateTuple>(candidateLimit)
+
+        val ftsQuery = DiscoverQueryBuilder.buildFtsCandidateQuery(criteria, limit = candidateLimit)
+        val ftsResults = if (ftsQuery != null) {
+            animeDao.searchDiscoverCandidates(ftsQuery.toSupportSQLiteQuery())
+        } else {
+            emptyList()
+        }
+        ftsResults.forEach { merged.putIfAbsent(it.animeId, it) }
+
+        if (ftsQuery == null || ftsResults.size < MIN_FTS_SUPPLEMENT_THRESHOLD) {
+            DiscoverQueryBuilder.buildLikeCandidateQuery(criteria, limit = 200)?.let { likeBuilt ->
+                animeDao.searchDiscoverCandidates(likeBuilt.toSupportSQLiteQuery())
+                    .forEach { merged.putIfAbsent(it.animeId, it) }
+            }
+        }
+
+        val ranked = merged.values
+            .map { candidate ->
+                RankedSearchCandidate(
+                    candidate = candidate,
+                    tier = TitleSearchNormalizer.rankMatchTier(
+                        rawQuery = trimmedQuery,
+                        title = candidate.title,
+                        englishTitle = candidate.englishTitle,
+                        japaneseTitle = candidate.japaneseTitle,
+                        searchNormalized = candidate.searchNormalized
+                    ),
+                    subPriority = TitleSearchNormalizer.rankMatchSubPriority(
+                        rawQuery = trimmedQuery,
+                        title = candidate.title,
+                        englishTitle = candidate.englishTitle,
+                        japaneseTitle = candidate.japaneseTitle,
+                        searchNormalized = candidate.searchNormalized
+                    )
+                )
+            }
+            .sortedWith(buildSearchComparator(criteria.sortBy))
+            .drop(safePage * pageSize)
+            .take(pageSize)
+            .map { it.candidate.toDomain() }
+
+        applyCachedCoverUpdates(ranked)
     }
 
-    suspend fun getCatalogFacets(): CatalogFacets = withContext(Dispatchers.IO) {
-        cachedFacets?.let { return@withContext it }
+    private fun buildSearchComparator(sortBy: SortOption): Comparator<RankedSearchCandidate> =
+        Comparator { a, b ->
+            val tierCmp = a.tier.compareTo(b.tier)
+            if (tierCmp != 0) return@Comparator tierCmp
+
+            val subCmp = a.subPriority.compareTo(b.subPriority)
+            if (subCmp != 0) return@Comparator subCmp
+
+            val ca = a.candidate
+            val cb = b.candidate
+            val secondaryCmp = when (sortBy) {
+                SortOption.POPULARITY -> {
+                    val pa = ca.popularity?.takeIf { it > 0 } ?: Int.MAX_VALUE
+                    val pb = cb.popularity?.takeIf { it > 0 } ?: Int.MAX_VALUE
+                    pa.compareTo(pb)
+                }
+                SortOption.RATING -> {
+                    val sa = ca.score ?: -1.0
+                    val sb = cb.score ?: -1.0
+                    sb.compareTo(sa)
+                }
+                SortOption.RANKING -> {
+                    val ra = ca.rank?.takeIf { it > 0 } ?: Int.MAX_VALUE
+                    val rb = cb.rank?.takeIf { it > 0 } ?: Int.MAX_VALUE
+                    ra.compareTo(rb)
+                }
+            }
+            if (secondaryCmp != 0) return@Comparator secondaryCmp
+            ca.animeId.compareTo(cb.animeId)
+        }
+
+    private data class RankedSearchCandidate(
+        val candidate: AnimeSearchCandidateTuple,
+        val tier: Int,
+        val subPriority: Int
+    )
+
+    suspend fun getCatalogFacets(includeExplicit: Boolean = false): CatalogFacets = withContext(Dispatchers.IO) {
+        cachedFacetsByExplicit[includeExplicit]?.let { return@withContext it }
 
         val genres = animeDao.getAllGenresCsv()
             .flatMap { splitPipe(it) }
-            .filter { it != "Hentai" && it != "Erotica" }
+            .filter { includeExplicit || (!it.equals("Hentai", ignoreCase = true) && !it.equals("Erotica", ignoreCase = true)) }
             .distinct()
             .sorted()
 
@@ -311,7 +433,7 @@ class AnimeRepository(
             studios = topStudios,
             types = types,
             years = years
-        ).also { cachedFacets = it }
+        ).also { cachedFacetsByExplicit[includeExplicit] = it }
     }
 
     suspend fun fetchCoverIfMissing(animeId: Int, highPriority: Boolean = false) {
@@ -471,7 +593,6 @@ class AnimeRepository(
                 }
             }
             publishCoverUrls(validBatchCovers)
-            recommendationEngine.invalidateCache()
         }
 
         val remainingIds = missingIds.filterNot { it in validBatchCovers }
@@ -526,7 +647,6 @@ class AnimeRepository(
                     publishCoverUrl(animeId, url)
                     coverCooldowns.remove(animeId)
                     pendingOfflineCoverIds.remove(animeId)
-                    recommendationEngine.invalidateCache()
                 } else {
                     coverCooldowns[animeId] = CoverCooldown(
                         retryAtMs = System.currentTimeMillis() + NOT_FOUND_COOLDOWN_MS,
@@ -723,6 +843,10 @@ class AnimeRepository(
         preferencesManager.setOnboardingCompleted(true)
     }
 
+    suspend fun setIncludeExplicitContent(includeExplicit: Boolean) {
+        preferencesManager.setIncludeExplicitContent(includeExplicit)
+    }
+
     suspend fun togglePreferredGenre(genre: String) {
         preferencesManager.togglePreferredGenre(genre)
     }
@@ -828,7 +952,36 @@ class AnimeRepository(
     private fun splitPipe(raw: String): List<String> =
         if (raw.isBlank()) emptyList() else raw.split("|").filter { it.isNotBlank() }
 
+    private fun applyCachedCoverUpdates(items: List<AnimeSummary>): List<AnimeSummary> {
+        val updates = _coverUpdates.value
+        if (updates.isEmpty() || items.isEmpty()) return items
+        return items.map { item ->
+            val updated = updates[item.animeId]
+            if (item.coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
+                item.copy(coverUrl = updated)
+            } else {
+                item
+            }
+        }
+    }
+
     private fun AnimeSummaryTuple.toDomain(): AnimeSummary = AnimeSummary(
+        animeId = animeId,
+        title = title,
+        englishTitle = englishTitle,
+        japaneseTitle = japaneseTitle,
+        type = type,
+        year = year,
+        score = score,
+        rank = rank,
+        popularity = popularity,
+        genres = splitPipe(genresCsv),
+        themes = splitPipe(themesCsv),
+        studios = splitPipe(studiosCsv),
+        coverUrl = coverUrl
+    )
+
+    private fun AnimeSearchCandidateTuple.toDomain(): AnimeSummary = AnimeSummary(
         animeId = animeId,
         title = title,
         englishTitle = englishTitle,
@@ -910,5 +1063,7 @@ class AnimeRepository(
         private const val MAX_RETRY_AFTER_MS = 10_000L
         private const val TRANSIENT_ERROR_COOLDOWN_MS = 15_000L
         private const val NOT_FOUND_COOLDOWN_MS = 3_600_000L
+        private const val SEARCH_CANDIDATE_FLOOR = 320
+        private const val MIN_FTS_SUPPLEMENT_THRESHOLD = 40
     }
 }

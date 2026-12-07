@@ -30,7 +30,8 @@ data class BackupWatchlistEntry(
 data class BackupPreferences(
     val preferredGenres: List<String>,
     val preferredThemes: List<String>,
-    val onboardingCompleted: Boolean
+    val onboardingCompleted: Boolean,
+    val includeExplicitContent: Boolean? = null
 )
 
 enum class RestoreMode(val label: String, val description: String) {

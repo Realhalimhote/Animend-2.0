@@ -8,6 +8,7 @@ import androidx.room.RawQuery
 import androidx.sqlite.db.SupportSQLiteQuery
 import com.example.data.local.entity.AnimeEntity
 import com.example.data.local.entity.WatchlistEntryEntity
+import com.example.data.local.query.TitleSearchNormalizer
 import kotlinx.coroutines.flow.Flow
 
 data class AnimeSummaryTuple(
@@ -24,6 +25,23 @@ data class AnimeSummaryTuple(
     val themesCsv: String,
     val studiosCsv: String,
     val coverUrl: String?
+)
+
+data class AnimeSearchCandidateTuple(
+    val animeId: Int,
+    val title: String,
+    val englishTitle: String?,
+    val japaneseTitle: String?,
+    val type: String?,
+    val year: Int?,
+    val score: Double?,
+    val rank: Int?,
+    val popularity: Int?,
+    val genresCsv: String,
+    val themesCsv: String,
+    val studiosCsv: String,
+    val coverUrl: String?,
+    val searchNormalized: String
 )
 
 data class AnimeCandidateTuple(
@@ -68,7 +86,25 @@ data class WatchlistJoinedTuple(
 interface AnimeDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertBatch(items: List<AnimeEntity>)
+    suspend fun insertBatchRaw(items: List<AnimeEntity>)
+
+    suspend fun insertBatch(items: List<AnimeEntity>) {
+        if (items.isEmpty()) return
+        val normalized = items.map { item ->
+            if (item.searchNormalized.isNotBlank()) {
+                item
+            } else {
+                item.copy(
+                    searchNormalized = TitleSearchNormalizer.buildSearchNormalized(
+                        title = item.title,
+                        englishTitle = item.englishTitle,
+                        japaneseTitle = item.japaneseTitle
+                    )
+                )
+            }
+        }
+        insertBatchRaw(normalized)
+    }
 
     @Query("SELECT COUNT(*) FROM anime")
     suspend fun getAnimeCount(): Int
@@ -88,12 +124,13 @@ interface AnimeDao {
                genresCsv, themesCsv, studiosCsv, coverUrl
         FROM anime
         WHERE popularity IS NOT NULL AND popularity > 0
-          AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+          AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
+            AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY popularity ASC
         LIMIT :limit
         """
     )
-    fun observePopularAnime(limit: Int = 20): Flow<List<AnimeSummaryTuple>>
+    fun observePopularAnime(limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummaryTuple>>
 
     @Query(
         """
@@ -101,12 +138,13 @@ interface AnimeDao {
                genresCsv, themesCsv, studiosCsv, coverUrl
         FROM anime
         WHERE score IS NOT NULL AND scoredBy IS NOT NULL AND scoredBy >= 5000
-          AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+          AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
+            AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY score DESC, scoredBy DESC
         LIMIT :limit
         """
     )
-    fun observeTopRatedAnime(limit: Int = 20): Flow<List<AnimeSummaryTuple>>
+    fun observeTopRatedAnime(limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummaryTuple>>
 
     @Query(
         """
@@ -114,12 +152,13 @@ interface AnimeDao {
                genresCsv, themesCsv, studiosCsv, coverUrl
         FROM anime
         WHERE year IS NOT NULL AND year <= :maxYear AND popularity IS NOT NULL AND popularity > 0
-          AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+          AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
+            AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY year DESC, popularity ASC
         LIMIT :limit
         """
     )
-    fun observeRecentAnime(maxYear: Int = 2026, limit: Int = 20): Flow<List<AnimeSummaryTuple>>
+    fun observeRecentAnime(maxYear: Int = 2026, limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummaryTuple>>
 
     @Query(
         """
@@ -128,12 +167,13 @@ interface AnimeDao {
         FROM anime
         WHERE genresToken LIKE '%|' || :genre || '|%'
           AND score IS NOT NULL
-          AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+          AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
+            AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY CASE WHEN popularity IS NULL OR popularity <= 0 THEN 999999 ELSE popularity END ASC
         LIMIT :limit
         """
     )
-    fun observeByGenre(genre: String, limit: Int = 18): Flow<List<AnimeSummaryTuple>>
+    fun observeByGenre(genre: String, limit: Int = 18, includeExplicit: Boolean = false): Flow<List<AnimeSummaryTuple>>
 
     @Query(
         """
@@ -141,15 +181,19 @@ interface AnimeDao {
                genresCsv, themesCsv, studiosCsv, coverUrl
         FROM anime
         WHERE rank IS NOT NULL AND rank BETWEEN 150 AND 2500
-          AND genresToken NOT LIKE '%|Hentai|%' AND genresToken NOT LIKE '%|Erotica|%'
+          AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
+            AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY score DESC, members DESC
         LIMIT :limit
         """
     )
-    fun observeContinueExploring(limit: Int = 18): Flow<List<AnimeSummaryTuple>>
+    fun observeContinueExploring(limit: Int = 18, includeExplicit: Boolean = false): Flow<List<AnimeSummaryTuple>>
 
     @RawQuery
     suspend fun searchDiscoverPaged(query: SupportSQLiteQuery): List<AnimeSummaryTuple>
+
+    @RawQuery
+    suspend fun searchDiscoverCandidates(query: SupportSQLiteQuery): List<AnimeSearchCandidateTuple>
 
     @RawQuery
     suspend fun queryRecommendationCandidates(query: SupportSQLiteQuery): List<AnimeCandidateTuple>

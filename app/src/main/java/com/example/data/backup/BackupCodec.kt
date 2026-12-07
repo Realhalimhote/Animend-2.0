@@ -49,7 +49,8 @@ object BackupCodec {
         val normalizedPrefs = BackupPreferences(
             preferredGenres = preferences.preferredGenres.map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted(),
             preferredThemes = preferences.preferredThemes.map { it.trim() }.filter { it.isNotBlank() }.distinct().sorted(),
-            onboardingCompleted = preferences.onboardingCompleted
+            onboardingCompleted = preferences.onboardingCompleted,
+            includeExplicitContent = preferences.includeExplicitContent
         )
 
         val checksum = computePayloadChecksum(
@@ -199,7 +200,8 @@ object BackupCodec {
         val normalizedPrefs = BackupPreferences(
             preferredGenres = envelope.preferences.preferredGenres.map { it.trim() }.distinct().sorted(),
             preferredThemes = envelope.preferences.preferredThemes.map { it.trim() }.distinct().sorted(),
-            onboardingCompleted = envelope.preferences.onboardingCompleted
+            onboardingCompleted = envelope.preferences.onboardingCompleted,
+            includeExplicitContent = envelope.preferences.includeExplicitContent
         )
 
         return BackupValidationResult.Valid(
@@ -242,6 +244,11 @@ object BackupCodec {
             append("O:")
                 .append(preferences.onboardingCompleted)
                 .append('\n')
+            if (preferences.includeExplicitContent != null) {
+                append("X:")
+                    .append(preferences.includeExplicitContent)
+                    .append('\n')
+            }
         }
 
         val digest = MessageDigest.getInstance("SHA-256")

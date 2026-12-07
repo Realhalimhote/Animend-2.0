@@ -22,6 +22,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -48,6 +50,7 @@ import java.util.Locale
 @Composable
 fun ProfileScreen(
     uiState: ProfileUiState,
+    onToggleExplicitContent: (Boolean) -> Unit,
     onToggleGenre: (String) -> Unit,
     onToggleTheme: (String) -> Unit,
     onAnimeClick: (Int) -> Unit,
@@ -138,6 +141,64 @@ fun ProfileScreen(
                         highlight = uiState.stats.averagePersonalRating != null,
                         modifier = Modifier.weight(1f)
                     )
+                }
+            }
+            HairlineDivider()
+        }
+
+        item(key = "content_settings") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                EditorialSectionHeader(
+                    kicker = "SETTINGS",
+                    title = stringResource(R.string.profile_settings_title)
+                )
+                EditorialSurfaceCard(
+                    onClick = { onToggleExplicitContent(!uiState.includeExplicitContent) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("profile_explicit_content_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.profile_explicit_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = stringResource(R.string.profile_explicit_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = uiState.includeExplicitContent,
+                            onCheckedChange = onToggleExplicitContent,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                uncheckedBorderColor = MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier.testTag("profile_explicit_content_switch")
+                        )
+                    }
                 }
             }
             HairlineDivider()

@@ -1,6 +1,7 @@
 package com.example.data.csv
 
 import com.example.data.local.entity.AnimeEntity
+import com.example.data.local.query.TitleSearchNormalizer
 import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -63,11 +64,14 @@ object AnimeCsvParser {
                 val demographics = parseListField(demographicsIdx?.let { fields.getOrNull(it) })
                 val studios = parseListField(studiosIdx?.let { fields.getOrNull(it) })
 
+                val englishTitle = engIdx?.let { fields.getOrNull(it) }?.trim()?.takeIf { it.isNotEmpty() }
+                val japaneseTitle = jpIdx?.let { fields.getOrNull(it) }?.trim()?.takeIf { it.isNotEmpty() }
+
                 val entity = AnimeEntity(
                     animeId = animeId,
                     title = title,
-                    englishTitle = engIdx?.let { fields.getOrNull(it) }?.trim()?.takeIf { it.isNotEmpty() },
-                    japaneseTitle = jpIdx?.let { fields.getOrNull(it) }?.trim()?.takeIf { it.isNotEmpty() },
+                    englishTitle = englishTitle,
+                    japaneseTitle = japaneseTitle,
                     synopsis = synopsisIdx?.let { fields.getOrNull(it) }?.trim()?.takeIf { it.isNotEmpty() },
                     type = typeIdx?.let { fields.getOrNull(it) }?.trim()?.takeIf { it.isNotEmpty() },
                     source = sourceIdx?.let { fields.getOrNull(it) }?.trim()?.takeIf { it.isNotEmpty() },
@@ -92,7 +96,12 @@ object AnimeCsvParser {
                     themesToken = toSearchToken(themes),
                     demographicsToken = toSearchToken(demographics),
                     studiosToken = toSearchToken(studios),
-                    coverUrl = null
+                    coverUrl = null,
+                    searchNormalized = TitleSearchNormalizer.buildSearchNormalized(
+                        title = title,
+                        englishTitle = englishTitle,
+                        japaneseTitle = japaneseTitle
+                    )
                 )
 
                 batch.add(entity)

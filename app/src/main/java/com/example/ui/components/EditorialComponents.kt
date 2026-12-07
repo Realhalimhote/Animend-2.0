@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -334,7 +335,8 @@ fun AnimePosterItem(
     anime: AnimeSummary,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp? = 136.dp
+    width: Dp? = 136.dp,
+    showMatchReason: Boolean = false
 ) {
     val sizeModifier = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
     Column(
@@ -377,6 +379,20 @@ fun AnimePosterItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (showMatchReason && !anime.matchReason.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = anime.matchReason,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    letterSpacing = 0.1.sp
+                ),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("poster_reason_${anime.animeId}")
             )
         }
     }

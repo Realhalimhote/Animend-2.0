@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -60,19 +61,37 @@ class DiscoverViewModel(
     )
 
     private val criteriaFlow = MutableStateFlow(FilterCriteria())
+    private val includeExplicitFlow = repository.userPreferences
+        .map { it.includeExplicitContent == true }
+        .distinctUntilChanged()
     private var searchJob: Job? = null
 
     init {
         viewModelScope.launch {
-            val facets = repository.getCatalogFacets()
-            baseState.update { it.copy(facets = facets) }
+            includeExplicitFlow.collect { includeExplicit ->
+                val facets = repository.getCatalogFacets(includeExplicit = includeExplicit)
+                baseState.update { it.copy(facets = facets) }
+            }
         }
         viewModelScope.launch {
-            criteriaFlow
+            combine(criteriaFlow, includeExplicitFlow) { criteria, includeExplicit ->
+                val sanitizedGenres = if (includeExplicit) {
+                    criteria.genres
+                } else {
+                    criteria.genres.filterNot {
+                        it.equals("Hentai", ignoreCase = true) || it.equals("Erotica", ignoreCase = true)
+                    }.toSet()
+                }
+                criteria.copy(
+                    genres = sanitizedGenres,
+                    includeExplicitContent = includeExplicit
+                )
+            }
                 .debounce(220)
                 .distinctUntilChanged()
-                .collect { criteria ->
-                    loadFirstPage(criteria)
+                .collect { effectiveCriteria ->
+                    baseState.update { it.copy(criteria = effectiveCriteria) }
+                    loadFirstPage(effectiveCriteria)
                 }
         }
     }
@@ -170,7 +189,8 @@ class DiscoverViewModel(
     }
 
     private fun updateCriteria(transform: (FilterCriteria) -> FilterCriteria) {
-        val updated = transform(criteriaFlow.value)
+        val currentExplicit = baseState.value.criteria.includeExplicitContent
+        val updated = transform(criteriaFlow.value).copy(includeExplicitContent = currentExplicit)
         criteriaFlow.value = updated
         baseState.update { it.copy(criteria = updated) }
     }

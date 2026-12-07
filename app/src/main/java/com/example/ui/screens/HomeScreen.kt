@@ -217,7 +217,8 @@ fun HomeScreen(
                     actionLabel = "Discover",
                     onActionClick = { onExploreDiscover(null, null) },
                     onAnimeClick = onAnimeClick,
-                    onRequestCover = onRequestCover
+                    onRequestCover = onRequestCover,
+                    showMatchReason = uiState.hasTasteSignals
                 )
             }
         }
@@ -363,7 +364,8 @@ private fun PosterRailSection(
     actionLabel: String?,
     onActionClick: (() -> Unit)?,
     onAnimeClick: (Int) -> Unit,
-    onRequestCover: (Int) -> Unit
+    onRequestCover: (Int) -> Unit,
+    showMatchReason: Boolean = false
 ) {
     val connectivity = LocalArtworkConnectivity.current
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -389,6 +391,7 @@ private fun PosterRailSection(
                 AnimePosterItem(
                     anime = anime,
                     onClick = { onAnimeClick(anime.animeId) },
+                    showMatchReason = showMatchReason,
                     modifier = Modifier.testTag("anime_card_${anime.animeId}")
                 )
             }

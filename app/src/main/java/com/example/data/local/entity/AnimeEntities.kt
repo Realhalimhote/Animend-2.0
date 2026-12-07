@@ -1,6 +1,7 @@
 package com.example.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -46,7 +47,17 @@ data class AnimeEntity(
     val themesToken: String,
     val demographicsToken: String,
     val studiosToken: String,
-    val coverUrl: String? = null
+    val coverUrl: String? = null,
+    val searchNormalized: String = ""
+)
+
+@Fts4(contentEntity = AnimeEntity::class)
+@Entity(tableName = "anime_fts")
+data class AnimeFtsEntity(
+    val title: String,
+    val englishTitle: String?,
+    val japaneseTitle: String?,
+    val searchNormalized: String
 )
 
 @Entity(

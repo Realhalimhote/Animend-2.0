@@ -15,6 +15,12 @@
     <string name="onboarding_skip">Skip for now</string>
     <string name="onboarding_continue">Enter AniMend</string>
 
+    <string name="explicit_prompt_kicker">CONTENT PREFERENCES</string>
+    <string name="explicit_prompt_title">Would you like explicit anime recommendations?</string>
+    <string name="explicit_prompt_description">AniMend can include anime classified as Rx - Hentai or tagged Hentai/Erotica in your recommendations and discovery results. You can change this preference later in Settings.</string>
+    <string name="explicit_prompt_yes">Yes, include explicit anime.</string>
+    <string name="explicit_prompt_no">No, keep recommendations non-explicit.</string>
+
     <string name="home_kicker">EDITORIAL CATALOG</string>
     <string name="home_search_hint">Search titles, studios, Japanese names…</string>
     <string name="section_recommended">Recommended For You</string>
@@ -44,6 +50,9 @@
 
     <string name="profile_title">Profile</string>
     <string name="profile_stats">Archive Summary</string>
+    <string name="profile_settings_title">Content Preferences</string>
+    <string name="profile_explicit_title">Include explicit anime</string>
+    <string name="profile_explicit_subtitle">Allow Rx - Hentai and Hentai/Erotica titles in discovery, Home rails, and recommendations.</string>
     <string name="profile_genres">Favourite Genres</string>
     <string name="profile_themes">Preferred Themes</string>
     <string name="profile_favourites">Favourites</string>

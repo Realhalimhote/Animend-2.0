@@ -581,6 +581,7 @@ private fun DetailsBodyContent(
                     AnimePosterItem(
                         anime = rec,
                         onClick = { onAnimeClick(rec.animeId) },
+                        showMatchReason = true,
                         modifier = Modifier.testTag("similar_anime_card_${rec.animeId}")
                     )
                 }

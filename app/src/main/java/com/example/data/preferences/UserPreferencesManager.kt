@@ -29,6 +29,7 @@ class UserPreferencesManager internal constructor(
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val PREFERRED_GENRES = stringSetPreferencesKey("preferred_genres")
         val PREFERRED_THEMES = stringSetPreferencesKey("preferred_themes")
+        val INCLUDE_EXPLICIT_CONTENT = booleanPreferencesKey("include_explicit_content")
         val LAST_BACKUP_AT_MS = longPreferencesKey("last_backup_at_ms")
         val LAST_BACKUP_FILENAME = stringPreferencesKey("last_backup_filename")
     }
@@ -39,6 +40,7 @@ class UserPreferencesManager internal constructor(
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             preferredGenres = prefs[Keys.PREFERRED_GENRES]?.sorted().orEmpty(),
             preferredThemes = prefs[Keys.PREFERRED_THEMES]?.sorted().orEmpty(),
+            includeExplicitContent = prefs[Keys.INCLUDE_EXPLICIT_CONTENT],
             lastBackupAtMs = prefs[Keys.LAST_BACKUP_AT_MS],
             lastBackupFileName = prefs[Keys.LAST_BACKUP_FILENAME]
         )
@@ -63,6 +65,12 @@ class UserPreferencesManager internal constructor(
             prefs[Keys.PREFERRED_GENRES] = genres
             prefs[Keys.PREFERRED_THEMES] = themes
             prefs[Keys.ONBOARDING_COMPLETED] = true
+        }
+    }
+
+    suspend fun setIncludeExplicitContent(includeExplicit: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[Keys.INCLUDE_EXPLICIT_CONTENT] = includeExplicit
         }
     }
 
@@ -99,13 +107,17 @@ class UserPreferencesManager internal constructor(
     override suspend fun applyReplace(
         genres: Set<String>,
         themes: Set<String>,
-        onboardingCompleted: Boolean
+        onboardingCompleted: Boolean,
+        includeExplicitContent: Boolean?
     ) {
         dataStore.edit { prefs ->
             prefs[Keys.PREFERRED_GENRES] = genres
             prefs[Keys.PREFERRED_THEMES] = themes
             val currentOnboarding = prefs[Keys.ONBOARDING_COMPLETED] ?: false
             prefs[Keys.ONBOARDING_COMPLETED] = currentOnboarding || onboardingCompleted
+            if (includeExplicitContent != null) {
+                prefs[Keys.INCLUDE_EXPLICIT_CONTENT] = includeExplicitContent
+            }
         }
     }
 
@@ -116,7 +128,8 @@ class UserPreferencesManager internal constructor(
     override suspend fun applyMerge(
         genres: Set<String>,
         themes: Set<String>,
-        onboardingCompleted: Boolean
+        onboardingCompleted: Boolean,
+        includeExplicitContent: Boolean?
     ) {
         dataStore.edit { prefs ->
             val mergedGenres = (prefs[Keys.PREFERRED_GENRES].orEmpty() + genres).toSet()
@@ -126,6 +139,9 @@ class UserPreferencesManager internal constructor(
             prefs[Keys.PREFERRED_GENRES] = mergedGenres
             prefs[Keys.PREFERRED_THEMES] = mergedThemes
             prefs[Keys.ONBOARDING_COMPLETED] = currentOnboarding || onboardingCompleted
+            if (prefs[Keys.INCLUDE_EXPLICIT_CONTENT] == null && includeExplicitContent != null) {
+                prefs[Keys.INCLUDE_EXPLICIT_CONTENT] = includeExplicitContent
+            }
         }
     }
 }

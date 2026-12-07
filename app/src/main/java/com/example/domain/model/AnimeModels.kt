@@ -32,7 +32,8 @@ data class AnimeSummary(
     val genres: List<String>,
     val themes: List<String>,
     val studios: List<String>,
-    val coverUrl: String?
+    val coverUrl: String?,
+    val matchReason: String? = null
 ) {
     val displayTitle: String
         get() = englishTitle?.takeIf { it.isNotBlank() } ?: title
@@ -97,7 +98,8 @@ data class FilterCriteria(
     val studio: String? = null,
     val type: String? = null,
     val year: Int? = null,
-    val sortBy: SortOption = SortOption.POPULARITY
+    val sortBy: SortOption = SortOption.POPULARITY,
+    val includeExplicitContent: Boolean = false
 ) {
     val activeFilterCount: Int
         get() = genres.size +
@@ -122,6 +124,7 @@ data class UserPreferences(
     val onboardingCompleted: Boolean = false,
     val preferredGenres: List<String> = emptyList(),
     val preferredThemes: List<String> = emptyList(),
+    val includeExplicitContent: Boolean? = null,
     val lastBackupAtMs: Long? = null,
     val lastBackupFileName: String? = null
 )

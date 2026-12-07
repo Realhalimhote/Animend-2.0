@@ -20,13 +20,15 @@ interface UserPreferencesStore {
     suspend fun applyReplace(
         genres: Set<String>,
         themes: Set<String>,
-        onboardingCompleted: Boolean
+        onboardingCompleted: Boolean,
+        includeExplicitContent: Boolean? = null
     )
 
     suspend fun applyMerge(
         genres: Set<String>,
         themes: Set<String>,
-        onboardingCompleted: Boolean
+        onboardingCompleted: Boolean,
+        includeExplicitContent: Boolean? = null
     )
 }
 
@@ -152,19 +154,22 @@ class BackupRestoreCoordinator(
         val genres = summary.normalizedPreferences.preferredGenres.toSet()
         val themes = summary.normalizedPreferences.preferredThemes.toSet()
         val onboardingCompleted = summary.normalizedPreferences.onboardingCompleted
+        val includeExplicitContent = summary.normalizedPreferences.includeExplicitContent
 
         try {
             when (mode) {
                 RestoreMode.REPLACE -> preferencesStore.applyReplace(
                     genres = genres,
                     themes = themes,
-                    onboardingCompleted = onboardingCompleted
+                    onboardingCompleted = onboardingCompleted,
+                    includeExplicitContent = includeExplicitContent
                 )
 
                 RestoreMode.MERGE -> preferencesStore.applyMerge(
                     genres = genres,
                     themes = themes,
-                    onboardingCompleted = onboardingCompleted
+                    onboardingCompleted = onboardingCompleted,
+                    includeExplicitContent = includeExplicitContent
                 )
             }
         } catch (ce: CancellationException) {

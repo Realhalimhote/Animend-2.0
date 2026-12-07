@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -27,7 +29,7 @@ class DetailsViewModel(
 
     private val similarAnime = MutableStateFlow<List<AnimeSummary>>(emptyList())
     private val loadingSimilar = MutableStateFlow(true)
-    private var loadedSimilarForId: Int? = null
+    private var loadedSimilarKey: Pair<Int, Boolean>? = null
 
     val uiState: StateFlow<DetailsUiState> = combine(
         repository.observeAnimeDetail(animeId),
@@ -70,15 +72,22 @@ class DetailsViewModel(
             repository.fetchCoverIfMissing(animeId, highPriority = true)
         }
         viewModelScope.launch {
-            repository.observeAnimeDetail(animeId).collect { detail ->
-                if (detail != null && loadedSimilarForId != detail.animeId) {
-                    loadedSimilarForId = detail.animeId
-                    loadingSimilar.value = true
-                    val recs = repository.getSimilarAnime(detail)
-                    similarAnime.value = recs
-                    loadingSimilar.value = false
+            combine(
+                repository.observeAnimeDetail(animeId),
+                repository.userPreferences
+                    .map { it.includeExplicitContent == true }
+                    .distinctUntilChanged()
+            ) { detail, includeExplicit -> detail to includeExplicit }
+                .collect { (detail, includeExplicit) ->
+                    val key = detail?.let { it.animeId to includeExplicit }
+                    if (detail != null && loadedSimilarKey != key) {
+                        loadedSimilarKey = key
+                        loadingSimilar.value = true
+                        val recs = repository.getSimilarAnime(detail, includeExplicit = includeExplicit)
+                        similarAnime.value = recs
+                        loadingSimilar.value = false
+                    }
                 }
-            }
         }
     }
 

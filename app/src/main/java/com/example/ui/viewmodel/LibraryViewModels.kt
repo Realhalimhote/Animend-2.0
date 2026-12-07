@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -112,6 +114,7 @@ data class ProfileUiState(
     val availableThemes: List<String> = emptyList(),
     val favouriteAnime: List<WatchlistItem> = emptyList(),
     val ratedAnime: List<WatchlistItem> = emptyList(),
+    val includeExplicitContent: Boolean = false,
     val lastBackupAtMs: Long? = null
 )
 
@@ -165,6 +168,7 @@ class ProfileViewModel(
             availableThemes = facets.themes.take(28),
             favouriteAnime = favourites,
             ratedAnime = rated,
+            includeExplicitContent = prefs.includeExplicitContent == true,
             lastBackupAtMs = prefs.lastBackupAtMs
         )
     }.stateIn(
@@ -175,7 +179,18 @@ class ProfileViewModel(
 
     init {
         viewModelScope.launch {
-            facetsState.value = repository.getCatalogFacets()
+            repository.userPreferences
+                .map { it.includeExplicitContent == true }
+                .distinctUntilChanged()
+                .collect { includeExplicit ->
+                    facetsState.value = repository.getCatalogFacets(includeExplicit = includeExplicit)
+                }
+        }
+    }
+
+    fun setIncludeExplicitContent(includeExplicit: Boolean) {
+        viewModelScope.launch {
+            repository.setIncludeExplicitContent(includeExplicit)
         }
     }
 

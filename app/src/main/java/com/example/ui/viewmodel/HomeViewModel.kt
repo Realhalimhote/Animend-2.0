@@ -4,12 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.AnimeSummary
+import com.example.domain.model.UserPreferences
+import com.example.domain.model.WatchStatus
+import com.example.domain.model.WatchlistItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -48,18 +54,40 @@ class HomeViewModel(
     private val selectedGenre = MutableStateFlow(HomeUiState.DEFAULT_SPOTLIGHT_GENRES.first())
     private val recommendedState = MutableStateFlow<List<AnimeSummary>>(emptyList())
 
-    private val genreSpotlightFlow = selectedGenre.flatMapLatest { genre ->
-        repository.observeByGenre(genre, limit = 16)
+    private val includeExplicitFlow = repository.userPreferences
+        .map { it.includeExplicitContent == true }
+        .distinctUntilChanged()
+
+    private val popularFlow = includeExplicitFlow.flatMapLatest { includeExplicit ->
+        repository.observePopularAnime(18, includeExplicit = includeExplicit)
+    }
+
+    private val topRatedFlow = includeExplicitFlow.flatMapLatest { includeExplicit ->
+        repository.observeTopRatedAnime(18, includeExplicit = includeExplicit)
+    }
+
+    private val recentFlow = includeExplicitFlow.flatMapLatest { includeExplicit ->
+        repository.observeRecentAnime(18, includeExplicit = includeExplicit)
+    }
+
+    private val genreSpotlightFlow = combine(selectedGenre, includeExplicitFlow) { genre, includeExplicit ->
+        genre to includeExplicit
+    }.flatMapLatest { (genre, includeExplicit) ->
+        repository.observeByGenre(genre, limit = 16, includeExplicit = includeExplicit)
+    }
+
+    private val continueExploringFlow = includeExplicitFlow.flatMapLatest { includeExplicit ->
+        repository.observeContinueExploring(16, includeExplicit = includeExplicit)
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
         recommendedState,
-        repository.observePopularAnime(18),
-        repository.observeTopRatedAnime(18),
-        repository.observeRecentAnime(18),
+        popularFlow,
+        topRatedFlow,
+        recentFlow,
         selectedGenre,
         genreSpotlightFlow,
-        repository.observeContinueExploring(16),
+        continueExploringFlow,
         repository.userPreferences,
         repository.observeWatchlistItems(),
         repository.coverUpdates
@@ -122,13 +150,50 @@ class HomeViewModel(
         }
     }
 
+    private data class SeedSignature(
+        val animeId: Int,
+        val status: WatchStatus,
+        val isFavourite: Boolean,
+        val userRating: Int?
+    )
+
+    private data class TasteSignalKey(
+        val preferredGenres: List<String>,
+        val preferredThemes: List<String>,
+        val watchlistSignatures: List<SeedSignature>,
+        val includeExplicit: Boolean
+    )
+
+    private fun buildTasteKey(
+        prefs: UserPreferences,
+        watchlist: List<WatchlistItem>
+    ): TasteSignalKey = TasteSignalKey(
+        preferredGenres = prefs.preferredGenres.sorted(),
+        preferredThemes = prefs.preferredThemes.sorted(),
+        watchlistSignatures = watchlist
+            .map {
+                SeedSignature(
+                    animeId = it.anime.animeId,
+                    status = it.status,
+                    isFavourite = it.isFavourite,
+                    userRating = it.userRating
+                )
+            }
+            .sortedBy { it.animeId },
+        includeExplicit = prefs.includeExplicitContent == true
+    )
+
     init {
         viewModelScope.launch {
             combine(
                 repository.userPreferences,
                 repository.observeWatchlistItems()
             ) { prefs, watchlist -> prefs to watchlist }
-                .collect { (prefs, watchlist) ->
+                .map { (prefs, watchlist) ->
+                    Triple(buildTasteKey(prefs, watchlist), prefs, watchlist)
+                }
+                .distinctUntilChangedBy { it.first }
+                .collect { (_, prefs, watchlist) ->
                     recommendedState.value = repository.getPersonalizedHomeAnime(prefs, watchlist)
                 }
         }

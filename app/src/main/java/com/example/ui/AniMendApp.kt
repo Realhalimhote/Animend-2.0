@@ -63,6 +63,7 @@ import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.screens.AnimeDetailsScreen
 import com.example.ui.screens.BackupRestoreScreen
 import com.example.ui.screens.DiscoverScreen
+import com.example.ui.screens.ExplicitContentPromptScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ImportProgressScreen
 import com.example.ui.screens.OnboardingScreen
@@ -170,6 +171,12 @@ fun AniMendApp(appContainer: AppContainer) {
                 onToggleTheme = gateViewModel::toggleTheme,
                 onContinue = gateViewModel::completeOnboarding,
                 onSkip = gateViewModel::skipOnboarding
+            )
+        }
+
+        AppGateUiState.ExplicitContentPrompt -> {
+            ExplicitContentPromptScreen(
+                onSelectIncludeExplicit = gateViewModel::setIncludeExplicitContent
             )
         }
 
@@ -388,6 +395,7 @@ private fun MainScaffold(appContainer: AppContainer) {
                         val profileState by profileViewModel.uiState.collectAsStateWithLifecycle()
                         ProfileScreen(
                             uiState = profileState,
+                            onToggleExplicitContent = profileViewModel::setIncludeExplicitContent,
                             onToggleGenre = profileViewModel::toggleGenre,
                             onToggleTheme = profileViewModel::toggleTheme,
                             onAnimeClick = { animeId ->
