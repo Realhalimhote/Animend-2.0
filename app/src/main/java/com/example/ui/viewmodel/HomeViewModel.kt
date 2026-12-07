@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class HomeUiState(
+    val featured: AnimeSummary? = null,
     val recommended: List<AnimeSummary> = emptyList(),
     val popular: List<AnimeSummary> = emptyList(),
     val topRated: List<AnimeSummary> = emptyList(),
@@ -115,14 +116,21 @@ class HomeViewModel(
             prefs.preferredThemes.isNotEmpty() ||
             watchlist.isNotEmpty()
 
-        val effectiveRecommended = if (recommended.isNotEmpty()) {
-            recommended
+        val featuredAnime = recommended.firstOrNull() ?: topRated.firstOrNull()
+        val featuredId = featuredAnime?.animeId
+        val deduplicatedRecommended = if (recommended.isNotEmpty()) {
+            if (featuredId != null) recommended.filterNot { it.animeId == featuredId } else recommended
         } else {
-            topRated.take(12)
+            if (featuredId != null) {
+                topRated.filterNot { it.animeId == featuredId }.take(12)
+            } else {
+                topRated.take(12)
+            }
         }
 
         HomeUiState(
-            recommended = effectiveRecommended.withCoverUpdates(coverUpdates),
+            featured = featuredAnime?.withCoverUpdate(coverUpdates),
+            recommended = deduplicatedRecommended.withCoverUpdates(coverUpdates),
             popular = popular.withCoverUpdates(coverUpdates),
             topRated = topRated.withCoverUpdates(coverUpdates),
             recent = recent.withCoverUpdates(coverUpdates),
@@ -138,16 +146,19 @@ class HomeViewModel(
         initialValue = HomeUiState()
     )
 
+    private fun AnimeSummary.withCoverUpdate(updates: Map<Int, String>): AnimeSummary {
+        if (updates.isEmpty()) return this
+        val updated = updates[animeId]
+        return if (coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
+            copy(coverUrl = updated)
+        } else {
+            this
+        }
+    }
+
     private fun List<AnimeSummary>.withCoverUpdates(updates: Map<Int, String>): List<AnimeSummary> {
         if (updates.isEmpty()) return this
-        return map { item ->
-            val updated = updates[item.animeId]
-            if (item.coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
-                item.copy(coverUrl = updated)
-            } else {
-                item
-            }
-        }
+        return map { it.withCoverUpdate(updates) }
     }
 
     private data class SeedSignature(

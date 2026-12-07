@@ -55,7 +55,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     val connectivity = LocalArtworkConnectivity.current
-    val leadAnime = uiState.recommended.firstOrNull() ?: uiState.topRated.firstOrNull()
+    val leadAnime = uiState.featured
 
     LazyColumn(
         modifier = modifier
@@ -134,6 +134,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 20.dp)
+                        .testTag("home_featured_section")
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -218,7 +219,8 @@ fun HomeScreen(
                     onActionClick = { onExploreDiscover(null, null) },
                     onAnimeClick = onAnimeClick,
                     onRequestCover = onRequestCover,
-                    showMatchReason = uiState.hasTasteSignals
+                    showMatchReason = uiState.hasTasteSignals,
+                    modifier = Modifier.testTag("home_recommended_section")
                 )
             }
         }
@@ -365,10 +367,11 @@ private fun PosterRailSection(
     onActionClick: (() -> Unit)?,
     onAnimeClick: (Int) -> Unit,
     onRequestCover: (Int) -> Unit,
-    showMatchReason: Boolean = false
+    showMatchReason: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val connectivity = LocalArtworkConnectivity.current
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Spacer(modifier = Modifier.height(24.dp))
         EditorialSectionHeader(
             kicker = kicker,

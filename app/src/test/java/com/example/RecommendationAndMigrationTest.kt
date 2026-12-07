@@ -2,7 +2,11 @@ package com.example
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.os.Looper
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.csv.AnimeCsvParser
@@ -22,8 +26,12 @@ import com.example.domain.model.AnimeDetail
 import com.example.domain.model.WatchStatus
 import com.example.domain.recommendation.RecommendationEngine
 import com.example.ui.viewmodel.HomeViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,8 +42,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
@@ -300,6 +310,7 @@ class RecommendationAndMigrationTest {
         val db = Room.inMemoryDatabaseBuilder(context, AniMendDatabase::class.java)
             .allowMainThreadQueries()
             .build()
+        val viewModelStore = ViewModelStore()
         try {
             val prefsFile = tempFolder.newFile("hygiene_prefs.preferences_pb")
             val prefs = UserPreferencesManager(PreferenceDataStoreFactory.create(produceFile = { prefsFile }))
@@ -357,9 +368,16 @@ class RecommendationAndMigrationTest {
             )
             db.watchlistDao().upsertEntry(WatchlistEntryEntity(1, WatchStatus.WATCHED.name, true, 10, 1000L))
 
-            val homeVm = HomeViewModel(repo)
-            val initialState = homeVm.uiState.first { it.recommended.isNotEmpty() }
-            assertEquals(400, initialState.recommended.first().animeId)
+            val factory = object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <VM : ViewModel> create(modelClass: Class<VM>): VM = HomeViewModel(repo) as VM
+            }
+            val homeVm = ViewModelProvider(viewModelStore, factory)["home", HomeViewModel::class.java]
+            val initialState = awaitState(homeVm.uiState) {
+                it.hasTasteSignals && it.featured?.animeId == 400
+            }
+            assertEquals(400, initialState.featured?.animeId)
+            assertTrue(initialState.recommended.isEmpty())
 
             // Populate Similar cache for anime 1
             val detail1 = repo.observeAnimeDetail(1).first()!!
@@ -369,7 +387,6 @@ class RecommendationAndMigrationTest {
             // Fetching covers for both watchlist seed (1) and recommended candidate (400)
             repo.fetchCoverIfMissing(1, highPriority = true)
             repo.fetchCoverIfMissing(400, highPriority = true)
-            delay(150)
 
             assertEquals(2, jikanCalls.get())
 
@@ -379,12 +396,44 @@ class RecommendationAndMigrationTest {
                 "https://cdn.myanimelist.net/images/anime/400l.jpg",
                 afterSimilar.first().coverUrl
             )
+            val updatedHome = awaitState(homeVm.uiState) {
+                it.featured?.coverUrl == "https://cdn.myanimelist.net/images/anime/400l.jpg"
+            }
+            assertEquals(400, updatedHome.featured?.animeId)
+            assertTrue(updatedHome.recommended.isEmpty())
             assertEquals(
                 "https://cdn.myanimelist.net/images/anime/400l.jpg",
-                homeVm.uiState.first().recommended.first().coverUrl
+                updatedHome.featured?.coverUrl
             )
         } finally {
+            viewModelStore.clear()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
             db.close()
+        }
+    }
+
+    private suspend fun <T> CoroutineScope.awaitState(
+        stateFlow: StateFlow<T>,
+        timeoutMs: Long = 10_000L,
+        predicate: (T) -> Boolean
+    ): T {
+        val collectorJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            stateFlow.collect {}
+        }
+        try {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idleFor(25, TimeUnit.MILLISECONDS)
+                val current = stateFlow.value
+                if (predicate(current)) return current
+                delay(20)
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
+            val finalValue = stateFlow.value
+            if (predicate(finalValue)) return finalValue
+            throw AssertionError("Timed out after ${timeoutMs}ms waiting for StateFlow; last value=$finalValue")
+        } finally {
+            collectorJob.cancel()
         }
     }
 

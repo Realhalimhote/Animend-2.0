@@ -281,8 +281,10 @@ class ImageLoadingPipelineTest {
         )
 
         val homeVm = HomeViewModel(repository)
-        val homeLoaded = awaitState(homeVm.uiState) { it.recommended.isNotEmpty() && it.popular.isNotEmpty() }
-        assertNull(homeLoaded.recommended.first { it.animeId == 1 }.coverUrl)
+        val homeLoaded = awaitState(homeVm.uiState) { it.featured != null && it.popular.isNotEmpty() }
+        assertEquals(1, homeLoaded.featured?.animeId)
+        assertNull(homeLoaded.featured?.coverUrl)
+        assertFalse(homeLoaded.recommended.any { it.animeId == 1 })
 
         val discoverVm = DiscoverViewModel(repository)
         val discoverLoaded = awaitState(discoverVm.uiState) { !it.isLoading && it.results.size == 2 }
@@ -295,12 +297,11 @@ class ImageLoadingPipelineTest {
         assertEquals("https://cdn.myanimelist.net/images/anime/4/1l.jpg", detailsUpdated.anime?.coverUrl)
 
         val homeUpdated = awaitState(homeVm.uiState) {
-            it.recommended.firstOrNull { a -> a.animeId == 1 }?.coverUrl ==
-                "https://cdn.myanimelist.net/images/anime/4/1l.jpg"
+            it.featured?.coverUrl == "https://cdn.myanimelist.net/images/anime/4/1l.jpg"
         }
         assertEquals(
             "https://cdn.myanimelist.net/images/anime/4/1l.jpg",
-            homeUpdated.recommended.first { it.animeId == 1 }.coverUrl
+            homeUpdated.featured?.coverUrl
         )
 
         repository.fetchCoverIfMissing(400)

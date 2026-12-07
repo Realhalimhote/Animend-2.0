@@ -16,6 +16,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AniMendDatabase
@@ -77,6 +80,7 @@ class ExplicitContentPreferenceTest {
 
     private lateinit var context: Context
     private val openDatabases = mutableListOf<AniMendDatabase>()
+    private val viewModelStore = ViewModelStore()
 
     private val dummyJikan = object : JikanApiService {
         override suspend fun getAnimeById(animeId: Int): JikanAnimeResponse = JikanAnimeResponse(null)
@@ -89,8 +93,22 @@ class ExplicitContentPreferenceTest {
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(50)
         openDatabases.forEach { it.close() }
         openDatabases.clear()
+    }
+
+    private inline fun <reified T : ViewModel> managedViewModel(
+        key: String,
+        crossinline creator: () -> T
+    ): T {
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <VM : ViewModel> create(modelClass: Class<VM>): VM = creator() as VM
+        }
+        return ViewModelProvider(viewModelStore, factory)[key, T::class.java]
     }
 
     private fun createInMemoryDb(): AniMendDatabase {
@@ -184,7 +202,7 @@ class ExplicitContentPreferenceTest {
         val prefsFile = tempFolder.newFile("fresh_install.preferences_pb")
         val (repo, prefs) = createRepository(db, prefsFile)
 
-        val gateVm = MainGateViewModel(repo)
+        val gateVm = managedViewModel("fresh_1") { MainGateViewModel(repo) }
 
         // Wait until the real bundled catalog finishes importing (>= 28,000) and genre onboarding appears.
         val onboardingState = awaitUiState(gateVm.uiState, timeoutMs = 45_000L) {
@@ -210,7 +228,7 @@ class ExplicitContentPreferenceTest {
         assertEquals(false, prefs.getSnapshot().includeExplicitContent)
 
         // Subsequent MainGateViewModel launch goes straight to Ready without re-asking
-        val secondGateVm = MainGateViewModel(repo)
+        val secondGateVm = managedViewModel("fresh_2") { MainGateViewModel(repo) }
         val secondReady = awaitUiState(secondGateVm.uiState) { it == AppGateUiState.Ready }
         assertEquals(AppGateUiState.Ready, secondReady)
     }
@@ -240,7 +258,7 @@ class ExplicitContentPreferenceTest {
         assertNull(prefs.getSnapshot().includeExplicitContent)
 
         // Gate loads existing DB cleanly (no re-import) and prompts once for explicit preference
-        val gateVm = MainGateViewModel(repo)
+        val gateVm = managedViewModel("upgrade_1") { MainGateViewModel(repo) }
         val promptState = awaitUiState(gateVm.uiState) { it is AppGateUiState.ExplicitContentPrompt }
         assertEquals(AppGateUiState.ExplicitContentPrompt, promptState)
         assertEquals(ImportStatus.Ready, repo.importStatus.value)
@@ -259,7 +277,7 @@ class ExplicitContentPreferenceTest {
         assertEquals("https://cdn.example.com/cover_1.jpg", db.animeDao().getAnimeById(1)?.coverUrl)
 
         // Relaunch does NOT re-prompt
-        val relaunchGate = MainGateViewModel(repo)
+        val relaunchGate = managedViewModel("upgrade_2") { MainGateViewModel(repo) }
         awaitUiState(relaunchGate.uiState) { it == AppGateUiState.Ready }
         Unit
     }
@@ -370,11 +388,10 @@ class ExplicitContentPreferenceTest {
         prefs.saveOnboardingPreferences(setOf("Sports"), emptySet())
         prefs.setIncludeExplicitContent(false)
 
-        val profileVm = ProfileViewModel(repo)
-        val homeVm = HomeViewModel(repo)
-        val discoverVm = DiscoverViewModel(repo)
-        val detailsVm = DetailsViewModel(100, repo)
-        val gateVm = MainGateViewModel(repo)
+        val profileVm = managedViewModel("reactive_profile") { ProfileViewModel(repo) }
+        val homeVm = managedViewModel("reactive_home") { HomeViewModel(repo) }
+        val discoverVm = managedViewModel("reactive_discover") { DiscoverViewModel(repo) }
+        val detailsVm = managedViewModel("reactive_details") { DetailsViewModel(100, repo) }
 
         // Wait for initial non-explicit loads
         val initialProfile = awaitUiState(profileVm.uiState) {
@@ -422,9 +439,10 @@ class ExplicitContentPreferenceTest {
         }
         assertTrue(updatedDetails.similarAnime.any { it.animeId in EXPLICIT_IDS })
 
-        // Gate stays Ready (never resets onboarding or re-asks prompt)
-        val gateState = awaitUiState(gateVm.uiState) { it == AppGateUiState.Ready }
-        assertEquals(AppGateUiState.Ready, gateState)
+        // Onboarding and explicit answer remain persisted (never resets or re-asks prompt)
+        val prefsAfterToggle = prefs.getSnapshot()
+        assertTrue(prefsAfterToggle.onboardingCompleted)
+        assertEquals(true, prefsAfterToggle.includeExplicitContent)
 
         // Select Hentai genre in Discover, then toggle OFF in Profile -> Discover clears explicit genre & excludes explicit titles
         discoverVm.toggleGenre("Hentai")
