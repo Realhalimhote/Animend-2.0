@@ -143,6 +143,11 @@ data class UserPreferences(
     val lastBackupFileName: String? = null
 )
 
+data class DroppedResurfaceHistory(
+    val lastDroppedSurfacedIds: List<Int> = emptyList(),
+    val lastDroppedWindow: Long? = null
+)
+
 data class ProfileStats(
     val totalWatched: Int = 0,
     val totalWatchlist: Int = 0,

@@ -5,11 +5,18 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RawQuery
+import androidx.room.Transaction
+import androidx.room.Update
 import androidx.sqlite.db.SupportSQLiteQuery
 import com.example.data.local.entity.AnimeEntity
 import com.example.data.local.entity.WatchlistEntryEntity
 import com.example.data.local.query.TitleSearchNormalizer
 import kotlinx.coroutines.flow.Flow
+
+data class ExistingAnimeCoverTuple(
+    val animeId: Int,
+    val coverUrl: String?
+)
 
 data class AnimeSummaryTuple(
     val animeId: Int,
@@ -88,7 +95,21 @@ interface AnimeDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBatchRaw(items: List<AnimeEntity>)
 
-    suspend fun insertBatch(items: List<AnimeEntity>) {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertBatchIgnore(items: List<AnimeEntity>): List<Long>
+
+    @Update
+    suspend fun updateBatch(items: List<AnimeEntity>): Int
+
+    @Query("SELECT animeId, coverUrl FROM anime WHERE animeId IN (:ids)")
+    suspend fun getExistingCoversByIds(ids: List<Int>): List<ExistingAnimeCoverTuple>
+
+    /**
+     * minSdk=24 compatible non-destructive UPSERT preserving `COALESCE(incoming.coverUrl, existing.coverUrl)`
+     * without triggering destructive DELETE+INSERT row replacement.
+     */
+    @Transaction
+    suspend fun upsertCatalogPreservingCovers(items: List<AnimeEntity>) {
         if (items.isEmpty()) return
         val normalized = items.map { item ->
             if (item.searchNormalized.isNotBlank()) {
@@ -103,7 +124,41 @@ interface AnimeDao {
                 )
             }
         }
-        insertBatchRaw(normalized)
+        val deduplicated = LinkedHashMap<Int, AnimeEntity>(normalized.size)
+        for (item in normalized) {
+            val previous = deduplicated[item.animeId]
+            deduplicated[item.animeId] = if (previous == null) {
+                item
+            } else {
+                item.copy(coverUrl = item.coverUrl ?: previous.coverUrl)
+            }
+        }
+        deduplicated.values.chunked(500).forEach { chunk ->
+            val existingCovers = getExistingCoversByIds(chunk.map { it.animeId })
+                .associate { it.animeId to it.coverUrl }
+            val toInsert = ArrayList<AnimeEntity>(chunk.size)
+            val toUpdate = ArrayList<AnimeEntity>(chunk.size)
+            for (item in chunk) {
+                if (item.animeId in existingCovers) {
+                    val preservedCover = item.coverUrl ?: existingCovers[item.animeId]
+                    toUpdate.add(
+                        if (preservedCover == item.coverUrl) item else item.copy(coverUrl = preservedCover)
+                    )
+                } else {
+                    toInsert.add(item)
+                }
+            }
+            if (toInsert.isNotEmpty()) {
+                insertBatchIgnore(toInsert)
+            }
+            if (toUpdate.isNotEmpty()) {
+                updateBatch(toUpdate)
+            }
+        }
+    }
+
+    suspend fun insertBatch(items: List<AnimeEntity>) {
+        upsertCatalogPreservingCovers(items)
     }
 
     @Query("SELECT COUNT(*) FROM anime")
@@ -111,6 +166,9 @@ interface AnimeDao {
 
     @Query("SELECT * FROM anime WHERE animeId = :animeId LIMIT 1")
     suspend fun getAnimeById(animeId: Int): AnimeEntity?
+
+    @Query("SELECT * FROM anime WHERE animeId IN (:ids)")
+    suspend fun getAnimeByIds(ids: List<Int>): List<AnimeEntity>
 
     @Query("SELECT * FROM anime WHERE animeId = :animeId LIMIT 1")
     fun observeAnimeById(animeId: Int): Flow<AnimeEntity?>

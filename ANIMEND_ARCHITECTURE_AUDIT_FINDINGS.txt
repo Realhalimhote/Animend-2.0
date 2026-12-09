@@ -1,0 +1,335 @@
+================================================================================
+ANIMEND — TECHNICAL ARCHITECTURE AUDIT & INCREMENTAL UPDATE DESIGN FINDINGS
+================================================================================
+Generated: 2026-12-09
+Repository: Realhalimhote/Animend-2.0
+App Identity: AniMend (applicationId: com.drxgon.animend | namespace: com.example)
+Version Baseline: 2.1.1 (versionCode = 3 | minSdk = 24 | targetSdk = 36)
+Audit Mode: Strictly Read-Only Findings Compilation (no source/config changes)
+
+Label Legend:
+- [Code Finding]        Observed directly in repository source files, schemas, or workflows
+- [Verified Fact]       Verified against current external API/service documentation
+- [Recommendation]      Proposed architecture/implementation approach
+- [Assumption]          Working assumption pending confirmation or measurement
+- [Unresolved Decision] Product/infrastructure decision awaiting owner sign-off
+
+================================================================================
+1. EXECUTIVE SUMMARY & CURRENT VERIFIED BASELINE
+================================================================================
+1.1 Local Foundation Already Implemented (Phases 1 & 2 Complete)
+- [Code Finding] Phase 1 (Room Schema v3 & Non-Destructive Migration) is implemented:
+  * Database file: animend_catalog.db (version = 3, exportSchema = true)
+  * Migration: MIGRATION_2_3 in app/src/main/java/com/example/data/local/AniMendDatabase.kt
+  * Schema exports committed at app/schemas/com.example.data.local.AniMendDatabase/ (2.json, 3.json)
+  * AnimeEntity v3 columns added non-destructively:
+    - franchiseId (TEXT, indexed)
+    - installmentOrder (INTEGER)
+    - isActive (INTEGER NOT NULL DEFAULT 1, indexed)
+    - supersededByAnimeId (INTEGER)
+    - metadataSource (TEXT)
+    - metadataUpdatedAt (INTEGER)
+  * New v3 tables:
+    - anime_relations (composite PK: sourceAnimeId, targetAnimeId, relationType; indexed)
+    - catalog_sync_state (singleton id = 1 tracking base/current version & initialization)
+    - applied_catalog_packages (composite PK: packageId, packageVersion)
+  * Non-destructive upserts via AnimeDao.upsertCatalogPreservingCovers() preserve
+    locally cached coverUrl values on minSdk = 24+ without destructive REPLACE row drops.
+- [Code Finding] Phase 2 (Local Incremental Catalogue Delta Engine) is implemented:
+  * Package format: animend-catalog-delta v1
+  * Components: CatalogDeltaModels.kt, CatalogDeltaStreamParser.kt,
+    CatalogDeltaCodec.kt, CatalogDeltaApplier.kt, wired into AnimeRepository.kt
+  * Validation: Two-pass streaming JsonReader checks format/version, minCompatibleAppVersionCode,
+    baseline initialization, canonical sectioned SHA-256 checksum, operation counts,
+    relation types, positive non-self IDs, strict nullability, unknown-field rejection,
+    version sequence rules, and (packageId, packageVersion) receipt conflicts prior to
+    opening a write transaction.
+  * Transactionality: Coalesces bounded batches in one Room transaction; preserves cached
+    coverUrl on omitted or explicit-null updates; preserves watchlist_entries & DataStore.
+- [Code Finding] Verified Local Build/Test Status (from Phase 2 baseline):
+  * 85/85 unit and Robolectric tests passing across 13 suites.
+  * :app:assembleDebug builds cleanly (offline container requires
+    JAVA_TOOL_OPTIONS="-Duser.home=/home/appuser").
+
+1.2 Critical Reality Check
+- [Code Finding] Incremental catalogue delivery over the network is NOT live yet (as also
+  explicitly documented in README.md lines 79-82).
+- [Code Finding] Several structural gaps remain across catalogue scope enforcement, CSV parsing,
+  recommendation graph usage, artwork retrieval (including a retired public API endpoint),
+  and remote manifest/delta delivery.
+
+================================================================================
+2. SOURCE-CODE AUDIT FINDINGS (BY SUBSYSTEM)
+================================================================================
+
+2.1 Database, Entities, CSV Ingestion & Data Model Gaps
+--------------------------------------------------------------------------------
+1. animeId Semantics & Missing Cross-Provider Schema Columns [Code Finding]
+   - Bundled CSV (anime_full_dataset.csv) and remote artwork lookups treat
+     AnimeEntity.animeId strictly as the MyAnimeList (MAL) ID.
+   - Schema v3 has NO columns for:
+     * anilistId / tmdbId / tvdbId / kitsuId cross-references
+     * backdropUrl / bannerUrl (wide hero imagery for AnimeDetailsScreen)
+     * artworkSource / artworkUpdatedAt
+   - Any external-ID mapping or dedicated backdrop storage requires either Schema v4
+     (via MIGRATION_3_4) or an auxiliary mapping table.
+
+2. CSV Parser Ignores `explicit_genres` Column [Code Finding]
+   - app/src/main/assets/anime_full_dataset.csv header contains 24 columns including
+     `explicit_genres` (between `genres` and `themes`).
+   - app/src/main/java/com/example/data/csv/AnimeCsvParser.kt (lines 24-47) maps 23
+     columns and omits `explicit_genres`.
+   - Impact: Titles tagged under `explicit_genres` in CSV but lacking `Hentai`/`Erotica`
+     in `genres` or `Rx - Hentai` in `rating` can bypass explicit-content filtering.
+
+3. `isActive` Flag Not Enforced Across Read Queries [Code Finding]
+   - `anime.isActive` (Schema v3) is indexed and writable by CatalogDeltaApplier,
+     but NO query in AnimeDao.kt, DiscoverQueryBuilder.kt, or RecommendationEngine.kt
+     currently filters `WHERE isActive = 1`.
+   - Impact: Deactivating Music/PV/CM entries or tombstoning duplicates via delta packages
+     currently has zero visible effect on Home rails, Discover browse/FTS search,
+     facets, or Similar Anime recommendations.
+
+4. Watchlist / Backup Isolation Requirement [Code Finding]
+   - AnimeDao.kt -> WatchlistDao.observeAllWatchlistItems() (lines 284-294) joins
+     `watchlist_entries` with `anime` without filtering `isActive`.
+   - This MUST be preserved: deactivated or superseded records in a user's personal
+     Watchlist or JSON Backup must remain visible and intact to avoid silent data loss.
+
+5. Hardcoded Year Ceiling in Recent Anime Query [Code Finding]
+   - AnimeRepository.kt line 364 hardcodes `observeRecentAnime(maxYear = 2026, ...)`.
+   - AnimeDao.kt line 274 (`getDistinctYears()`) hardcodes `BETWEEN 1960 AND 2027`.
+   - Impact: New 2027+ seasonal entries added via incremental updates will be hidden
+     from Recent Anime (in 2027) and Discover year facets (in 2028) unless derived dynamically.
+
+6. Bundled CSV Data Gaps Observed During Franchise Audits [Code Finding]
+   - Non-anime rows (e.g., Music, PV, CM such as animeId 48436) exist as active rows.
+   - Missing installments/entries exist (e.g., Initial D Third Stage, animeId 187, is
+     absent from anime_full_dataset.csv).
+   - Recent entries can lack core metadata in CSV (e.g., Tokyo Revengers 59088 lacks
+     year, score, and episode count in bundled CSV).
+
+2.2 Recommendation Engine & Franchise Grouping Gaps
+--------------------------------------------------------------------------------
+1. RecommendationEngine Ignores `anime_relations` and `franchiseId` [Code Finding]
+   - RecommendationEngine.kt only injects `AnimeDao`; it does NOT read `CatalogSyncDao`
+     or `anime_relations`, nor does it inspect `AnimeEntity.franchiseId` / `installmentOrder`.
+   - All franchise deduplication still relies on title-string heuristics (`normalizeFranchiseKey`).
+
+2. Regex & Colon-Truncation Defects in `normalizeFranchiseKey` [Code Finding]
+   - RecommendationEngine.kt lines 895-913 (`SEASON_SUFFIX_REGEX`) omits stage terms such as
+     `first stage`, `second stage`, `third stage`, `fourth stage`, `fifth stage`,
+     `final stage`, `extra stage`, and `battle stage`.
+     * Effect: Initial D entries (e.g., IDs 18, 185, 186, 821, 822, 3931, 5228, 12725,
+       15059, 22507, 47410) split into separate franchise keys, defeating the 1-per-franchise
+       cap and flooding Similar Anime with unordered Initial D entries.
+   - Over-aggressive colon truncation collapses distinct or multi-arc entries (`Tokyo Revengers`
+     42249 / 50608 / 54918 / 59088; `Fullmetal Alchemist` vs `Brotherhood`) without
+     structured relation awareness or installment ordering.
+
+2.3 Artwork Retrieval, Caching & Error Handling Gaps
+--------------------------------------------------------------------------------
+1. Dead Public Jikan Endpoint [Code Finding + Verified Fact]
+   - JikanApiService.kt line 92 targets `https://api.jikan.moe/v4/`.
+   - AnimeRepository.kt lines 784-875 falls back to Jikan single-item requests whenever
+     AniList batch lookup returns no match or hits cooldown.
+   - [Verified Fact] Public hosted `api.jikan.moe` was discontinued on October 1, 2026
+     (self-hostable open-source `jikanme/jikan-rest` remains available, ~3 req/s / 60 req/min).
+   - Impact: In production builds without a self-hosted Jikan mirror, fallback artwork calls
+     fail every time, triggering repeated 10s-15s network timeouts and cooldown churn.
+
+2. Suboptimal AniList Artwork Selection & No Banner Query [Code Finding]
+   - ArtworkBatchService.kt lines 81-83 select `cover.large` BEFORE `cover.extraLarge`:
+     `CoverUrlUtils.normalizeCoverUrl(cover.large) ?: CoverUrlUtils.normalizeCoverUrl(cover.extraLarge) ?: ...`
+   - AniList GraphQL query (lines 95-108) does NOT request `bannerImage`, so Details
+     has no separate wide hero backdrop source.
+
+3. Coil Cache Size vs. README Discrepancy [Code Finding]
+   - AniMendApplication.kt lines 79-80 configure:
+     * `DISK_CACHE_MAX_BYTES = 128L * 1024L * 1024L` (128 MiB, NOT 512 MB as stated
+       in README.md line 23)
+     * `MEMORY_CACHE_MAX_PERCENT = 0.18`
+     * `allowRgb565(true)`, `respectCacheHeaders(false)` (good for 2 GB RAM devices).
+
+4. Dead Cover URL Persistence Bug [Code Finding]
+   - EditorialComponents.kt lines 154-234 retry failed poster loads twice locally in UI state,
+     but neither `EditorialComponents` nor `AnimeRepository` invalidates HTTP 404/410 dead
+     `coverUrl` entries persisted in Room. Dead URLs stay stuck in `anime.coverUrl` forever.
+
+2.4 Missing Infrastructure & Client Sync Components
+--------------------------------------------------------------------------------
+- [Code Finding] Missing client components for live incremental catalogue updates:
+  * No remote manifest client or HTTP delta downloader.
+  * No WorkManager dependency (`work-runtime-ktx` absent from `libs.versions.toml` / `build.gradle.kts`).
+  * No Discover screen pull-to-refresh or manual "Check for catalogue updates" trigger.
+  * No cryptographic signature verification (Ed25519) on remote manifests.
+  * No MAL API v2 or TMDB client integrations.
+  * `NaturalLanguageDiscoveryGateway.kt` defines an unimplemented port interface only
+    (milestone 1 intentionally remains offline with no bundled LLM keys).
+  * `.github/workflows/build-apk.yml` builds signed APKs only; no catalog pipeline or
+    automated delta publication workflow exists.
+
+================================================================================
+3. VERIFIED EXTERNAL API & HOSTING PLATFORM FACTS
+================================================================================
+
+3.1 AniList GraphQL API (https://graphql.anilist.co/) [Verified Fact]
+- Public read queries work without authentication or embedded API keys.
+- Nominal 90 req/min limit is frequently degraded server-side to ~30 req/min
+  (signaled via `X-RateLimit-Limit` / `X-RateLimit-Remaining` / `Retry-After`).
+- `Page(perPage <= 50)` supports `idMal_in`, `sort: UPDATED_AT_DESC` / `ID_DESC`,
+  `MediaRelation` (13 types including `COMPILATION`, `CONTAINS`; lacks `ALTERNATIVE_SETTING`),
+  `averageScore` (0-100 scale vs MAL 0-10), `duration` (minutes), `tags`, `synonyms`,
+  `isAdult`, `coverImage { extraLarge large medium }`, `bannerImage` (~1700x330).
+- Does NOT emit deletion tombstones via `updatedAt` polling; Terms forbid bulk DB hoarding.
+
+3.2 MyAnimeList API v2 (https://api.myanimelist.net/v2) [Verified Fact]
+- Requires registered `X-MAL-CLIENT-ID` (max 3 clients per account) and MAL API License
+  (commercial use requires prior authorization; bulk database redistribution prohibited).
+- Authoritative MAL fields: `media_type` (`tv`, `ova`, `movie`, `special`, `ona`, `music`,
+  `unknown`), `rating` (`g`, `pg`, `pg_13`, `r`, `r+`, `rx`), `average_episode_duration`
+  (seconds), `related_anime` (includes `alternative_setting`, `alternative_version`,
+  `full_story`, etc.), `mean`, `num_scoring_users`, `rank`, `popularity`.
+- Limitations: NO batch ID endpoint and NO `updated_at` incremental change feed.
+- Best Role: Server-side (CI) selective verification and relation/type disambiguation,
+  never direct mobile client polling and never embedding `MAL_CLIENT_ID` in APK.
+
+3.3 TMDB API v3 [Verified Fact]
+- Free tier strictly non-commercial (~40-50 req/s anti-abuse threshold).
+- Requires TMDB logo + attribution notice in app UI/About screen; restricts long-term
+  raw metadata caching (~6 months rule).
+- Data model mismatch: Groups multi-cour/season anime TV entries under one TMDB series ID
+  instead of per-cour MAL/AniList IDs; mapping relies on external crosswalks (e.g.
+  Fribb/anime-lists) + validation.
+- Best Value: High-resolution wide landscape backdrops (`w780`/`w1280`/`original`) and
+  alternative posters where AniList `bannerImage` is absent, IF non-commercial & attribution
+  terms are accepted.
+
+3.4 Jikan v4 [Verified Fact]
+- Hosted `api.jikan.moe` public service was discontinued October 1, 2026.
+- Self-hosting `jikanme/jikan-rest` remains possible (`3 req/s`, `60/min`), with no
+  dedicated landscape backdrop endpoint.
+- For AniMend, retiring hardcoded `api.jikan.moe` fallback prevents dead network calls.
+
+3.5 Hosting & CI Quotas [Verified Fact]
+- GitHub Actions: Unlimited free on public repos; 2,000 Linux min/month on private Free
+  plans ($0.006/min overage).
+- Cloudflare R2 (Recommended for manifests & deltas):
+  * Free tier: 10 GB-month storage, 1M Class A ops, 10M Class B reads/month.
+  * $0 egress fees always; clean HTTPS + CDN caching + custom domain support.
+  * Paid overage rates: $0.015/GB-month storage (rising to $0.0185 in 2027), $0.36/1M Class B.
+- GitHub Releases:
+  * 2 GiB max per asset, 1,000 assets/release, unmetered bandwidth.
+  * Mutable `latest` / `manifest.json` edge caching and URL redirection are awkward for
+    polling clients compared to R2.
+- Firebase Hosting (Spark Free):
+  * 10 GB storage, BUT hard 10 GB/month bandwidth cap (~360 MB/day) unless upgraded to Blaze.
+
+================================================================================
+4. RECOMMENDED END-TO-END ARCHITECTURE
+================================================================================
+
+4.1 Core Principles
+1. Offline-First & Zero-Secret APK: Keep bundled baseline + SQLite offline capability
+   intact. Never ship `MAL_CLIENT_ID`, `TMDB_API_KEY`, or Ed25519 private signing keys
+   in the APK or `.env` committed to APK assets.
+2. Evidence-Gated Remediation: Every patch/insertion/deactivation in delta releases must
+   be backed by a machine-readable audit ledger entry (`animeId`, `fieldName`,
+   `existingValue`, `proposedValue`, `evidenceSource`, `verificationStatus`,
+   `auditClassification`, `correctionRationale`). Unverified or heuristic-only guesses
+   stay OUT of emitted deltas.
+3. Strict Anime-Only Scope: Active catalogue admits `TV`, `Movie`, `OVA`, `ONA`, `Special`
+   and excludes `Music`, `PV`, `CM`, promotional material. Deactivated records preserve
+   watchlist/backup integrity.
+4. Incremental Delivery Pipeline (CI -> Signed Manifest -> CDN -> Client Delta Engine):
+   - Scheduled / manual GitHub Actions pipeline discovers changes via AniList
+     `UPDATED_AT_DESC` / `ID_DESC`, cross-verifies targeted records via MAL API v2
+     (and optional TMDB/crosswalk), enforces anime-only scope & audit rules, emits
+     canonical `animend-catalog-delta` v1 packages + `manifest.json`, signs the
+     manifest with Ed25519 (offline/CI secret), and publishes immutable versioned
+     artifacts + `manifest.json` to Cloudflare R2 (or selected host).
+   - Android client polls `manifest.json` periodically via WorkManager (Wi-Fi/unmetered or
+     network-connected, battery-not-low constraints) and manually via Discover refresh,
+     verifies Ed25519 signature + `minCompatibleAppVersionCode` + version chain, downloads
+     missing deltas with HTTP range/retry hygiene, verifies SHA-256 checksums, and applies
+     them transactionally via existing `CatalogDeltaApplier`.
+
+4.2 Metadata Normalization & Conflict Rules [Recommendation]
+- `animeId`: Preserve MAL ID as canonical primary key. Reject non-MAL-mapped items unless
+  and until an explicit secondary ID allocation policy is approved.
+- Rating & Scope Precedence: MAL `media_type` and `rating` take precedence for anime-only
+  classification and explicit-content gating (`Rx - Hentai`, `Hentai`, `Erotica`,
+  `explicit_genres`).
+- Score Scale: Do NOT overwrite MAL 0-10 scores with AniList 0-100 `averageScore` unless
+  explicitly normalized and attributed; keep `metadataSource` provenance clean.
+- Titles & Synopsis: Prefer existing curated/MAL canonical title (`title`), `englishTitle`,
+  `japaneseTitle`, keeping `searchNormalized` rebuilt cleanly on any title change.
+- Cover Preservation: Never overwrite non-null local/validated `coverUrl` with `null`;
+  add a targeted invalidation flow ONLY when HTTP 404/410 is observed on image fetch.
+
+4.3 Structured Franchise Resolution [Recommendation]
+- Update `RecommendationEngine` to consume `anime_relations` (`CatalogSyncDao`) +
+  `franchiseId` + `installmentOrder` FIRST, falling back to hardened `normalizeFranchiseKey`
+  (adding `first/second/third/fourth/fifth/final/extra/battle stage` tokens and fixing
+  colon-prefix over-collapse) only where structured relations are absent.
+- Order same-franchise entries deterministically by `installmentOrder` -> `year` -> `animeId`,
+  while honoring watched/watching exclusion rules (e.g., Gintama) and capped diversity.
+
+4.4 Artwork & Details Backdrop Hardening [Recommendation]
+- Flip AniList cover priority from `large -> extraLarge` to `extraLarge -> large -> medium`.
+- Retire dead `https://api.jikan.moe/v4/` fallback (make optional/disabled when unconfigured).
+- Add dead-URL (HTTP 404/410) Room `coverUrl` invalidation so broken links trigger fresh
+  AniList batch re-fetch on next view.
+- Add `bannerImage` / optional TMDB backdrop support (requires Schema v4 if persisted in Room
+  with `backdropUrl` + `artworkSource` + `anilistId` + `tmdbId`).
+- Keep Coil disk cache at `128 MiB`, `allowRgb565(true)`, `MEMORY_CACHE_MAX_PERCENT = 0.18`
+  for 2 GB RAM devices, and update README.md (`512 MB` -> `128 MiB`).
+
+================================================================================
+5. DEPENDENCY-ORDERED IMPLEMENTATION ROADMAP (PHASES 3A - 6)
+================================================================================
+- Phase 3A — Remediation Audit & Scope Hygiene Tooling
+  * Read `explicit_genres` in `AnimeCsvParser`; fix dynamic `maxYear` in `AnimeDao` /
+    `AnimeRepository`; build offline verification/audit ledger generator for `r1`
+    remediation dataset (fixing Initial D, Tokyo Revengers, non-anime Music/PV/CM, etc.).
+- Phase 3B — Catalogue Scope & `isActive` Query Enforcement + Structured Recommendations
+  * Enforce `isActive = 1` across Home, Discover, FTS search, facets, and recommendations
+    (while preserving `watchlist_entries` join and Backup/Restore).
+  * Wire `CatalogSyncDao` (`anime_relations`, `franchiseId`, `installmentOrder`) into
+    `RecommendationEngine` and fix `SEASON_SUFFIX_REGEX` / franchise normalization.
+- Phase 3C — Artwork Pipeline Hardening & Jikan Retirement
+  * Prefer AniList `extraLarge` before `large`; retire dead `api.jikan.moe` v4 fallback;
+    add 404/410 `coverUrl` invalidation + re-fetch; align README Coil cache docs (128 MiB).
+- Phase 4A — Room Schema v4 (Conditional on Approved Scope)
+  * Add `anilistId`, `tmdbId`, `backdropUrl`, `artworkSource`, `artworkUpdatedAt` (if
+    remote cross-IDs & persistent Details backdrops are approved) with `MIGRATION_3_4`
+    and exported `4.json`.
+- Phase 4B — Ed25519 Manifest Signing & Client Update Engine
+  * Implement signed `manifest.json` model, Ed25519 signature verifier (bundled public key),
+    HTTP delta downloader, WorkManager periodic sync + Discover pull-to-refresh/manual check,
+    and crash-recovery / metered-network / battery safeguards wrapping `CatalogDeltaApplier`.
+- Phase 5A — Server/CI Delta Generator & Remediation Release `r1`
+  * Implement CI discovery + verification pipeline (AniList + MAL v2 + audit ledger gates),
+    publish verified `r1` remediation delta + recurring incremental deltas.
+- Phase 5B — Automated CDN Publishing & Monitoring
+  * GitHub Actions workflow signing and uploading immutable deltas + `manifest.json` to
+    Cloudflare R2 (or chosen host) with automated verification tests.
+- Phase 6 — Details Backdrop UI & Cross-Provider Attribution
+  * Render wide landscape backdrops on `AnimeDetailsScreen` (graceful portrait fallback),
+    plus required TMDB attribution UI if TMDB is enabled.
+
+================================================================================
+6. OPEN DECISIONS REQUIRING OWNER APPROVAL [UNRESOLVED DECISIONS]
+================================================================================
+1. Delta Hosting Target: Cloudflare R2 (recommended, $0 egress) vs. GitHub Releases.
+2. TMDB Integration: Enable TMDB for high-res Details backdrops + posters (requires
+   non-commercial usage compliance & visible TMDB logo/attribution) vs. AniList `bannerImage` only.
+3. Jikan v4 Fallback: Permanently remove `api.jikan.moe` calls vs. keep configurable self-hosted URL.
+4. Schema v4 Expansion: Add `anilistId`, `tmdbId`, `backdropUrl`, `artworkSource`, `artworkUpdatedAt`
+   via `MIGRATION_3_4` now vs. defer to Phase 4A/6.
+5. Manifest Security: Require Ed25519 cryptographic signature verification in client APK
+   prior to applying remote deltas (recommended) vs. HTTPS + SHA-256 only.
+6. Update Cadence & Constraints: Daily vs. weekly WorkManager delta check, Wi-Fi-only default
+   vs. allow cellular on manual Discover refresh.
+7. Scope of Next Implementation Turn: Approve which phase (e.g., Phase 3A, 3B, or 3C) to begin.
+================================================================================

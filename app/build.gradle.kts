@@ -82,6 +82,10 @@ android {
   }
 }
 
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 val verifyReleaseSigningConfig = tasks.register("verifyReleaseSigningConfig") {
   group = "verification"
   description = "Fails fast when release signing keystore or credentials are missing."

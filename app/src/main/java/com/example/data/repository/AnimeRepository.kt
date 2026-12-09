@@ -12,15 +12,22 @@ import com.example.data.backup.BackupRestoreCoordinator
 import com.example.data.backup.BackupRestoreResult
 import com.example.data.backup.RestoreMode
 import com.example.data.backup.WatchlistTransactionStore
+import com.example.data.catalog.CatalogDeltaApplier
+import com.example.data.catalog.DeltaApplyResult
 import com.example.data.csv.AnimeCsvParser
 import com.example.data.local.AniMendDatabase
 import com.example.data.local.dao.AnimeSearchCandidateTuple
 import com.example.data.local.dao.AnimeSummaryTuple
 import com.example.data.local.dao.WatchlistJoinedTuple
 import com.example.data.local.entity.AnimeEntity
+import com.example.data.local.entity.AnimeRelationEntity
+import com.example.data.local.entity.AppliedCatalogPackageEntity
+import com.example.data.local.entity.CatalogSyncStateEntity
 import com.example.data.local.entity.WatchlistEntryEntity
 import com.example.data.local.query.DiscoverQueryBuilder
 import com.example.data.local.query.TitleSearchNormalizer
+import java.io.File
+import java.io.InputStream
 import android.util.Log
 import com.example.data.preferences.UserPreferencesManager
 import com.example.data.remote.AndroidConnectivityMonitor
@@ -56,6 +63,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
+import java.time.Clock
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -73,11 +81,22 @@ class AnimeRepository(
     private val preferencesManager: UserPreferencesManager,
     private val jikanApiService: JikanApiService,
     private val connectivityMonitor: ConnectivityMonitor = AndroidConnectivityMonitor(context),
-    private val artworkBatchService: ArtworkBatchService? = null
+    private val artworkBatchService: ArtworkBatchService? = null,
+    val recommendationEngine: RecommendationEngine = RecommendationEngine(database.animeDao()),
+    private val clock: Clock = Clock.systemUTC(),
+    private val catalogAssetStreamProvider: (() -> InputStream)? = null,
+    private val onAfterDataStoreImportMarkerBeforeRoomBaseline: (suspend () -> Unit)? = null
 ) {
     private val animeDao = database.animeDao()
     private val watchlistDao = database.watchlistDao()
-    val recommendationEngine = RecommendationEngine(animeDao)
+    private val catalogSyncDao = database.catalogSyncDao()
+    private val catalogDeltaApplier = CatalogDeltaApplier(
+        database = database,
+        preferencesManager = preferencesManager,
+        appVersionCode = BuildConfig.VERSION_CODE,
+        clock = clock,
+        onCatalogMutated = { invalidateCatalogDerivedCaches() }
+    )
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _importStatus = MutableStateFlow<ImportStatus>(ImportStatus.Checking)
@@ -158,19 +177,71 @@ class AnimeRepository(
         importMutex.withLock {
             try {
                 val prefs = preferencesManager.preferencesFlow.first()
-                val existingCount = withContext(Dispatchers.IO) { animeDao.getAnimeCount() }
-                if (prefs.importCompletedVersion >= CURRENT_IMPORT_VERSION &&
-                    existingCount >= MIN_EXPECTED_CATALOG_RECORDS
+                val existingState = withContext(Dispatchers.IO) {
+                    val totalCount = animeDao.getAnimeCount()
+                    val validCount = catalogSyncDao.countValidCatalogRecords()
+                    val syncState = catalogSyncDao.getSyncState()
+                    Triple(totalCount, validCount, syncState)
+                }
+                val (existingCount, validCount, syncState) = existingState
+                val integrityOk = existingCount >= MIN_EXPECTED_CATALOG_RECORDS && validCount == existingCount
+
+                if (syncState?.baselineInitialized == true &&
+                    syncState.currentCatalogVersion >= BASELINE_CATALOG_VERSION &&
+                    prefs.importCompletedVersion >= CURRENT_IMPORT_VERSION &&
+                    integrityOk
                 ) {
                     _importStatus.value = ImportStatus.Ready
                     return
                 }
 
+                if (prefs.importCompletedVersion >= CURRENT_IMPORT_VERSION && integrityOk) {
+                    withContext(Dispatchers.IO) {
+                        val now = clock.millis()
+                        database.withTransaction {
+                            val current = catalogSyncDao.getSyncState()
+                            if (current == null || !current.baselineInitialized) {
+                                catalogSyncDao.upsertSyncState(
+                                    CatalogSyncStateEntity(
+                                        id = CatalogSyncStateEntity.SINGLETON_ID,
+                                        baseCatalogVersion = BASELINE_CATALOG_VERSION,
+                                        currentCatalogVersion = maxOf(
+                                            current?.currentCatalogVersion ?: 0,
+                                            BASELINE_CATALOG_VERSION
+                                        ),
+                                        baselineInitialized = true,
+                                        lastPatchId = current?.lastPatchId,
+                                        baselineInitializedAtMs = current?.baselineInitializedAtMs ?: now,
+                                        lastUpdatedAtMs = now
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    _importStatus.value = ImportStatus.Ready
+                    return
+                }
+
+                // Ensure any inconsistent/corrupt prior Room sync state is explicitly uninitialized
+                // before attempting recovery import.
+                withContext(Dispatchers.IO) {
+                    database.withTransaction {
+                        val current = catalogSyncDao.getSyncState()
+                        if (current == null || current.baselineInitialized) {
+                            catalogSyncDao.upsertSyncState(
+                                CatalogSyncStateEntity.uninitialized(updatedAtMs = clock.millis())
+                            )
+                        }
+                    }
+                }
+
                 _importStatus.value = ImportStatus.Importing(0, AnimeCsvParser.ESTIMATED_TOTAL_RECORDS)
                 val parsedCount = withContext(Dispatchers.IO) {
-                    val count = context.assets.open(DATASET_ASSET_NAME).use { stream ->
+                    val stream = catalogAssetStreamProvider?.invoke()
+                        ?: context.assets.open(DATASET_ASSET_NAME)
+                    val count = stream.use { inputStream ->
                         AnimeCsvParser.parseStream(
-                            inputStream = stream,
+                            inputStream = inputStream,
                             batchSize = 1000
                         ) { batch, totalImported ->
                             kotlinx.coroutines.runBlocking {
@@ -185,13 +256,38 @@ class AnimeRepository(
                         }
                     }
                     val verifiedCount = animeDao.getAnimeCount()
-                    if (count < MIN_EXPECTED_CATALOG_RECORDS || verifiedCount < MIN_EXPECTED_CATALOG_RECORDS) {
+                    val verifiedValidCount = catalogSyncDao.countValidCatalogRecords()
+                    if (count < MIN_EXPECTED_CATALOG_RECORDS ||
+                        verifiedCount < MIN_EXPECTED_CATALOG_RECORDS ||
+                        verifiedValidCount != verifiedCount
+                    ) {
                         throw IllegalStateException(
-                            "Catalog verification failed: parsed $count, stored $verifiedCount records."
+                            "Catalog verification failed: parsed $count, stored $verifiedCount, valid $verifiedValidCount records."
                         )
                     }
-                    preferencesManager.setImportCompleted(CURRENT_IMPORT_VERSION)
                     count
+                }
+
+                // Persist DataStore import completion before committing Room baselineInitialized=true
+                // so process death between updates cannot leave Room falsely marked baseline-complete.
+                preferencesManager.setImportCompleted(CURRENT_IMPORT_VERSION)
+                onAfterDataStoreImportMarkerBeforeRoomBaseline?.invoke()
+
+                withContext(Dispatchers.IO) {
+                    val now = clock.millis()
+                    database.withTransaction {
+                        catalogSyncDao.upsertSyncState(
+                            CatalogSyncStateEntity(
+                                id = CatalogSyncStateEntity.SINGLETON_ID,
+                                baseCatalogVersion = BASELINE_CATALOG_VERSION,
+                                currentCatalogVersion = BASELINE_CATALOG_VERSION,
+                                baselineInitialized = true,
+                                lastPatchId = null,
+                                baselineInitializedAtMs = now,
+                                lastUpdatedAtMs = now
+                            )
+                        )
+                    }
                 }
                 if (parsedCount > 0) {
                     invalidateCatalogDerivedCaches()
@@ -207,14 +303,48 @@ class AnimeRepository(
         }
     }
 
+    suspend fun getCatalogSyncState(): CatalogSyncStateEntity = withContext(Dispatchers.IO) {
+        catalogSyncDao.getSyncState() ?: CatalogSyncStateEntity.uninitialized()
+    }
+
+    suspend fun isBaselineVerifiedComplete(): Boolean {
+        val prefs = preferencesManager.preferencesFlow.first()
+        return withContext(Dispatchers.IO) {
+            val syncState = catalogSyncDao.getSyncState()
+            val totalCount = animeDao.getAnimeCount()
+            val validCount = catalogSyncDao.countValidCatalogRecords()
+            prefs.importCompletedVersion >= CURRENT_IMPORT_VERSION &&
+                syncState?.baselineInitialized == true &&
+                syncState.currentCatalogVersion >= BASELINE_CATALOG_VERSION &&
+                totalCount >= MIN_EXPECTED_CATALOG_RECORDS &&
+                validCount == totalCount
+        }
+    }
+
+    suspend fun applyCatalogDelta(packageFile: File): DeltaApplyResult =
+        catalogDeltaApplier.applyFromFile(packageFile)
+
+    suspend fun applyCatalogDeltaJson(json: String): DeltaApplyResult =
+        catalogDeltaApplier.applyFromJsonString(json)
+
+    suspend fun applyCatalogDelta(streamProvider: () -> InputStream): DeltaApplyResult =
+        catalogDeltaApplier.applyFromStreamProvider(streamProvider)
+
+    suspend fun getAppliedCatalogPackages(): List<AppliedCatalogPackageEntity> =
+        withContext(Dispatchers.IO) { catalogSyncDao.getAppliedPackages() }
+
+    suspend fun getAnimeRelations(animeId: Int): List<AnimeRelationEntity> =
+        withContext(Dispatchers.IO) { catalogSyncDao.getRelationsForAnime(animeId) }
+
     /**
-     * Future-proof helper for incremental catalog syncs: ensures `searchNormalized` & FTS4
-     * triggers update automatically and invalidates catalog/recommendation caches without touching user data.
+     * Non-destructive catalog record upsert: preserves cached `coverUrl` values on all
+     * supported API levels (`minSdk = 24`), keeps `searchNormalized` & FTS4 triggers updated,
+     * and invalidates catalog/recommendation caches without touching user data.
      */
     suspend fun upsertCatalogRecords(records: List<AnimeEntity>) = withContext(Dispatchers.IO) {
         if (records.isEmpty()) return@withContext
         database.withTransaction {
-            animeDao.insertBatch(records)
+            animeDao.upsertCatalogPreservingCovers(records)
         }
         invalidateCatalogDerivedCaches()
     }
@@ -280,12 +410,17 @@ class AnimeRepository(
         applyCachedCoverUpdates(base)
     }
 
+    fun currentTimeMillis(): Long = clock.millis()
+
+    fun resurfaceBucketFor(nowMs: Long = clock.millis()): Long =
+        recommendationEngine.currentResurfaceBucket(nowMs)
+
     suspend fun getSimilarAnime(
         detail: AnimeDetail,
         includeExplicit: Boolean? = null,
         excludedAnimeIds: Set<Int>? = null,
         droppedAnimeIds: Set<Int>? = null,
-        resurfaceBucket: Long = recommendationEngine.currentResurfaceBucket()
+        resurfaceBucket: Long = resurfaceBucketFor()
     ): List<AnimeSummary> =
         withContext(Dispatchers.IO) {
             val effectiveIncludeExplicit = includeExplicit
@@ -309,7 +444,32 @@ class AnimeRepository(
                 effectiveExcludedIds = excludedAnimeIds ?: computedExcluded
                 effectiveDroppedIds = droppedAnimeIds ?: computedDropped
             }
-            applyCachedCoverUpdates(
+            val hasResurfaceableDropped = effectiveDroppedIds.any { it !in effectiveExcludedIds }
+            val rawRecommendations = if (hasResurfaceableDropped) {
+                preferencesManager.withDroppedResurfaceLock {
+                    val history = preferencesManager.getDroppedResurfaceHistory()
+                    val computed = recommendationEngine.getSimilarAnime(
+                        source = detail,
+                        limit = 14,
+                        includeExplicit = effectiveIncludeExplicit,
+                        excludedAnimeIds = effectiveExcludedIds,
+                        droppedAnimeIds = effectiveDroppedIds,
+                        resurfaceBucket = resurfaceBucket,
+                        previouslySurfacedDroppedIds = history.lastDroppedSurfacedIds,
+                        lastResurfacedWindow = history.lastDroppedWindow
+                    )
+                    val surfacedDroppedId = computed
+                        .firstOrNull { it.animeId in effectiveDroppedIds }
+                        ?.animeId
+                    if (surfacedDroppedId != null) {
+                        preferencesManager.recordDroppedResurface(
+                            animeId = surfacedDroppedId,
+                            window = resurfaceBucket
+                        )
+                    }
+                    computed
+                }
+            } else {
                 recommendationEngine.getSimilarAnime(
                     source = detail,
                     limit = 14,
@@ -318,7 +478,8 @@ class AnimeRepository(
                     droppedAnimeIds = effectiveDroppedIds,
                     resurfaceBucket = resurfaceBucket
                 )
-            )
+            }
+            applyCachedCoverUpdates(rawRecommendations)
         }
 
     suspend fun discoverAnimePaged(
@@ -1077,6 +1238,7 @@ class AnimeRepository(
     companion object {
         private const val TAG = "AnimeRepository"
         const val CURRENT_IMPORT_VERSION = 1
+        const val BASELINE_CATALOG_VERSION = 1
         private const val MIN_EXPECTED_CATALOG_RECORDS = 28000
         private const val DATASET_ASSET_NAME = "anime_full_dataset.csv"
         private const val MAX_QUEUED_COVER_REQUESTS = 128

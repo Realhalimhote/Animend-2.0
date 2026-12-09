@@ -5,11 +5,13 @@ import com.example.data.local.dao.AnimeCandidateTuple
 import com.example.data.local.dao.AnimeDao
 import com.example.domain.model.AnimeDetail
 import com.example.domain.model.AnimeSummary
+import java.time.Clock
 import java.util.Collections
 import java.util.Locale
 
-class RecommendationEngine(
-    private val animeDao: AnimeDao
+open class RecommendationEngine(
+    private val animeDao: AnimeDao,
+    private val clock: Clock = Clock.systemUTC()
 ) {
     private val similarCache: MutableMap<SimilarCacheKey, List<AnimeSummary>> = Collections.synchronizedMap(
         object : LinkedHashMap<SimilarCacheKey, List<AnimeSummary>>(128, 0.75f, true) {
@@ -32,7 +34,9 @@ class RecommendationEngine(
         val includeExplicit: Boolean,
         val excludedIds: Set<Int>,
         val droppedIds: Set<Int>,
-        val allowDroppedResurface: Boolean
+        val allowDroppedResurface: Boolean,
+        val previouslySurfacedDroppedIds: List<Int>,
+        val droppedRotationBucket: Long?
     )
 
     private data class PersonalizedCacheKey(
@@ -43,18 +47,22 @@ class RecommendationEngine(
         val includeExplicit: Boolean
     )
 
-    suspend fun getSimilarAnime(
+    open suspend fun getSimilarAnime(
         source: AnimeDetail,
         limit: Int = 14,
         includeExplicit: Boolean = false,
         excludedAnimeIds: Set<Int> = emptySet(),
         droppedAnimeIds: Set<Int> = emptySet(),
-        resurfaceBucket: Long = currentResurfaceBucket()
+        resurfaceBucket: Long = currentResurfaceBucket(),
+        previouslySurfacedDroppedIds: List<Int> = emptyList(),
+        lastResurfacedWindow: Long? = null
     ): List<AnimeSummary> {
         if (limit <= 0) return emptyList()
         val normalizedExcluded = excludedAnimeIds.toSet()
         val normalizedDropped = droppedAnimeIds.filterNot { it in normalizedExcluded }.toSet()
+        val normalizedHistory = previouslySurfacedDroppedIds.distinct()
         val allowDroppedResurface = normalizedDropped.isNotEmpty() &&
+            (lastResurfacedWindow == null || resurfaceBucket > lastResurfacedWindow) &&
             shouldAllowDroppedResurface(source.animeId, resurfaceBucket)
 
         val cacheKey = SimilarCacheKey(
@@ -62,7 +70,9 @@ class RecommendationEngine(
             includeExplicit = includeExplicit,
             excludedIds = normalizedExcluded,
             droppedIds = normalizedDropped,
-            allowDroppedResurface = allowDroppedResurface
+            allowDroppedResurface = allowDroppedResurface,
+            previouslySurfacedDroppedIds = if (allowDroppedResurface) normalizedHistory else emptyList(),
+            droppedRotationBucket = if (allowDroppedResurface) resurfaceBucket else null
         )
         similarCache[cacheKey]?.let { cached ->
             if (cached.size >= limit) return cached.take(limit)
@@ -83,13 +93,15 @@ class RecommendationEngine(
             limit = limit,
             excludedAnimeIds = normalizedExcluded,
             droppedAnimeIds = normalizedDropped,
-            allowDroppedResurface = allowDroppedResurface
+            allowDroppedResurface = allowDroppedResurface,
+            previouslySurfacedDroppedIds = normalizedHistory,
+            resurfaceBucket = resurfaceBucket
         )
         similarCache[cacheKey] = selected
         return selected
     }
 
-    internal fun currentResurfaceBucket(nowMs: Long = System.currentTimeMillis()): Long =
+    internal fun currentResurfaceBucket(nowMs: Long = clock.millis()): Long =
         nowMs / DROPPED_RESURFACE_WINDOW_MS
 
     internal fun shouldAllowDroppedResurface(
@@ -109,7 +121,9 @@ class RecommendationEngine(
         limit: Int = 14,
         excludedAnimeIds: Set<Int> = emptySet(),
         droppedAnimeIds: Set<Int> = emptySet(),
-        allowDroppedResurface: Boolean = false
+        allowDroppedResurface: Boolean = false,
+        previouslySurfacedDroppedIds: List<Int> = emptyList(),
+        resurfaceBucket: Long = 0L
     ): List<AnimeSummary> {
         if (limit <= 0) return emptyList()
 
@@ -234,6 +248,18 @@ class RecommendationEngine(
         // Diversity pass: at most 1 entry per franchise in primary slots.
         // Backfill from deferred only if fewer than `limit` distinct franchises exist.
         // Dropped entries never participate in backfill and at most 1 strong match can resurface.
+        val targetDroppedId = if (allowDroppedResurface) {
+            selectResurfaceDroppedCandidateId(
+                sourceAnimeId = source.animeId,
+                resurfaceBucket = resurfaceBucket,
+                scored = scored,
+                limit = limit,
+                previouslySurfacedDroppedIds = previouslySurfacedDroppedIds
+            )
+        } else {
+            null
+        }
+
         val selected = ArrayList<AnimeSummary>(limit)
         val selectedFranchises = ArrayList<Set<String>>(limit)
         val deferred = ArrayList<ScoredCandidate>()
@@ -241,10 +267,9 @@ class RecommendationEngine(
 
         for (item in scored) {
             if (item.isDropped) {
-                if (!allowDroppedResurface ||
+                if (targetDroppedId == null ||
                     droppedResurfaced ||
-                    item.isSameFranchise ||
-                    item.normalizedBaseScore < DROPPED_RESURFACE_MIN_AFFINITY
+                    item.candidate.animeId != targetDroppedId
                 ) {
                     continue
                 }
@@ -277,6 +302,80 @@ class RecommendationEngine(
         }
 
         return selected
+    }
+
+    private fun selectResurfaceDroppedCandidateId(
+        sourceAnimeId: Int,
+        resurfaceBucket: Long,
+        scored: List<ScoredCandidate>,
+        limit: Int,
+        previouslySurfacedDroppedIds: List<Int>
+    ): Int? {
+        val eligibleDropped = scored.filter { item ->
+            item.isDropped &&
+                !item.isSameFranchise &&
+                item.normalizedBaseScore >= DROPPED_RESURFACE_MIN_AFFINITY
+        }
+        if (eligibleDropped.isEmpty()) return null
+
+        val historyIndexById = previouslySurfacedDroppedIds.withIndex()
+            .associate { it.value to it.index }
+        val freshCandidates = eligibleDropped.filter { it.candidate.animeId !in historyIndexById }
+        val historicalCandidates = eligibleDropped.filter { it.candidate.animeId in historyIndexById }
+
+        val orderedFresh = if (freshCandidates.size > 1) {
+            val topScore = freshCandidates.first().score
+            val topTied = freshCandidates.filter { topScore - it.score <= DROPPED_SCORE_TIE_EPSILON }
+            if (topTied.size > 1) {
+                val startOffset = Math.floorMod(
+                    sourceAnimeId.toLong() + resurfaceBucket * 31L,
+                    topTied.size.toLong()
+                ).toInt()
+                val rotatedTop = (0 until topTied.size).map { idx ->
+                    topTied[(startOffset + idx) % topTied.size]
+                }
+                rotatedTop + freshCandidates.drop(topTied.size)
+            } else {
+                freshCandidates
+            }
+        } else {
+            freshCandidates
+        }
+
+        val mostRecentId = previouslySurfacedDroppedIds.lastOrNull()
+        val orderedHistorical = if (historicalCandidates.size > 1 && mostRecentId != null) {
+            val withoutMostRecent = historicalCandidates
+                .filter { it.candidate.animeId != mostRecentId }
+                .sortedWith(
+                    compareBy<ScoredCandidate> { historyIndexById[it.candidate.animeId] ?: Int.MAX_VALUE }
+                        .thenByDescending { it.score }
+                )
+            val mostRecentEntry = historicalCandidates.filter { it.candidate.animeId == mostRecentId }
+            withoutMostRecent + mostRecentEntry
+        } else {
+            historicalCandidates
+        }
+
+        val preferredOrder = orderedFresh + orderedHistorical
+        for (candidate in preferredOrder) {
+            val nonDroppedFranchisesAbove = ArrayList<Set<String>>()
+            var blockedByFranchise = false
+            for (higher in scored) {
+                if (higher.candidate.animeId == candidate.candidate.animeId) break
+                if (higher.isDropped) continue
+                if (sharesFranchise(higher.franchiseKeys, candidate.franchiseKeys)) {
+                    blockedByFranchise = true
+                    break
+                }
+                if (nonDroppedFranchisesAbove.none { sharesFranchise(it, higher.franchiseKeys) }) {
+                    nonDroppedFranchisesAbove.add(higher.franchiseKeys)
+                }
+            }
+            if (!blockedByFranchise && nonDroppedFranchisesAbove.size < limit) {
+                return candidate.candidate.animeId
+            }
+        }
+        return null
     }
 
     suspend fun getPersonalizedRecommendations(
@@ -783,9 +882,10 @@ class RecommendationEngine(
         private const val WEIGHT_QUALITY = 0.04
         private const val SAME_FRANCHISE_PENALTY = 0.20
         private const val MAX_SQL_EXCLUDED_IDS = 800
-        private const val DROPPED_RESURFACE_WINDOW_MS = 6L * 60L * 60L * 1000L
+        internal const val DROPPED_RESURFACE_WINDOW_MS = 6L * 60L * 60L * 1000L
         private const val DROPPED_RESURFACE_PERIOD = 4L
         internal const val DROPPED_RESURFACE_MIN_AFFINITY = 0.42
+        private const val DROPPED_SCORE_TIE_EPSILON = 1e-6
 
         private val NON_NARRATIVE_GENRES = setOf("award winning")
         private val NON_WORD_REGEX = Regex("[^a-z0-9]+")

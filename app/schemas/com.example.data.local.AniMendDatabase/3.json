@@ -1,0 +1,646 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "7eb7befae70862e6170b9336d30d6254",
+    "entities": [
+      {
+        "tableName": "anime",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`animeId` INTEGER NOT NULL, `title` TEXT NOT NULL, `englishTitle` TEXT, `japaneseTitle` TEXT, `synopsis` TEXT, `type` TEXT, `source` TEXT, `episodes` INTEGER, `status` TEXT, `duration` TEXT, `rating` TEXT, `year` INTEGER, `season` TEXT, `score` REAL, `scoredBy` INTEGER, `members` INTEGER, `favorites` INTEGER, `rank` INTEGER, `popularity` INTEGER, `genresCsv` TEXT NOT NULL, `themesCsv` TEXT NOT NULL, `demographicsCsv` TEXT NOT NULL, `studiosCsv` TEXT NOT NULL, `genresToken` TEXT NOT NULL, `themesToken` TEXT NOT NULL, `demographicsToken` TEXT NOT NULL, `studiosToken` TEXT NOT NULL, `coverUrl` TEXT, `searchNormalized` TEXT NOT NULL, `franchiseId` TEXT, `installmentOrder` INTEGER, `isActive` INTEGER NOT NULL DEFAULT 1, `supersededByAnimeId` INTEGER, `metadataSource` TEXT, `metadataUpdatedAt` INTEGER, PRIMARY KEY(`animeId`))",
+        "fields": [
+          {
+            "fieldPath": "animeId",
+            "columnName": "animeId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "englishTitle",
+            "columnName": "englishTitle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "japaneseTitle",
+            "columnName": "japaneseTitle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "synopsis",
+            "columnName": "synopsis",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "episodes",
+            "columnName": "episodes",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "duration",
+            "columnName": "duration",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "rating",
+            "columnName": "rating",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "year",
+            "columnName": "year",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "season",
+            "columnName": "season",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "score",
+            "columnName": "score",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "scoredBy",
+            "columnName": "scoredBy",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "members",
+            "columnName": "members",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "favorites",
+            "columnName": "favorites",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "rank",
+            "columnName": "rank",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "popularity",
+            "columnName": "popularity",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "genresCsv",
+            "columnName": "genresCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "themesCsv",
+            "columnName": "themesCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "demographicsCsv",
+            "columnName": "demographicsCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "studiosCsv",
+            "columnName": "studiosCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "genresToken",
+            "columnName": "genresToken",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "themesToken",
+            "columnName": "themesToken",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "demographicsToken",
+            "columnName": "demographicsToken",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "studiosToken",
+            "columnName": "studiosToken",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "coverUrl",
+            "columnName": "coverUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "searchNormalized",
+            "columnName": "searchNormalized",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "franchiseId",
+            "columnName": "franchiseId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "installmentOrder",
+            "columnName": "installmentOrder",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isActive",
+            "columnName": "isActive",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "supersededByAnimeId",
+            "columnName": "supersededByAnimeId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "metadataSource",
+            "columnName": "metadataSource",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "metadataUpdatedAt",
+            "columnName": "metadataUpdatedAt",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "animeId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_anime_title",
+            "unique": false,
+            "columnNames": [
+              "title"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_title` ON `${TABLE_NAME}` (`title`)"
+          },
+          {
+            "name": "index_anime_englishTitle",
+            "unique": false,
+            "columnNames": [
+              "englishTitle"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_englishTitle` ON `${TABLE_NAME}` (`englishTitle`)"
+          },
+          {
+            "name": "index_anime_japaneseTitle",
+            "unique": false,
+            "columnNames": [
+              "japaneseTitle"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_japaneseTitle` ON `${TABLE_NAME}` (`japaneseTitle`)"
+          },
+          {
+            "name": "index_anime_score",
+            "unique": false,
+            "columnNames": [
+              "score"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_score` ON `${TABLE_NAME}` (`score`)"
+          },
+          {
+            "name": "index_anime_popularity",
+            "unique": false,
+            "columnNames": [
+              "popularity"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_popularity` ON `${TABLE_NAME}` (`popularity`)"
+          },
+          {
+            "name": "index_anime_rank",
+            "unique": false,
+            "columnNames": [
+              "rank"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_rank` ON `${TABLE_NAME}` (`rank`)"
+          },
+          {
+            "name": "index_anime_year",
+            "unique": false,
+            "columnNames": [
+              "year"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_year` ON `${TABLE_NAME}` (`year`)"
+          },
+          {
+            "name": "index_anime_type",
+            "unique": false,
+            "columnNames": [
+              "type"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_type` ON `${TABLE_NAME}` (`type`)"
+          },
+          {
+            "name": "index_anime_members",
+            "unique": false,
+            "columnNames": [
+              "members"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_members` ON `${TABLE_NAME}` (`members`)"
+          },
+          {
+            "name": "index_anime_franchiseId",
+            "unique": false,
+            "columnNames": [
+              "franchiseId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_franchiseId` ON `${TABLE_NAME}` (`franchiseId`)"
+          },
+          {
+            "name": "index_anime_isActive",
+            "unique": false,
+            "columnNames": [
+              "isActive"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_isActive` ON `${TABLE_NAME}` (`isActive`)"
+          }
+        ]
+      },
+      {
+        "tableName": "anime_fts",
+        "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS4(`title` TEXT NOT NULL, `englishTitle` TEXT, `japaneseTitle` TEXT, `searchNormalized` TEXT NOT NULL, content=`anime`)",
+        "fields": [
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "englishTitle",
+            "columnName": "englishTitle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "japaneseTitle",
+            "columnName": "japaneseTitle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "searchNormalized",
+            "columnName": "searchNormalized",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": []
+        },
+        "ftsVersion": "FTS4",
+        "ftsOptions": {
+          "tokenizer": "simple",
+          "tokenizerArgs": [],
+          "contentTable": "anime",
+          "languageIdColumnName": "",
+          "matchInfo": "FTS4",
+          "notIndexedColumns": [],
+          "prefixSizes": [],
+          "preferredOrder": "ASC"
+        },
+        "contentSyncTriggers": [
+          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_anime_fts_BEFORE_UPDATE BEFORE UPDATE ON `anime` BEGIN DELETE FROM `anime_fts` WHERE `docid`=OLD.`rowid`; END",
+          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_anime_fts_BEFORE_DELETE BEFORE DELETE ON `anime` BEGIN DELETE FROM `anime_fts` WHERE `docid`=OLD.`rowid`; END",
+          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_anime_fts_AFTER_UPDATE AFTER UPDATE ON `anime` BEGIN INSERT INTO `anime_fts`(`docid`, `title`, `englishTitle`, `japaneseTitle`, `searchNormalized`) VALUES (NEW.`rowid`, NEW.`title`, NEW.`englishTitle`, NEW.`japaneseTitle`, NEW.`searchNormalized`); END",
+          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_anime_fts_AFTER_INSERT AFTER INSERT ON `anime` BEGIN INSERT INTO `anime_fts`(`docid`, `title`, `englishTitle`, `japaneseTitle`, `searchNormalized`) VALUES (NEW.`rowid`, NEW.`title`, NEW.`englishTitle`, NEW.`japaneseTitle`, NEW.`searchNormalized`); END"
+        ]
+      },
+      {
+        "tableName": "watchlist_entries",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`animeId` INTEGER NOT NULL, `status` TEXT NOT NULL, `isFavourite` INTEGER NOT NULL, `userRating` INTEGER, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`animeId`))",
+        "fields": [
+          {
+            "fieldPath": "animeId",
+            "columnName": "animeId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isFavourite",
+            "columnName": "isFavourite",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "userRating",
+            "columnName": "userRating",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "animeId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_watchlist_entries_status",
+            "unique": false,
+            "columnNames": [
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_watchlist_entries_status` ON `${TABLE_NAME}` (`status`)"
+          },
+          {
+            "name": "index_watchlist_entries_isFavourite",
+            "unique": false,
+            "columnNames": [
+              "isFavourite"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_watchlist_entries_isFavourite` ON `${TABLE_NAME}` (`isFavourite`)"
+          },
+          {
+            "name": "index_watchlist_entries_updatedAt",
+            "unique": false,
+            "columnNames": [
+              "updatedAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_watchlist_entries_updatedAt` ON `${TABLE_NAME}` (`updatedAt`)"
+          }
+        ]
+      },
+      {
+        "tableName": "anime_relations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`sourceAnimeId` INTEGER NOT NULL, `targetAnimeId` INTEGER NOT NULL, `relationType` TEXT NOT NULL, `franchiseId` TEXT, `relationOrder` INTEGER, `metadataSource` TEXT NOT NULL, `metadataUpdatedAt` INTEGER NOT NULL, PRIMARY KEY(`sourceAnimeId`, `targetAnimeId`, `relationType`))",
+        "fields": [
+          {
+            "fieldPath": "sourceAnimeId",
+            "columnName": "sourceAnimeId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetAnimeId",
+            "columnName": "targetAnimeId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "relationType",
+            "columnName": "relationType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "franchiseId",
+            "columnName": "franchiseId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "relationOrder",
+            "columnName": "relationOrder",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "metadataSource",
+            "columnName": "metadataSource",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "metadataUpdatedAt",
+            "columnName": "metadataUpdatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "sourceAnimeId",
+            "targetAnimeId",
+            "relationType"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_anime_relations_sourceAnimeId",
+            "unique": false,
+            "columnNames": [
+              "sourceAnimeId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_relations_sourceAnimeId` ON `${TABLE_NAME}` (`sourceAnimeId`)"
+          },
+          {
+            "name": "index_anime_relations_targetAnimeId",
+            "unique": false,
+            "columnNames": [
+              "targetAnimeId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_relations_targetAnimeId` ON `${TABLE_NAME}` (`targetAnimeId`)"
+          },
+          {
+            "name": "index_anime_relations_franchiseId",
+            "unique": false,
+            "columnNames": [
+              "franchiseId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_anime_relations_franchiseId` ON `${TABLE_NAME}` (`franchiseId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "catalog_sync_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `baseCatalogVersion` INTEGER NOT NULL, `currentCatalogVersion` INTEGER NOT NULL, `baselineInitialized` INTEGER NOT NULL, `lastPatchId` TEXT, `baselineInitializedAtMs` INTEGER, `lastUpdatedAtMs` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "baseCatalogVersion",
+            "columnName": "baseCatalogVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currentCatalogVersion",
+            "columnName": "currentCatalogVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "baselineInitialized",
+            "columnName": "baselineInitialized",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastPatchId",
+            "columnName": "lastPatchId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "baselineInitializedAtMs",
+            "columnName": "baselineInitializedAtMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastUpdatedAtMs",
+            "columnName": "lastUpdatedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "applied_catalog_packages",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`packageId` TEXT NOT NULL, `packageVersion` INTEGER NOT NULL, `requiredBaseCatalogVersion` INTEGER NOT NULL, `targetCatalogVersion` INTEGER NOT NULL, `payloadSha256` TEXT NOT NULL, `appliedAtMs` INTEGER NOT NULL, PRIMARY KEY(`packageId`, `packageVersion`))",
+        "fields": [
+          {
+            "fieldPath": "packageId",
+            "columnName": "packageId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "packageVersion",
+            "columnName": "packageVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "requiredBaseCatalogVersion",
+            "columnName": "requiredBaseCatalogVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetCatalogVersion",
+            "columnName": "targetCatalogVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "payloadSha256",
+            "columnName": "payloadSha256",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "appliedAtMs",
+            "columnName": "appliedAtMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "packageId",
+            "packageVersion"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_applied_catalog_packages_packageId",
+            "unique": false,
+            "columnNames": [
+              "packageId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_applied_catalog_packages_packageId` ON `${TABLE_NAME}` (`packageId`)"
+          },
+          {
+            "name": "index_applied_catalog_packages_targetCatalogVersion",
+            "unique": false,
+            "columnNames": [
+              "targetCatalogVersion"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_applied_catalog_packages_targetCatalogVersion` ON `${TABLE_NAME}` (`targetCatalogVersion`)"
+          },
+          {
+            "name": "index_applied_catalog_packages_appliedAtMs",
+            "unique": false,
+            "columnNames": [
+              "appliedAtMs"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_applied_catalog_packages_appliedAtMs` ON `${TABLE_NAME}` (`appliedAtMs`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7eb7befae70862e6170b9336d30d6254')"
+    ]
+  }
+}
