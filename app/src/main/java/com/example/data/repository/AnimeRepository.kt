@@ -14,6 +14,14 @@ import com.example.data.backup.RestoreMode
 import com.example.data.backup.WatchlistTransactionStore
 import com.example.data.catalog.CatalogDeltaApplier
 import com.example.data.catalog.DeltaApplyResult
+import com.example.data.catalog.remote.CatalogPackageDownloadResult
+import com.example.data.catalog.remote.CatalogReleaseConfig
+import com.example.data.catalog.remote.CatalogUpdateCheckResult
+import com.example.data.catalog.remote.CatalogUpdateCoordinator
+import com.example.data.catalog.remote.CatalogUpdateFetchResult
+import com.example.data.catalog.remote.CatalogUpdateSyncResult
+import com.example.data.catalog.remote.GitHubCatalogReleaseClient
+import com.example.data.catalog.remote.StreamingCatalogDownloader
 import com.example.data.csv.AnimeCsvParser
 import com.example.data.local.AniMendDatabase
 import com.example.data.local.dao.AnimeSearchCandidateTuple
@@ -62,6 +70,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 import retrofit2.HttpException
 import java.time.Clock
 import java.util.Calendar
@@ -87,7 +96,10 @@ class AnimeRepository(
     val recommendationEngine: RecommendationEngine = RecommendationEngine(database.animeDao()),
     private val clock: Clock = Clock.systemUTC(),
     private val catalogAssetStreamProvider: (() -> InputStream)? = null,
-    private val onAfterDataStoreImportMarkerBeforeRoomBaseline: (suspend () -> Unit)? = null
+    private val onAfterDataStoreImportMarkerBeforeRoomBaseline: (suspend () -> Unit)? = null,
+    private val catalogReleaseConfig: CatalogReleaseConfig = CatalogReleaseConfig(),
+    private val catalogUpdateHttpClient: OkHttpClient? = null,
+    private val catalogUpdatesDir: File? = null
 ) {
     private val animeDao = database.animeDao()
     private val watchlistDao = database.watchlistDao()
@@ -99,6 +111,28 @@ class AnimeRepository(
         clock = clock,
         onCatalogMutated = { invalidateCatalogDerivedCaches() }
     )
+    private val catalogUpdateCoordinator: CatalogUpdateCoordinator by lazy {
+        val httpClient = catalogUpdateHttpClient ?: CatalogReleaseConfig.createHttpClient(catalogReleaseConfig)
+        val updatesDirectory = catalogUpdatesDir ?: File(context.cacheDir, "catalog_updates")
+        CatalogUpdateCoordinator(
+            catalogSyncDao = catalogSyncDao,
+            preferencesManager = preferencesManager,
+            releaseClient = GitHubCatalogReleaseClient(
+                config = catalogReleaseConfig,
+                httpClient = httpClient,
+                connectivityMonitor = connectivityMonitor
+            ),
+            downloader = StreamingCatalogDownloader(
+                updatesDir = updatesDirectory,
+                config = catalogReleaseConfig,
+                httpClient = httpClient,
+                connectivityMonitor = connectivityMonitor,
+                appVersionCode = BuildConfig.VERSION_CODE
+            ),
+            catalogDeltaApplier = catalogDeltaApplier,
+            appVersionCode = BuildConfig.VERSION_CODE
+        )
+    }
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _importStatus = MutableStateFlow<ImportStatus>(ImportStatus.Checking)
@@ -115,6 +149,10 @@ class AnimeRepository(
     private val batchCooldownUntilMs = AtomicLong(0L)
     private val _coverUpdates = MutableStateFlow<Map<Int, String>>(emptyMap())
     val coverUpdates: StateFlow<Map<Int, String>> = _coverUpdates.asStateFlow()
+    private val _catalogRevision = MutableStateFlow(0L)
+    val catalogRevision: StateFlow<Long> = _catalogRevision.asStateFlow()
+    val isCatalogSyncInProgress: StateFlow<Boolean>
+        get() = catalogUpdateCoordinator.isSyncInProgress
     val isOnline: StateFlow<Boolean> = connectivityMonitor.isOnline
 
     private data class CoverCooldown(
@@ -332,6 +370,25 @@ class AnimeRepository(
     suspend fun applyCatalogDelta(streamProvider: () -> InputStream): DeltaApplyResult =
         catalogDeltaApplier.applyFromStreamProvider(streamProvider)
 
+    suspend fun checkForCatalogUpdate(): CatalogUpdateCheckResult =
+        catalogUpdateCoordinator.checkForUpdate()
+
+    suspend fun downloadCatalogUpdate(
+        update: CatalogUpdateCheckResult.UpdateAvailable
+    ): CatalogPackageDownloadResult =
+        catalogUpdateCoordinator.downloadAndVerifyUpdate(update)
+
+    suspend fun checkAndDownloadCatalogUpdate(): CatalogUpdateFetchResult =
+        catalogUpdateCoordinator.checkAndDownloadUpdate()
+
+    suspend fun applyVerifiedCatalogUpdate(
+        verified: CatalogPackageDownloadResult.Verified
+    ): DeltaApplyResult =
+        catalogUpdateCoordinator.applyVerifiedUpdate(verified)
+
+    suspend fun syncCatalogUpdateOnce(): CatalogUpdateSyncResult =
+        catalogUpdateCoordinator.syncCatalogUpdateOnce()
+
     suspend fun getAppliedCatalogPackages(): List<AppliedCatalogPackageEntity> =
         withContext(Dispatchers.IO) { catalogSyncDao.getAppliedPackages() }
 
@@ -351,9 +408,20 @@ class AnimeRepository(
         invalidateCatalogDerivedCaches()
     }
 
+    suspend fun recordCatalogUpdateScheduled(
+        markFirstLaunch: Boolean,
+        markPeriodic: Boolean
+    ) {
+        preferencesManager.recordCatalogUpdateScheduled(
+            markFirstLaunch = markFirstLaunch,
+            markPeriodic = markPeriodic
+        )
+    }
+
     fun invalidateCatalogDerivedCaches() {
         cachedFacetsByExplicit.clear()
         recommendationEngine.invalidateCache()
+        _catalogRevision.update { it + 1L }
     }
 
     fun observePopularAnime(limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummary>> =

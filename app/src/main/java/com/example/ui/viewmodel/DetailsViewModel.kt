@@ -53,14 +53,16 @@ class DetailsViewModel(
         val includeExplicit: Boolean,
         val hardExcludedIds: Set<Int>,
         val droppedIds: Set<Int>,
-        val resurfaceWindow: Long
+        val resurfaceWindow: Long,
+        val catalogRevision: Long
     )
 
     private data class RecommendationContext(
         val includeExplicit: Boolean,
         val hardExcludedIds: Set<Int>,
         val droppedIds: Set<Int>,
-        val resurfaceWindow: Long
+        val resurfaceWindow: Long,
+        val catalogRevision: Long
     )
 
     private data class SimilarTrigger(
@@ -71,14 +73,16 @@ class DetailsViewModel(
     private data class SimilarCacheState(
         val validKey: SimilarLoadKey? = null,
         val lastItems: List<AnimeSummary> = emptyList(),
-        val lastIncludeExplicit: Boolean = false
+        val lastIncludeExplicit: Boolean = false,
+        val lastCatalogRevision: Long = 0L
     )
 
     private data class SimilarPipelineState(
         val items: List<AnimeSummary> = emptyList(),
         val isLoading: Boolean = true,
         val evaluatedKey: SimilarLoadKey? = null,
-        val previousIncludeExplicit: Boolean = false
+        val previousIncludeExplicit: Boolean = false,
+        val previousCatalogRevision: Long = 0L
     )
 
     private val latestRequestId = AtomicLong(0L)
@@ -127,13 +131,15 @@ class DetailsViewModel(
     private val recommendationContextFlow: Flow<RecommendationContext> = combine(
         includeExplicitFlow,
         exclusionFlow,
-        resurfaceWindowFlow
-    ) { includeExplicit, exclusions, window ->
+        resurfaceWindowFlow,
+        repository.catalogRevision
+    ) { includeExplicit, exclusions, window, catalogRevision ->
         RecommendationContext(
             includeExplicit = includeExplicit,
             hardExcludedIds = exclusions.hardExcludedIds,
             droppedIds = exclusions.droppedIds,
-            resurfaceWindow = if (exclusions.droppedIds.isNotEmpty()) window else 0L
+            resurfaceWindow = if (exclusions.droppedIds.isNotEmpty()) window else 0L,
+            catalogRevision = catalogRevision
         )
     }.distinctUntilChanged()
 
@@ -148,7 +154,8 @@ class DetailsViewModel(
                     includeExplicit = context.includeExplicit,
                     hardExcludedIds = context.hardExcludedIds,
                     droppedIds = context.droppedIds,
-                    resurfaceWindow = context.resurfaceWindow
+                    resurfaceWindow = context.resurfaceWindow,
+                    catalogRevision = context.catalogRevision
                 ),
                 detail = it
             )
@@ -167,7 +174,8 @@ class DetailsViewModel(
                             items = snapshot.lastItems,
                             isLoading = false,
                             evaluatedKey = requestKey,
-                            previousIncludeExplicit = snapshot.lastIncludeExplicit
+                            previousIncludeExplicit = snapshot.lastIncludeExplicit,
+                            previousCatalogRevision = snapshot.lastCatalogRevision
                         )
                     )
                     return@flow
@@ -181,6 +189,7 @@ class DetailsViewModel(
                 val safeInFlightItems = filterSafeFallbackItems(
                     items = previousSnapshot.lastItems,
                     previousIncludeExplicit = previousSnapshot.lastIncludeExplicit,
+                    previousCatalogRevision = previousSnapshot.lastCatalogRevision,
                     nextKey = requestKey
                 )
                 emit(
@@ -188,7 +197,8 @@ class DetailsViewModel(
                         items = safeInFlightItems,
                         isLoading = true,
                         evaluatedKey = requestKey,
-                        previousIncludeExplicit = previousSnapshot.lastIncludeExplicit
+                        previousIncludeExplicit = previousSnapshot.lastIncludeExplicit,
+                        previousCatalogRevision = previousSnapshot.lastCatalogRevision
                     )
                 )
 
@@ -210,7 +220,8 @@ class DetailsViewModel(
                             SimilarCacheState(
                                 validKey = requestKey,
                                 lastItems = recs,
-                                lastIncludeExplicit = requestKey.includeExplicit
+                                lastIncludeExplicit = requestKey.includeExplicit,
+                                lastCatalogRevision = requestKey.catalogRevision
                             )
                         )
                         emit(
@@ -218,7 +229,8 @@ class DetailsViewModel(
                                 items = recs,
                                 isLoading = false,
                                 evaluatedKey = requestKey,
-                                previousIncludeExplicit = requestKey.includeExplicit
+                                previousIncludeExplicit = requestKey.includeExplicit,
+                                previousCatalogRevision = requestKey.catalogRevision
                             )
                         )
                     }
@@ -235,7 +247,8 @@ class DetailsViewModel(
                                 items = safeInFlightItems,
                                 isLoading = false,
                                 evaluatedKey = requestKey,
-                                previousIncludeExplicit = previousSnapshot.lastIncludeExplicit
+                                previousIncludeExplicit = previousSnapshot.lastIncludeExplicit,
+                                previousCatalogRevision = previousSnapshot.lastCatalogRevision
                             )
                         )
                     }
@@ -250,7 +263,8 @@ class DetailsViewModel(
                         items = snapshot.lastItems,
                         isLoading = false,
                         evaluatedKey = snapshot.validKey,
-                        previousIncludeExplicit = snapshot.lastIncludeExplicit
+                        previousIncludeExplicit = snapshot.lastIncludeExplicit,
+                        previousCatalogRevision = snapshot.lastCatalogRevision
                     )
                 )
             } else {
@@ -270,7 +284,8 @@ class DetailsViewModel(
                 includeExplicit = context.includeExplicit,
                 hardExcludedIds = context.hardExcludedIds,
                 droppedIds = context.droppedIds,
-                resurfaceWindow = context.resurfaceWindow
+                resurfaceWindow = context.resurfaceWindow,
+                catalogRevision = context.catalogRevision
             )
         }
         val keyMismatch = currentKey != null && currentKey != similarState.evaluatedKey
@@ -279,6 +294,7 @@ class DetailsViewModel(
             filterSafeFallbackItems(
                 items = similarState.items,
                 previousIncludeExplicit = similarState.previousIncludeExplicit,
+                previousCatalogRevision = similarState.previousCatalogRevision,
                 nextKey = currentKey
             )
         } else {
@@ -326,10 +342,12 @@ class DetailsViewModel(
     private fun filterSafeFallbackItems(
         items: List<AnimeSummary>,
         previousIncludeExplicit: Boolean,
+        previousCatalogRevision: Long,
         nextKey: SimilarLoadKey
     ): List<AnimeSummary> {
         if (items.isEmpty()) return emptyList()
         if (previousIncludeExplicit && !nextKey.includeExplicit) return emptyList()
+        if (previousCatalogRevision != nextKey.catalogRevision) return emptyList()
         return items.filterNot {
             it.animeId in nextKey.hardExcludedIds || it.animeId in nextKey.droppedIds
         }

@@ -172,12 +172,14 @@ class HomeViewModel(
         val preferredGenres: List<String>,
         val preferredThemes: List<String>,
         val watchlistSignatures: List<SeedSignature>,
-        val includeExplicit: Boolean
+        val includeExplicit: Boolean,
+        val catalogRevision: Long
     )
 
     private fun buildTasteKey(
         prefs: UserPreferences,
-        watchlist: List<WatchlistItem>
+        watchlist: List<WatchlistItem>,
+        catalogRevision: Long
     ): TasteSignalKey = TasteSignalKey(
         preferredGenres = prefs.preferredGenres.sorted(),
         preferredThemes = prefs.preferredThemes.sorted(),
@@ -191,18 +193,19 @@ class HomeViewModel(
                 )
             }
             .sortedBy { it.animeId },
-        includeExplicit = prefs.includeExplicitContent == true
+        includeExplicit = prefs.includeExplicitContent == true,
+        catalogRevision = catalogRevision
     )
 
     init {
         viewModelScope.launch {
             combine(
                 repository.userPreferences,
-                repository.observeWatchlistItems()
-            ) { prefs, watchlist -> prefs to watchlist }
-                .map { (prefs, watchlist) ->
-                    Triple(buildTasteKey(prefs, watchlist), prefs, watchlist)
-                }
+                repository.observeWatchlistItems(),
+                repository.catalogRevision
+            ) { prefs, watchlist, revision ->
+                Triple(buildTasteKey(prefs, watchlist, revision), prefs, watchlist)
+            }
                 .distinctUntilChangedBy { it.first }
                 .collect { (_, prefs, watchlist) ->
                     recommendedState.value = repository.getPersonalizedHomeAnime(prefs, watchlist)

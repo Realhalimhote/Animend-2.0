@@ -129,7 +129,12 @@ private enum class TopLevelDestination(
 @Composable
 fun AniMendApp(appContainer: AppContainer) {
     val gateViewModel: MainGateViewModel = viewModel(
-        factory = RepositoryViewModelFactory { MainGateViewModel(appContainer.repository) }
+        factory = RepositoryViewModelFactory {
+            MainGateViewModel(
+                repository = appContainer.repository,
+                catalogUpdateScheduler = appContainer.catalogUpdateScheduler
+            )
+        }
     )
     val gateState by gateViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -371,7 +376,9 @@ private fun MainScaffold(appContainer: AppContainer) {
                             onAnimeClick = { animeId ->
                                 navController.navigate(AniMendRoutes.details(animeId))
                             },
-                            onRequestCover = discoverViewModel::requestCoverIfVisible
+                            onRequestCover = discoverViewModel::requestCoverIfVisible,
+                            onRefreshCatalog = discoverViewModel::refreshCatalog,
+                            onDismissRefreshFeedback = discoverViewModel::dismissRefreshFeedback
                         )
                     }
 

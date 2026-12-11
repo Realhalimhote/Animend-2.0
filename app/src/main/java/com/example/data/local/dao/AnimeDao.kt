@@ -183,7 +183,7 @@ interface AnimeDao {
         FROM anime
         WHERE isActive = 1
           AND popularity IS NOT NULL AND popularity > 0
-          AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
+          AND (:includeExplicit = 1 OR ((rating IS NULL OR (LOWER(TRIM(rating)) != 'rx - hentai' AND LOWER(TRIM(rating)) != 'rx' AND LOWER(TRIM(rating)) NOT LIKE 'rx - %'))
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY popularity ASC
         LIMIT :limit
@@ -198,7 +198,7 @@ interface AnimeDao {
         FROM anime
         WHERE isActive = 1
           AND score IS NOT NULL AND scoredBy IS NOT NULL AND scoredBy >= 5000
-          AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
+          AND (:includeExplicit = 1 OR ((rating IS NULL OR (LOWER(TRIM(rating)) != 'rx - hentai' AND LOWER(TRIM(rating)) != 'rx' AND LOWER(TRIM(rating)) NOT LIKE 'rx - %'))
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY score DESC, scoredBy DESC
         LIMIT :limit
@@ -213,7 +213,7 @@ interface AnimeDao {
         FROM anime
         WHERE isActive = 1
           AND year IS NOT NULL AND year <= :maxYear AND popularity IS NOT NULL AND popularity > 0
-          AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
+          AND (:includeExplicit = 1 OR ((rating IS NULL OR (LOWER(TRIM(rating)) != 'rx - hentai' AND LOWER(TRIM(rating)) != 'rx' AND LOWER(TRIM(rating)) NOT LIKE 'rx - %'))
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY year DESC, popularity ASC
         LIMIT :limit
@@ -229,7 +229,7 @@ interface AnimeDao {
         WHERE isActive = 1
           AND genresToken LIKE '%|' || :genre || '|%'
           AND score IS NOT NULL
-          AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
+          AND (:includeExplicit = 1 OR ((rating IS NULL OR (LOWER(TRIM(rating)) != 'rx - hentai' AND LOWER(TRIM(rating)) != 'rx' AND LOWER(TRIM(rating)) NOT LIKE 'rx - %'))
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY CASE WHEN popularity IS NULL OR popularity <= 0 THEN 999999 ELSE popularity END ASC
         LIMIT :limit
@@ -244,7 +244,7 @@ interface AnimeDao {
         FROM anime
         WHERE isActive = 1
           AND rank IS NOT NULL AND rank BETWEEN 150 AND 2500
-          AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
+          AND (:includeExplicit = 1 OR ((rating IS NULL OR (LOWER(TRIM(rating)) != 'rx - hentai' AND LOWER(TRIM(rating)) != 'rx' AND LOWER(TRIM(rating)) NOT LIKE 'rx - %'))
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY score DESC, members DESC
         LIMIT :limit

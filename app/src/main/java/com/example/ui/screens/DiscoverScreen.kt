@@ -39,6 +39,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +65,8 @@ import com.example.ui.components.EditorialPrimaryButton
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.LocalArtworkConnectivity
+import com.example.ui.viewmodel.CatalogRefreshFeedback
+import com.example.ui.viewmodel.CatalogRefreshStatusKind
 import com.example.ui.viewmodel.DiscoverUiState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -81,10 +86,13 @@ fun DiscoverScreen(
     onLoadNextPage: () -> Unit,
     onAnimeClick: (Int) -> Unit,
     onRequestCover: (Int) -> Unit,
+    onRefreshCatalog: () -> Unit = {},
+    onDismissRefreshFeedback: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showFilterSheet by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
+    val pullRefreshState = rememberPullToRefreshState()
     val connectivity = LocalArtworkConnectivity.current
 
     val shouldLoadMore by remember(uiState.results.size, uiState.hasMore, uiState.isLoadingMore) {
@@ -248,68 +256,107 @@ fun DiscoverScreen(
 
         HairlineDivider()
 
-        if (uiState.isLoading && uiState.results.isEmpty()) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.outline
+        uiState.refreshFeedback?.let { feedback ->
+            CatalogRefreshFeedbackBanner(
+                feedback = feedback,
+                onDismiss = onDismissRefreshFeedback
             )
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Searching catalog…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        }
+
+        PullToRefreshBox(
+            isRefreshing = uiState.isRefreshing,
+            onRefresh = onRefreshCatalog,
+            state = pullRefreshState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = pullRefreshState,
+                    isRefreshing = uiState.isRefreshing,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .testTag("discover_pull_refresh_indicator")
                 )
-            }
-        } else if (uiState.results.isEmpty()) {
-            EditorialEmptyState(
-                icon = Icons.Outlined.Search,
-                title = stringResource(R.string.discover_empty_title),
-                subtitle = stringResource(R.string.discover_empty_subtitle),
-                actionLabel = "Reset Search & Filters",
-                onActionClick = onResetEverything,
-                modifier = Modifier.testTag("discover_empty_state")
-            )
-        } else {
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Adaptive(minSize = 112.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                itemsIndexed(
-                    items = uiState.results,
-                    key = { _, item -> item.animeId }
-                ) { _, anime ->
-                    if (anime.coverUrl.isNullOrBlank()) {
-                        LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
-                            onRequestCover(anime.animeId)
-                        }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .testTag("discover_pull_refresh_box")
+        ) {
+            if (uiState.isLoading && uiState.results.isEmpty()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.outline
+                    )
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.discover_searching_catalog),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    AnimePosterItem(
-                        anime = anime,
-                        onClick = { onAnimeClick(anime.animeId) },
-                        width = null,
-                        modifier = Modifier.testTag("discover_card_${anime.animeId}")
+                }
+            } else if (uiState.results.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.Center
+                ) {
+                    EditorialEmptyState(
+                        icon = Icons.Outlined.Search,
+                        title = stringResource(R.string.discover_empty_title),
+                        subtitle = stringResource(R.string.discover_empty_subtitle),
+                        actionLabel = stringResource(R.string.discover_reset_search_filters),
+                        onActionClick = onResetEverything,
+                        modifier = Modifier.testTag("discover_empty_state")
                     )
                 }
-                if (uiState.isLoadingMore) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 16.dp)
-                                .height(2.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.outline
+            } else {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(minSize = 112.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("discover_results_grid")
+                ) {
+                    itemsIndexed(
+                        items = uiState.results,
+                        key = { _, item -> item.animeId }
+                    ) { _, anime ->
+                        if (anime.coverUrl.isNullOrBlank()) {
+                            LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
+                                onRequestCover(anime.animeId)
+                            }
+                        }
+                        AnimePosterItem(
+                            anime = anime,
+                            onClick = { onAnimeClick(anime.animeId) },
+                            width = null,
+                            modifier = Modifier.testTag("discover_card_${anime.animeId}")
                         )
+                    }
+                    if (uiState.isLoadingMore) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp)
+                                    .height(2.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.outline
+                            )
+                        }
                     }
                 }
             }
@@ -454,6 +501,68 @@ private fun FilterFacetGroup(
                     label = option,
                     selected = isSelected(option),
                     onClick = { onSelect(option) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogRefreshFeedbackBanner(
+    feedback: CatalogRefreshFeedback,
+    onDismiss: () -> Unit
+) {
+    val (containerColor, borderColor, contentColor) = when (feedback.kind) {
+        CatalogRefreshStatusKind.UPDATED -> Triple(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.primary,
+            MaterialTheme.colorScheme.onBackground
+        )
+        CatalogRefreshStatusKind.ALREADY_CURRENT -> Triple(
+            MaterialTheme.colorScheme.surface,
+            MaterialTheme.colorScheme.outline,
+            MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        CatalogRefreshStatusKind.ERROR -> Triple(
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.error,
+            MaterialTheme.colorScheme.onErrorContainer
+        )
+    }
+    Surface(
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        shape = MaterialTheme.shapes.extraSmall,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .testTag("discover_refresh_feedback_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = feedback.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 6.dp)
+                    .testTag("discover_refresh_feedback_text")
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("discover_refresh_feedback_dismiss")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.discover_refresh_dismiss_cd),
+                    tint = contentColor,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }

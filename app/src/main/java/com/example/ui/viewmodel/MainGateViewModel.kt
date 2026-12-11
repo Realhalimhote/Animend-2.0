@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.catalog.remote.CatalogUpdateScheduler
 import com.example.data.repository.AnimeRepository
 import com.example.data.repository.ImportStatus
 import com.example.domain.model.CatalogFacets
@@ -28,9 +29,11 @@ sealed interface AppGateUiState {
 }
 
 class MainGateViewModel(
-    private val repository: AnimeRepository
+    private val repository: AnimeRepository,
+    private val catalogUpdateScheduler: CatalogUpdateScheduler? = null
 ) : ViewModel() {
 
+    private var baselineOrchestrated = false
     private val facetsState = MutableStateFlow<CatalogFacets?>(null)
     private val selectedGenres = MutableStateFlow<Set<String>>(emptySet())
     private val selectedThemes = MutableStateFlow<Set<String>>(emptySet())
@@ -79,8 +82,14 @@ class MainGateViewModel(
         startImport()
         viewModelScope.launch {
             repository.importStatus.collect { status ->
-                if (status == ImportStatus.Ready && facetsState.value == null) {
-                    facetsState.value = repository.getCatalogFacets(includeExplicit = false)
+                if (status == ImportStatus.Ready) {
+                    if (facetsState.value == null) {
+                        facetsState.value = repository.getCatalogFacets(includeExplicit = false)
+                    }
+                    if (!baselineOrchestrated) {
+                        baselineOrchestrated = true
+                        catalogUpdateScheduler?.onBaselineReady()
+                    }
                 }
             }
         }

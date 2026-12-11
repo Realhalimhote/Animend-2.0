@@ -210,7 +210,11 @@ object DiscoverQueryBuilder {
         }
         val allowExplicit = criteria.includeExplicitContent || explicitlySelectedExplicitGenre
         if (!allowExplicit) {
-            whereClauses.add("(${tableAlias}rating IS NULL OR LOWER(TRIM(${tableAlias}rating)) != 'rx - hentai')")
+            whereClauses.add(
+                "(${tableAlias}rating IS NULL OR (LOWER(TRIM(${tableAlias}rating)) != 'rx - hentai' " +
+                    "AND LOWER(TRIM(${tableAlias}rating)) != 'rx' " +
+                    "AND LOWER(TRIM(${tableAlias}rating)) NOT LIKE 'rx - %'))"
+            )
             whereClauses.add("LOWER(${tableAlias}genresToken) NOT LIKE '%|hentai|%'")
             whereClauses.add("LOWER(${tableAlias}genresToken) NOT LIKE '%|erotica|%'")
         }

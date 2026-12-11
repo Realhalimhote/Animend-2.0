@@ -140,7 +140,9 @@ data class UserPreferences(
     val preferredThemes: List<String> = emptyList(),
     val includeExplicitContent: Boolean? = null,
     val lastBackupAtMs: Long? = null,
-    val lastBackupFileName: String? = null
+    val lastBackupFileName: String? = null,
+    val firstLaunchCatalogUpdateEnqueued: Boolean = false,
+    val periodicCatalogUpdateScheduled: Boolean = false
 )
 
 data class DroppedResurfaceHistory(

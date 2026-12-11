@@ -53,6 +53,8 @@ class UserPreferencesManager internal constructor(
         val LAST_BACKUP_FILENAME = stringPreferencesKey("last_backup_filename")
         val LAST_DROPPED_SURFACED_IDS = stringPreferencesKey("last_dropped_surfaced_ids")
         val LAST_DROPPED_WINDOW = longPreferencesKey("last_dropped_window")
+        val FIRST_LAUNCH_CATALOG_UPDATE_ENQUEUED = booleanPreferencesKey("first_launch_catalog_update_enqueued")
+        val PERIODIC_CATALOG_UPDATE_SCHEDULED = booleanPreferencesKey("periodic_catalog_update_scheduled")
     }
 
     private val safeDataFlow: Flow<Preferences> = dataStore.data.catch { exception ->
@@ -71,7 +73,9 @@ class UserPreferencesManager internal constructor(
             preferredThemes = prefs[Keys.PREFERRED_THEMES]?.sorted().orEmpty(),
             includeExplicitContent = prefs[Keys.INCLUDE_EXPLICIT_CONTENT],
             lastBackupAtMs = prefs[Keys.LAST_BACKUP_AT_MS],
-            lastBackupFileName = prefs[Keys.LAST_BACKUP_FILENAME]
+            lastBackupFileName = prefs[Keys.LAST_BACKUP_FILENAME],
+            firstLaunchCatalogUpdateEnqueued = prefs[Keys.FIRST_LAUNCH_CATALOG_UPDATE_ENQUEUED] ?: false,
+            periodicCatalogUpdateScheduled = prefs[Keys.PERIODIC_CATALOG_UPDATE_SCHEDULED] ?: false
         )
     }
 
@@ -157,6 +161,21 @@ class UserPreferencesManager internal constructor(
         dataStore.edit { prefs ->
             prefs[Keys.LAST_BACKUP_AT_MS] = timestampMs
             prefs[Keys.LAST_BACKUP_FILENAME] = fileName
+        }
+    }
+
+    suspend fun recordCatalogUpdateScheduled(
+        markFirstLaunch: Boolean,
+        markPeriodic: Boolean
+    ) {
+        if (!markFirstLaunch && !markPeriodic) return
+        dataStore.edit { prefs ->
+            if (markFirstLaunch) {
+                prefs[Keys.FIRST_LAUNCH_CATALOG_UPDATE_ENQUEUED] = true
+            }
+            if (markPeriodic) {
+                prefs[Keys.PERIODIC_CATALOG_UPDATE_SCHEDULED] = true
+            }
         }
     }
 

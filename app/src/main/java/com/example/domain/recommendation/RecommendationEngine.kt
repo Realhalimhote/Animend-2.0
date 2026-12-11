@@ -432,7 +432,7 @@ open class RecommendationEngine(
         val explicitClause = if (includeExplicit) {
             ""
         } else {
-            "\n                  AND (rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')" +
+            "\n                  AND (rating IS NULL OR (LOWER(TRIM(rating)) != 'rx - hentai' AND LOWER(TRIM(rating)) != 'rx' AND LOWER(TRIM(rating)) NOT LIKE 'rx - %'))" +
                 "\n                  AND LOWER(genresToken) NOT LIKE '%|hentai|%'" +
                 "\n                  AND LOWER(genresToken) NOT LIKE '%|erotica|%'"
         }
@@ -566,7 +566,7 @@ open class RecommendationEngine(
         val explicitFilter = if (includeExplicit) {
             ""
         } else {
-            " AND (rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')" +
+            " AND (rating IS NULL OR (LOWER(TRIM(rating)) != 'rx - hentai' AND LOWER(TRIM(rating)) != 'rx' AND LOWER(TRIM(rating)) NOT LIKE 'rx - %'))" +
                 " AND LOWER(genresToken) NOT LIKE '%|hentai|%'" +
                 " AND LOWER(genresToken) NOT LIKE '%|erotica|%'"
         }

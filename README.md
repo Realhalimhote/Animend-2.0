@@ -44,6 +44,10 @@ gradle :app:testDebugUnitTest \
   --tests "com.example.RecommendationAndMigrationTest" \
   --tests "com.example.CatalogSchemaMigrationAndBaselineTest" \
   --tests "com.example.CatalogDeltaEngineTest" \
+  --tests "com.example.CatalogScopeAndDeltaVisibilityTest" \
+  --tests "com.example.RemoteCatalogUpdateTest" \
+  --tests "com.example.CatalogUpdateOrchestrationTest" \
+  --tests "com.example.DiscoverPullToRefreshTest" \
   --tests "com.example.ExplicitContentPreferenceTest" \
   --tests "com.example.BackupRestoreUnitTest" \
   --tests "com.example.SearchIntelligenceRobolectricTest" \
@@ -69,14 +73,37 @@ gradle :app:testDebugUnitTest \
   - `catalog_sync_state` singleton tracking (`id = 1`, `baseCatalogVersion`, `currentCatalogVersion`, `baselineInitialized`, `lastPatchId`, `baselineInitializedAtMs`, `lastUpdatedAtMs`).
   - `applied_catalog_packages` package ledger (`packageId`, `packageVersion`, `requiredBaseCatalogVersion`, `targetCatalogVersion`, `payloadSha256`, `appliedAtMs`).
 - **Crash-Safe Baseline Initialization**: Fresh installs start uninitialized (`0 / 0 / false`), verified `v2 -> v3` databases with complete records and DataStore import marker promote atomically to baseline version `1` without re-importing CSV, and incomplete or interrupted imports remain uninitialized until verified. Catalog batch upserts preserve cached `coverUrl` values (`COALESCE(incoming.coverUrl, existing.coverUrl)` semantics) on `minSdk = 24+`.
+- **Active-Catalogue Visibility & Dynamic Year Bounds**: Home rails, Discover (browse, FTS4, and LIKE fallback), Facets, and Recommendation candidate queries filter `isActive = 1` while keeping `WatchlistDao`, detail lookup, and `BackupRestoreCoordinator` ID validation unfiltered so user library entries survive deactivation. Recent anime and year facets derive their upper bound dynamically from the repository `Clock` (`year + 1`).
 - **Catalogue Scope Policy**: AniMend is an anime-only discovery and personal-library app covering `TV`, `Movie`, `OVA`, `ONA`, and `Special` entries while excluding non-anime records (`Music`, `PV`, `CM`, promotional material).
 
-### Incremental Catalogue Delta Engine — Phase 2 (Implemented Locally)
+### Incremental Catalogue Delta Engine — Phase 2 (Implemented)
 - **Format (`animend-catalog-delta` v1)**: Streaming JSON package format (`CatalogDeltaStreamParser`, `CatalogDeltaCodec`) with manifest (`format`, `formatVersion`, `packageId`, `packageVersion`, `requiredBaseCatalogVersion`, `targetCatalogVersion`, `minCompatibleAppVersionCode`, `payloadSha256`, `counts`, `releaseNotes`) and `operations` (`inserts`, sparse `patches`, `deactivations`, `relations`).
 - **Validation & Safety**: Two-pass `JsonReader` streaming validation checks format/version, `minCompatibleAppVersionCode`, baseline initialization, canonical sectioned SHA-256 checksum, operation counts, strict relation types, positive non-self IDs, non-null constraints, unknown-field rejection, sequence/staleness rules, and `(packageId, packageVersion)` receipt conflict checks before opening a write transaction.
 - **Transactional Execution (`CatalogDeltaApplier`)**: Coalesces bounded batches inside a single Room SQLite transaction compatible with `minSdk = 24`, preserves cached `coverUrl` values on omitted or explicit-`null` updates, preserves `watchlist_entries` and DataStore preferences, and atomically records `applied_catalog_packages` + `catalog_sync_state`.
 
-### Planned Future Phases (Not Yet Implemented — Incremental Updates Are Not Live Yet)
-- Network package delivery, remote manifest polling, automatic background downloads, and WorkManager scheduling.
-- Audited metadata remediation delta packages (`r1+`) and non-anime entry exclusion/tombstone (`isActive = false`) filtering across Home, Discover, Search, and Recommendations.
+### Remote Manifest & Streaming HTTP Delta Downloader — Phase C (Implemented)
+- **Public Release Configuration (`CatalogReleaseConfig`)**: Single configuration class targeting `Realhalimhote/Animend-2.0` (`https://api.github.com/`) with no embedded tokens or secrets, bounded timeouts (`10s` connect / `20s` read & write), `512 KiB` manifest limit, and configurable `16 MiB` package size ceiling.
+- **Manifest Contract (`animend-catalog-manifest` v1)**:
+  - Top-level fields: `format` (`"animend-catalog-manifest"`), `manifestVersion` (`1`), `latestCatalogSequence`, optional `publishedAt`, `releaseTag`, `notes`, and `packages` array.
+  - Per-package fields: `packageId`, `packageVersion`, `deltaFormat` (`"animend-catalog-delta"`), `deltaFormatVersion` (`1`), `requiredBaseSequence`, `targetSequence`, `minAppVersionCode`, `maxAppVersionCode` (nullable), `assetName` (safe filename without path segments), `downloadUrl` (`https://`), `sizeBytes`, and `sha256` (64-hex SHA-256 of the downloaded delta file bytes).
+- **Release Asset Discovery (`GitHubCatalogReleaseClient`)**: Queries `GET /repos/{owner}/{repo}/releases?per_page=10`, skips drafts/prereleases, locates the newest release containing `animend-catalog-manifest.json` without hardcoding release tags or delta filenames, downloads the bounded manifest, and verifies the matching delta asset (`assetName` + `size`) exists on that release.
+- **Streaming Verification (`StreamingCatalogDownloader` + `CatalogUpdateCoordinator`)**:
+  - Streams response bytes directly to a confined `.delta.tmp` file using an `8 KiB` buffer while computing SHA-256 on the fly (never buffering the package in memory).
+  - Enforces `Content-Length`, `sizeBytes`, and `maxPackageBytes`, checks for truncated/interrupted streams, verifies the file SHA-256, runs `CatalogDeltaStreamParser.validateStream(...)` plus sequence/app-version checks, deletes invalid temporary files on any failure, atomically promotes verified packages to `.delta.json` while pruning obsolete cached copies, and hands verified files to `CatalogDeltaApplier.applyFromFile(...)` through `AnimeRepository`.
+
+### Automatic Catalogue Updates, Pull-to-Refresh & Orchestration — Phase D (Implemented)
+- **WorkManager Background Scheduling (`CatalogUpdateScheduler` + `CatalogUpdateWorker`)**:
+  - `AniMendApplication` provides a custom `WorkManager` `Configuration` injecting `CatalogUpdateWorker.Factory` (default startup initializer removed via `AndroidManifest.xml`).
+  - Strictly gates scheduling behind `AnimeRepository.isBaselineVerifiedComplete()` inside `MainGateViewModel` without blocking startup or onboarding.
+  - Enqueues a unique 24-hour periodic job (`animend_catalog_periodic_update`, `ExistingPeriodicWorkPolicy.KEEP`, `NetworkType.CONNECTED`, `requiresBatteryNotLow = true`, exponential backoff) plus a unique one-time first-launch check (`animend_catalog_first_launch_update`, `ExistingWorkPolicy.KEEP`, `NetworkType.CONNECTED`) guarded by device-local DataStore scheduling flags (`firstLaunchCatalogUpdateEnqueued`, `periodicCatalogUpdateScheduled`) so normal restarts never re-enqueue duplicate work.
+  - `CatalogUpdateWorker` classifies transient connectivity/stream/5xx/408/429 errors as bounded `Result.retry()` (up to 3 attempts) and unsupported manifests, incompatible app versions, checksum mismatches, invalid delta payloads, sequence mismatches, or unready baselines as permanent `Result.failure()`.
+- **Discover Pull-to-Refresh (`DiscoverScreen` + `DiscoverViewModel`)**:
+  - Wraps the Discover grid and empty-results container in Material 3 `PullToRefreshBox`, prevents duplicate simultaneous manual refreshes, surfaces concise non-blocking feedback banners (`Updated`, `Already up to date`, or concise error), and keeps offline browsing/search interactive if sync fails.
+- **End-to-End Serialization & Reactive UI (`CatalogUpdateCoordinator` + `AnimeRepository.catalogRevision`)**:
+  - `CatalogUpdateCoordinator.updateMutex` serializes check/download/verify/apply end-to-end across background workers and manual pull-to-refresh.
+  - Mutating delta applications increment `AnimeRepository.catalogRevision`, immediately refreshing active `DiscoverViewModel` items/facets, `HomeViewModel` recommendations/rails, `DetailsViewModel` detail/similar recommendations, and `ProfileViewModel` facet state while strictly enforcing official `Rx` / `Rx - %` / `Rx - Hentai` explicit classification filtering and preserving personal `watchlist_entries` and `UserPreferences`.
+
+### Planned Future Phases (Not Yet Implemented)
+- Provider-verified metadata remediation and automated delta package publishing pipeline (awaiting completion of the separate `cedya77/anime-offline-database` provider audit).
 - Structured franchise relation-graph integration in `RecommendationEngine`.
+

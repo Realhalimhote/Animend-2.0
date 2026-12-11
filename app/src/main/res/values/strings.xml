@@ -36,6 +36,9 @@
     <string name="discover_clear_filters">Clear All</string>
     <string name="discover_empty_title">No matching anime found</string>
     <string name="discover_empty_subtitle">Adjust your search query or loosen active genre, theme, or year filters.</string>
+    <string name="discover_searching_catalog">Searching catalog…</string>
+    <string name="discover_reset_search_filters">Reset Search &amp; Filters</string>
+    <string name="discover_refresh_dismiss_cd">Dismiss update status</string>
 
     <string name="details_synopsis">Synopsis</string>
     <string name="details_information">Catalog Information</string>

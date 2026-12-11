@@ -198,9 +198,12 @@ class ProfileViewModel(
 
     init {
         viewModelScope.launch {
-            repository.userPreferences
-                .map { it.includeExplicitContent == true }
-                .distinctUntilChanged()
+            combine(
+                repository.userPreferences
+                    .map { it.includeExplicitContent == true }
+                    .distinctUntilChanged(),
+                repository.catalogRevision
+            ) { includeExplicit, _ -> includeExplicit }
                 .collect { includeExplicit ->
                     facetsState.value = repository.getCatalogFacets(includeExplicit = includeExplicit)
                 }

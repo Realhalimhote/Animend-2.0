@@ -3,6 +3,7 @@ package com.example.di
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.example.data.catalog.remote.CatalogUpdateScheduler
 import com.example.data.local.AniMendDatabase
 import com.example.data.preferences.UserPreferencesManager
 import com.example.data.remote.AndroidConnectivityMonitor
@@ -26,6 +27,11 @@ class AppContainer(context: Context) {
         jikanApiService = jikanApiService,
         connectivityMonitor = connectivityMonitor,
         artworkBatchService = artworkBatchService
+    )
+    val catalogUpdateScheduler: CatalogUpdateScheduler = CatalogUpdateScheduler(
+        context = appContext,
+        repository = repository,
+        preferencesManager = preferencesManager
     )
 }
 
