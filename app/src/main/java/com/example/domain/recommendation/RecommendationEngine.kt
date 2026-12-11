@@ -443,7 +443,7 @@ open class RecommendationEngine(
                 SELECT animeId, title, englishTitle, japaneseTitle, synopsis, type, year, score, rank,
                        popularity, genresCsv, themesCsv, demographicsCsv, studiosCsv, coverUrl
                 FROM anime
-                WHERE score IS NOT NULL AND score >= 6.5$explicitClause
+                WHERE isActive = 1 AND score IS NOT NULL AND score >= 6.5$explicitClause
                   AND (
                 """.trimIndent()
             )
@@ -592,7 +592,7 @@ open class RecommendationEngine(
         }
 
         val whereBody = buildString {
-            append("WHERE animeId != ?")
+            append("WHERE animeId != ? AND isActive = 1")
             append(excludedClause)
             append(explicitFilter)
             append(" AND (")

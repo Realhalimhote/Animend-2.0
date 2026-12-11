@@ -64,7 +64,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.time.Clock
+import java.util.Calendar
 import java.util.Collections
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -361,8 +363,11 @@ class AnimeRepository(
         animeDao.observeTopRatedAnime(limit, includeExplicit).map { list -> list.map { it.toDomain() } }
 
     fun observeRecentAnime(limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummary>> =
-        animeDao.observeRecentAnime(maxYear = 2026, limit = limit, includeExplicit = includeExplicit)
-            .map { list -> list.map { it.toDomain() } }
+        animeDao.observeRecentAnime(
+            maxYear = currentMaxCatalogYear(),
+            limit = limit,
+            includeExplicit = includeExplicit
+        ).map { list -> list.map { it.toDomain() } }
 
     fun observeByGenre(
         genre: String,
@@ -411,6 +416,12 @@ class AnimeRepository(
     }
 
     fun currentTimeMillis(): Long = clock.millis()
+
+    private fun currentMaxCatalogYear(): Int {
+        val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        calendar.timeInMillis = clock.millis()
+        return calendar.get(Calendar.YEAR) + 1
+    }
 
     fun resurfaceBucketFor(nowMs: Long = clock.millis()): Long =
         recommendationEngine.currentResurfaceBucket(nowMs)
@@ -610,7 +621,7 @@ class AnimeRepository(
             .sorted()
 
         val types = animeDao.getDistinctTypes()
-        val years = animeDao.getDistinctYears()
+        val years = animeDao.getDistinctYears(maxYear = currentMaxCatalogYear())
 
         CatalogFacets(
             genres = genres,

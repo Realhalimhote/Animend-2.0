@@ -181,7 +181,8 @@ interface AnimeDao {
         SELECT animeId, title, englishTitle, japaneseTitle, type, year, score, rank, popularity,
                genresCsv, themesCsv, studiosCsv, coverUrl
         FROM anime
-        WHERE popularity IS NOT NULL AND popularity > 0
+        WHERE isActive = 1
+          AND popularity IS NOT NULL AND popularity > 0
           AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY popularity ASC
@@ -195,7 +196,8 @@ interface AnimeDao {
         SELECT animeId, title, englishTitle, japaneseTitle, type, year, score, rank, popularity,
                genresCsv, themesCsv, studiosCsv, coverUrl
         FROM anime
-        WHERE score IS NOT NULL AND scoredBy IS NOT NULL AND scoredBy >= 5000
+        WHERE isActive = 1
+          AND score IS NOT NULL AND scoredBy IS NOT NULL AND scoredBy >= 5000
           AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY score DESC, scoredBy DESC
@@ -209,21 +211,23 @@ interface AnimeDao {
         SELECT animeId, title, englishTitle, japaneseTitle, type, year, score, rank, popularity,
                genresCsv, themesCsv, studiosCsv, coverUrl
         FROM anime
-        WHERE year IS NOT NULL AND year <= :maxYear AND popularity IS NOT NULL AND popularity > 0
+        WHERE isActive = 1
+          AND year IS NOT NULL AND year <= :maxYear AND popularity IS NOT NULL AND popularity > 0
           AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY year DESC, popularity ASC
         LIMIT :limit
         """
     )
-    fun observeRecentAnime(maxYear: Int = 2026, limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummaryTuple>>
+    fun observeRecentAnime(maxYear: Int, limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummaryTuple>>
 
     @Query(
         """
         SELECT animeId, title, englishTitle, japaneseTitle, type, year, score, rank, popularity,
                genresCsv, themesCsv, studiosCsv, coverUrl
         FROM anime
-        WHERE genresToken LIKE '%|' || :genre || '|%'
+        WHERE isActive = 1
+          AND genresToken LIKE '%|' || :genre || '|%'
           AND score IS NOT NULL
           AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
@@ -238,7 +242,8 @@ interface AnimeDao {
         SELECT animeId, title, englishTitle, japaneseTitle, type, year, score, rank, popularity,
                genresCsv, themesCsv, studiosCsv, coverUrl
         FROM anime
-        WHERE rank IS NOT NULL AND rank BETWEEN 150 AND 2500
+        WHERE isActive = 1
+          AND rank IS NOT NULL AND rank BETWEEN 150 AND 2500
           AND (:includeExplicit = 1 OR ((rating IS NULL OR LOWER(TRIM(rating)) != 'rx - hentai')
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
         ORDER BY score DESC, members DESC
@@ -256,23 +261,23 @@ interface AnimeDao {
     @RawQuery
     suspend fun queryRecommendationCandidates(query: SupportSQLiteQuery): List<AnimeCandidateTuple>
 
-    @Query("SELECT DISTINCT genresCsv FROM anime WHERE genresCsv != ''")
+    @Query("SELECT DISTINCT genresCsv FROM anime WHERE isActive = 1 AND genresCsv != ''")
     suspend fun getAllGenresCsv(): List<String>
 
-    @Query("SELECT DISTINCT themesCsv FROM anime WHERE themesCsv != ''")
+    @Query("SELECT DISTINCT themesCsv FROM anime WHERE isActive = 1 AND themesCsv != ''")
     suspend fun getAllThemesCsv(): List<String>
 
-    @Query("SELECT DISTINCT demographicsCsv FROM anime WHERE demographicsCsv != ''")
+    @Query("SELECT DISTINCT demographicsCsv FROM anime WHERE isActive = 1 AND demographicsCsv != ''")
     suspend fun getAllDemographicsCsv(): List<String>
 
-    @Query("SELECT studiosCsv FROM anime WHERE studiosCsv != ''")
+    @Query("SELECT studiosCsv FROM anime WHERE isActive = 1 AND studiosCsv != ''")
     suspend fun getAllStudiosCsv(): List<String>
 
-    @Query("SELECT DISTINCT type FROM anime WHERE type IS NOT NULL AND type != '' ORDER BY type ASC")
+    @Query("SELECT DISTINCT type FROM anime WHERE isActive = 1 AND type IS NOT NULL AND type != '' ORDER BY type ASC")
     suspend fun getDistinctTypes(): List<String>
 
-    @Query("SELECT DISTINCT year FROM anime WHERE year IS NOT NULL AND year BETWEEN 1960 AND 2027 ORDER BY year DESC")
-    suspend fun getDistinctYears(): List<Int>
+    @Query("SELECT DISTINCT year FROM anime WHERE isActive = 1 AND year IS NOT NULL AND year BETWEEN 1960 AND :maxYear ORDER BY year DESC")
+    suspend fun getDistinctYears(maxYear: Int): List<Int>
 
     @Query("SELECT animeId FROM anime WHERE animeId IN (:ids)")
     suspend fun getExistingAnimeIds(ids: List<Int>): List<Int>

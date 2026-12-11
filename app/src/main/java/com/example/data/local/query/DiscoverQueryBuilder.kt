@@ -173,6 +173,8 @@ object DiscoverQueryBuilder {
         args: MutableList<Any>,
         tableAlias: String
     ) {
+        whereClauses.add("${tableAlias}isActive = 1")
+
         criteria.genres.forEach { genre ->
             whereClauses.add("${tableAlias}genresToken LIKE ?")
             args.add("%|$genre|%")
