@@ -2,21 +2,29 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.catalog.remote.CatalogUpdateSyncResult
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.AnimeSummary
+import com.example.domain.model.FilterCriteria
+import com.example.domain.model.SortOption
 import com.example.domain.model.UserPreferences
 import com.example.domain.model.WatchStatus
 import com.example.domain.model.WatchlistItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class HomeUiState(
@@ -29,7 +37,15 @@ data class HomeUiState(
     val selectedGenre: String = DEFAULT_SPOTLIGHT_GENRES.first(),
     val genreSpotlightAnime: List<AnimeSummary> = emptyList(),
     val continueExploring: List<AnimeSummary> = emptyList(),
-    val hasTasteSignals: Boolean = false
+    val hasTasteSignals: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val refreshFeedback: CatalogRefreshFeedback? = null,
+    val isSearchActive: Boolean = false,
+    val searchQuery: String = "",
+    val isSearching: Boolean = false,
+    val isLoadingMoreSearch: Boolean = false,
+    val hasMoreSearchResults: Boolean = false,
+    val searchResults: List<AnimeSummary> = emptyList()
 ) {
     companion object {
         val DEFAULT_SPOTLIGHT_GENRES = listOf(
@@ -47,13 +63,23 @@ data class HomeUiState(
     }
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class HomeViewModel(
     private val repository: AnimeRepository
 ) : ViewModel() {
 
     private val selectedGenre = MutableStateFlow(HomeUiState.DEFAULT_SPOTLIGHT_GENRES.first())
     private val recommendedState = MutableStateFlow<List<AnimeSummary>>(emptyList())
+    private val refreshState = MutableStateFlow(RefreshSlice())
+    private val searchState = MutableStateFlow(SearchSlice())
+    private val searchQueryFlow = MutableStateFlow("")
+    private var searchJob: Job? = null
+    @Volatile
+    private var refreshInFlight: Boolean = false
+    @Volatile
+    private var currentSearchPage: Int = 0
+    @Volatile
+    private var lastSearchSignature: Triple<String, Boolean, Long>? = null
 
     private val includeExplicitFlow = repository.userPreferences
         .map { it.includeExplicitContent == true }
@@ -81,64 +107,78 @@ class HomeViewModel(
         repository.observeContinueExploring(16, includeExplicit = includeExplicit)
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(
+    private val railsSliceFlow = combine(
         recommendedState,
         popularFlow,
         topRatedFlow,
         recentFlow,
-        selectedGenre,
+        selectedGenre
+    ) { recommended, popular, topRated, recent, genre ->
+        RailsSlice(
+            recommended = recommended,
+            popular = popular,
+            topRated = topRated,
+            recent = recent,
+            selectedGenre = genre
+        )
+    }
+
+    private val extraRailsFlow = combine(
         genreSpotlightFlow,
         continueExploringFlow,
         repository.userPreferences,
-        repository.observeWatchlistItems(),
+        repository.observeWatchlistItems()
+    ) { genreList, continueList, prefs, watchlist ->
+        ExtraRailsSlice(
+            genreList = genreList,
+            continueList = continueList,
+            prefs = prefs,
+            watchlist = watchlist
+        )
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        railsSliceFlow,
+        extraRailsFlow,
+        refreshState,
+        searchState,
         repository.coverUpdates
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val recommended = values[0] as List<AnimeSummary>
-        @Suppress("UNCHECKED_CAST")
-        val popular = values[1] as List<AnimeSummary>
-        @Suppress("UNCHECKED_CAST")
-        val topRated = values[2] as List<AnimeSummary>
-        @Suppress("UNCHECKED_CAST")
-        val recent = values[3] as List<AnimeSummary>
-        val genre = values[4] as String
-        @Suppress("UNCHECKED_CAST")
-        val genreList = values[5] as List<AnimeSummary>
-        @Suppress("UNCHECKED_CAST")
-        val continueList = values[6] as List<AnimeSummary>
-        val prefs = values[7] as com.example.domain.model.UserPreferences
-        @Suppress("UNCHECKED_CAST")
-        val watchlist = values[8] as List<com.example.domain.model.WatchlistItem>
-        @Suppress("UNCHECKED_CAST")
-        val coverUpdates = values[9] as Map<Int, String>
+    ) { rails, extra, refresh, search, coverUpdates ->
+        val hasSignals = extra.prefs.preferredGenres.isNotEmpty() ||
+            extra.prefs.preferredThemes.isNotEmpty() ||
+            extra.watchlist.isNotEmpty()
 
-        val hasSignals = prefs.preferredGenres.isNotEmpty() ||
-            prefs.preferredThemes.isNotEmpty() ||
-            watchlist.isNotEmpty()
-
-        val featuredAnime = recommended.firstOrNull() ?: topRated.firstOrNull()
+        val featuredAnime = rails.recommended.firstOrNull() ?: rails.topRated.firstOrNull()
         val featuredId = featuredAnime?.animeId
-        val deduplicatedRecommended = if (recommended.isNotEmpty()) {
-            if (featuredId != null) recommended.filterNot { it.animeId == featuredId } else recommended
+        val deduplicatedRecommended = if (rails.recommended.isNotEmpty()) {
+            if (featuredId != null) rails.recommended.filterNot { it.animeId == featuredId } else rails.recommended
         } else {
             if (featuredId != null) {
-                topRated.filterNot { it.animeId == featuredId }.take(12)
+                rails.topRated.filterNot { it.animeId == featuredId }.take(12)
             } else {
-                topRated.take(12)
+                rails.topRated.take(12)
             }
         }
 
         HomeUiState(
             featured = featuredAnime?.withCoverUpdate(coverUpdates),
             recommended = deduplicatedRecommended.withCoverUpdates(coverUpdates),
-            popular = popular.withCoverUpdates(coverUpdates),
-            topRated = topRated.withCoverUpdates(coverUpdates),
-            recent = recent.withCoverUpdates(coverUpdates),
+            popular = rails.popular.withCoverUpdates(coverUpdates),
+            topRated = rails.topRated.withCoverUpdates(coverUpdates),
+            recent = rails.recent.withCoverUpdates(coverUpdates),
             spotlightGenres = HomeUiState.DEFAULT_SPOTLIGHT_GENRES,
-            selectedGenre = genre,
-            genreSpotlightAnime = genreList.withCoverUpdates(coverUpdates),
-            continueExploring = continueList.withCoverUpdates(coverUpdates),
-            hasTasteSignals = hasSignals
+            selectedGenre = rails.selectedGenre,
+            genreSpotlightAnime = extra.genreList.withCoverUpdates(coverUpdates),
+            continueExploring = extra.continueList.withCoverUpdates(coverUpdates),
+            hasTasteSignals = hasSignals,
+            isRefreshing = refresh.isRefreshing,
+            refreshFeedback = refresh.feedback,
+            isSearchActive = search.isSearchActive,
+            searchQuery = search.query,
+            isSearching = search.isSearching,
+            isLoadingMoreSearch = search.isLoadingMore,
+            hasMoreSearchResults = search.hasMore,
+            searchResults = search.results.withCoverUpdates(coverUpdates)
         )
     }.stateIn(
         scope = viewModelScope,
@@ -146,10 +186,237 @@ class HomeViewModel(
         initialValue = HomeUiState()
     )
 
+    init {
+        viewModelScope.launch {
+            combine(
+                repository.userPreferences,
+                repository.observeWatchlistItems(),
+                repository.catalogRevision
+            ) { prefs, watchlist, revision ->
+                Triple(buildTasteKey(prefs, watchlist, revision), prefs, watchlist)
+            }
+                .distinctUntilChangedBy { it.first }
+                .collect { (_, prefs, watchlist) ->
+                    recommendedState.value = repository.getPersonalizedHomeAnime(prefs, watchlist)
+                }
+        }
+
+        viewModelScope.launch {
+            combine(
+                searchQueryFlow.debounce(SEARCH_DEBOUNCE_MS),
+                includeExplicitFlow,
+                repository.catalogRevision
+            ) { query, includeExplicit, revision ->
+                Triple(query.trim(), includeExplicit, revision)
+            }
+                .distinctUntilChanged()
+                .collect { (trimmedQuery, includeExplicit, revision) ->
+                    if (trimmedQuery.isEmpty()) {
+                        searchJob?.cancel()
+                        currentSearchPage = 0
+                        lastSearchSignature = null
+                        searchState.update {
+                            it.copy(
+                                isSearching = false,
+                                isLoadingMore = false,
+                                hasMore = false,
+                                results = emptyList()
+                            )
+                        }
+                    } else {
+                        val sig = Triple(trimmedQuery, includeExplicit, revision)
+                        if (lastSearchSignature != sig) {
+                            runHomeSearchFirstPage(trimmedQuery, includeExplicit, sig)
+                        }
+                    }
+                }
+        }
+    }
+
+    fun selectGenre(genre: String) {
+        selectedGenre.value = genre
+    }
+
+    fun requestCoverIfVisible(animeId: Int) {
+        viewModelScope.launch {
+            repository.fetchCoverIfMissing(animeId)
+        }
+    }
+
+    fun refreshCatalog() {
+        if (refreshInFlight || refreshState.value.isRefreshing) return
+        refreshInFlight = true
+        refreshState.update { it.copy(isRefreshing = true) }
+
+        viewModelScope.launch {
+            try {
+                val result = repository.syncCatalogUpdateOnce()
+                if (result is CatalogUpdateSyncResult.Applied) {
+                    val query = searchState.value.query.trim()
+                    if (searchState.value.isSearchActive && query.isNotEmpty()) {
+                        val includeExplicit = repository.getCurrentIncludeExplicitContent()
+                        val rev = repository.catalogRevision.value
+                        val sig = Triple(query, includeExplicit, rev)
+                        runHomeSearchFirstPage(query, includeExplicit, sig).join()
+                    }
+                }
+                refreshState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        feedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
+                    )
+                }
+            } catch (ce: CancellationException) {
+                refreshState.update { it.copy(isRefreshing = false) }
+                throw ce
+            } catch (_: Exception) {
+                refreshState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        feedback = CatalogRefreshFeedbackMapper.unexpectedError()
+                    )
+                }
+            } finally {
+                refreshInFlight = false
+            }
+        }
+    }
+
+    fun dismissRefreshFeedback() {
+        refreshState.update { it.copy(feedback = null) }
+    }
+
+    fun activateSearch() {
+        searchState.update { it.copy(isSearchActive = true) }
+    }
+
+    fun updateSearchQuery(query: String) {
+        searchQueryFlow.value = query
+        searchState.update { current ->
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) {
+                searchJob?.cancel()
+                currentSearchPage = 0
+                lastSearchSignature = null
+                current.copy(
+                    isSearchActive = true,
+                    query = query,
+                    isSearching = false,
+                    isLoadingMore = false,
+                    hasMore = false,
+                    results = emptyList()
+                )
+            } else {
+                current.copy(
+                    isSearchActive = true,
+                    query = query,
+                    isSearching = true
+                )
+            }
+        }
+    }
+
+    fun clearSearchQuery() {
+        searchJob?.cancel()
+        searchQueryFlow.value = ""
+        currentSearchPage = 0
+        lastSearchSignature = null
+        searchState.update {
+            it.copy(
+                isSearchActive = true,
+                query = "",
+                isSearching = false,
+                isLoadingMore = false,
+                hasMore = false,
+                results = emptyList()
+            )
+        }
+    }
+
+    fun exitSearch() {
+        searchJob?.cancel()
+        searchQueryFlow.value = ""
+        currentSearchPage = 0
+        lastSearchSignature = null
+        searchState.value = SearchSlice()
+    }
+
+    fun loadNextSearchPage() {
+        val current = searchState.value
+        val trimmed = current.query.trim()
+        if (!current.isSearchActive || trimmed.isEmpty() ||
+            current.isSearching || current.isLoadingMore || !current.hasMore
+        ) {
+            return
+        }
+        val nextPage = currentSearchPage + 1
+        searchState.update { it.copy(isLoadingMore = true) }
+        viewModelScope.launch {
+            val includeExplicit = repository.getCurrentIncludeExplicitContent()
+            val pageItems = repository.discoverAnimePaged(
+                criteria = FilterCriteria(
+                    query = trimmed,
+                    sortBy = SortOption.POPULARITY,
+                    includeExplicitContent = includeExplicit
+                ),
+                page = nextPage,
+                pageSize = SEARCH_PAGE_SIZE
+            )
+            currentSearchPage = nextPage
+            searchState.update { state ->
+                if (state.query.trim() != trimmed) {
+                    state
+                } else {
+                    state.copy(
+                        results = (state.results + pageItems).distinctBy { it.animeId },
+                        isLoadingMore = false,
+                        hasMore = pageItems.size >= SEARCH_PAGE_SIZE
+                    )
+                }
+            }
+        }
+    }
+
+    private fun runHomeSearchFirstPage(
+        trimmedQuery: String,
+        includeExplicit: Boolean,
+        signature: Triple<String, Boolean, Long>
+    ): Job {
+        searchJob?.cancel()
+        val job = viewModelScope.launch {
+            currentSearchPage = 0
+            searchState.update { it.copy(isSearching = true, isLoadingMore = false) }
+            val results = repository.discoverAnimePaged(
+                criteria = FilterCriteria(
+                    query = trimmedQuery,
+                    sortBy = SortOption.POPULARITY,
+                    includeExplicitContent = includeExplicit
+                ),
+                page = 0,
+                pageSize = SEARCH_PAGE_SIZE
+            )
+            lastSearchSignature = signature
+            searchState.update { state ->
+                if (state.query.trim() != trimmedQuery) {
+                    state
+                } else {
+                    state.copy(
+                        isSearching = false,
+                        isLoadingMore = false,
+                        hasMore = results.size >= SEARCH_PAGE_SIZE,
+                        results = results
+                    )
+                }
+            }
+        }
+        searchJob = job
+        return job
+    }
+
     private fun AnimeSummary.withCoverUpdate(updates: Map<Int, String>): AnimeSummary {
         if (updates.isEmpty()) return this
         val updated = updates[animeId]
-        return if (coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
+        return if (!updated.isNullOrBlank() && coverUrl != updated) {
             copy(coverUrl = updated)
         } else {
             this
@@ -160,6 +427,35 @@ class HomeViewModel(
         if (updates.isEmpty()) return this
         return map { it.withCoverUpdate(updates) }
     }
+
+    private data class RefreshSlice(
+        val isRefreshing: Boolean = false,
+        val feedback: CatalogRefreshFeedback? = null
+    )
+
+    private data class SearchSlice(
+        val isSearchActive: Boolean = false,
+        val query: String = "",
+        val isSearching: Boolean = false,
+        val isLoadingMore: Boolean = false,
+        val hasMore: Boolean = false,
+        val results: List<AnimeSummary> = emptyList()
+    )
+
+    private data class RailsSlice(
+        val recommended: List<AnimeSummary>,
+        val popular: List<AnimeSummary>,
+        val topRated: List<AnimeSummary>,
+        val recent: List<AnimeSummary>,
+        val selectedGenre: String
+    )
+
+    private data class ExtraRailsSlice(
+        val genreList: List<AnimeSummary>,
+        val continueList: List<AnimeSummary>,
+        val prefs: UserPreferences,
+        val watchlist: List<WatchlistItem>
+    )
 
     private data class SeedSignature(
         val animeId: Int,
@@ -197,29 +493,8 @@ class HomeViewModel(
         catalogRevision = catalogRevision
     )
 
-    init {
-        viewModelScope.launch {
-            combine(
-                repository.userPreferences,
-                repository.observeWatchlistItems(),
-                repository.catalogRevision
-            ) { prefs, watchlist, revision ->
-                Triple(buildTasteKey(prefs, watchlist, revision), prefs, watchlist)
-            }
-                .distinctUntilChangedBy { it.first }
-                .collect { (_, prefs, watchlist) ->
-                    recommendedState.value = repository.getPersonalizedHomeAnime(prefs, watchlist)
-                }
-        }
-    }
-
-    fun selectGenre(genre: String) {
-        selectedGenre.value = genre
-    }
-
-    fun requestCoverIfVisible(animeId: Int) {
-        viewModelScope.launch {
-            repository.fetchCoverIfMissing(animeId)
-        }
+    companion object {
+        private const val SEARCH_DEBOUNCE_MS = 220L
+        private const val SEARCH_PAGE_SIZE = 30
     }
 }

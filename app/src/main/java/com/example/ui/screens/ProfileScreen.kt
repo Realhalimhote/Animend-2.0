@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -36,12 +37,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.update.AppReleaseNotes
+import com.example.data.update.AppUpdateStatus
+import com.example.data.update.RemoteAppRelease
 import com.example.ui.components.AnimePosterItem
+import com.example.ui.components.EditorialOutlinedButton
+import com.example.ui.components.EditorialPrimaryButton
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.EditorialSurfaceCard
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.LocalArtworkConnectivity
+import com.example.ui.components.PatchNotesBulletGroup
 import com.example.ui.viewmodel.ProfileUiState
 import java.text.DateFormat
 import java.util.Date
@@ -57,6 +64,12 @@ fun ProfileScreen(
     onAnimeClick: (Int) -> Unit,
     onOpenBackupRestore: () -> Unit,
     onRequestCover: (Int) -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
+    onDownloadUpdate: (RemoteAppRelease) -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
+    onCancelDownload: () -> Unit = {},
+    onOpenInstallPermissionSettings: () -> Unit = {},
+    onOpenPatchNotes: (AppReleaseNotes?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val connectivity = LocalArtworkConnectivity.current
@@ -316,6 +329,19 @@ fun ProfileScreen(
             HairlineDivider()
         }
 
+        item(key = "app_updates_section") {
+            AppUpdatesSection(
+                uiState = uiState,
+                onCheckForUpdates = onCheckForUpdates,
+                onDownloadUpdate = onDownloadUpdate,
+                onInstallUpdate = onInstallUpdate,
+                onCancelDownload = onCancelDownload,
+                onOpenInstallPermissionSettings = onOpenInstallPermissionSettings,
+                onOpenPatchNotes = onOpenPatchNotes
+            )
+            HairlineDivider()
+        }
+
         if (uiState.favouriteAnime.isNotEmpty()) {
             item(key = "favourites_rail") {
                 Spacer(modifier = Modifier.height(20.dp))
@@ -464,6 +490,293 @@ fun ProfileScreen(
             }
         }
     }
+}
+
+@Composable
+private fun AppUpdatesSection(
+    uiState: ProfileUiState,
+    onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: (RemoteAppRelease) -> Unit,
+    onInstallUpdate: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onOpenInstallPermissionSettings: () -> Unit,
+    onOpenPatchNotes: (AppReleaseNotes?) -> Unit
+) {
+    val appUpdate = uiState.appUpdate
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        EditorialSectionHeader(
+            kicker = stringResource(R.string.profile_updates_kicker),
+            title = stringResource(R.string.profile_updates_title)
+        )
+        EditorialSurfaceCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("profile_app_updates_card")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Installed: v${appUpdate.currentVersionName}",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.testTag("profile_installed_version_text")
+                        )
+                        Text(
+                            text = "Build ${appUpdate.currentVersionCode}" +
+                                if (appUpdate.lastCheckedAtMs > 0L) {
+                                    val checkedStr = DateFormat.getDateTimeInstance(
+                                        DateFormat.MEDIUM,
+                                        DateFormat.SHORT
+                                    ).format(Date(appUpdate.lastCheckedAtMs))
+                                    " · Checked $checkedStr"
+                                } else {
+                                    ""
+                                },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    EditorialOutlinedButton(
+                        text = stringResource(R.string.profile_view_patch_notes),
+                        onClick = { onOpenPatchNotes(null) },
+                        modifier = Modifier.testTag("profile_whats_new_button")
+                    )
+                }
+
+                when (val status = appUpdate.status) {
+                    AppUpdateStatus.Idle -> {
+                        EditorialPrimaryButton(
+                            text = stringResource(R.string.profile_check_updates),
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_check_updates_button")
+                        )
+                    }
+
+                    AppUpdateStatus.Checking -> {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.outline
+                        )
+                        Text(
+                            text = "Checking GitHub Releases for a signed APK update…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    is AppUpdateStatus.UpToDate -> {
+                        Text(
+                            text = "AniMend v${appUpdate.currentVersionName} is up to date.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("profile_up_to_date_text")
+                        )
+                        EditorialOutlinedButton(
+                            text = stringResource(R.string.profile_check_updates),
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_check_updates_button")
+                        )
+                    }
+
+                    is AppUpdateStatus.Available -> {
+                        AvailableReleaseNotesBlock(release = status.release)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EditorialPrimaryButton(
+                                text = stringResource(R.string.profile_download_update),
+                                onClick = { onDownloadUpdate(status.release) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("profile_download_update_button")
+                            )
+                            EditorialOutlinedButton(
+                                text = "Release Notes",
+                                onClick = { onOpenPatchNotes(status.release.releaseNotes) },
+                                modifier = Modifier.testTag("profile_remote_notes_button")
+                            )
+                        }
+                    }
+
+                    is AppUpdateStatus.Downloading -> {
+                        val total = status.totalBytes
+                        Text(
+                            text = "Downloading AniMend v${status.release.versionName} " +
+                                "(${formatMegabytes(status.bytesDownloaded)}" +
+                                (if (total > 0L) " / ${formatMegabytes(total)}" else "") + ")",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.testTag("profile_download_progress_text")
+                        )
+                        if (total > 0L) {
+                            val fraction = (status.bytesDownloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.outline
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                        EditorialOutlinedButton(
+                            text = stringResource(R.string.profile_cancel_download),
+                            onClick = onCancelDownload,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_cancel_download_button")
+                        )
+                    }
+
+                    is AppUpdateStatus.Verifying -> {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.outline
+                        )
+                        Text(
+                            text = "Verifying SHA-256 checksum and signing certificate…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    is AppUpdateStatus.ReadyToInstall -> {
+                        Text(
+                            text = "Verified AniMend v${status.release.versionName} (Build ${status.release.versionCode}) ready to install.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("profile_ready_install_text")
+                        )
+                        EditorialPrimaryButton(
+                            text = stringResource(R.string.profile_install_update),
+                            onClick = onInstallUpdate,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_install_update_button")
+                        )
+                    }
+
+                    is AppUpdateStatus.PermissionRequired -> {
+                        Text(
+                            text = status.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("profile_install_permission_text")
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EditorialPrimaryButton(
+                                text = stringResource(R.string.profile_allow_installs),
+                                onClick = onOpenInstallPermissionSettings,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("profile_allow_installs_button")
+                            )
+                            EditorialOutlinedButton(
+                                text = stringResource(R.string.profile_install_update),
+                                onClick = onInstallUpdate,
+                                accentBorder = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("profile_install_update_button")
+                            )
+                        }
+                    }
+
+                    is AppUpdateStatus.Error -> {
+                        Text(
+                            text = status.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("profile_update_error_text")
+                        )
+                        val pendingRelease = status.release
+                        if (pendingRelease != null) {
+                            EditorialPrimaryButton(
+                                text = "Retry Download",
+                                onClick = { onDownloadUpdate(pendingRelease) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("profile_retry_update_button")
+                            )
+                        } else {
+                            EditorialOutlinedButton(
+                                text = stringResource(R.string.profile_check_updates),
+                                onClick = onCheckForUpdates,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("profile_check_updates_button")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AvailableReleaseNotesBlock(release: RemoteAppRelease) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Update available: v${release.versionName} (Build ${release.versionCode})" +
+                (release.publishedAt?.take(10)?.let { " · $it" } ?: ""),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.testTag("profile_available_version_text")
+        )
+        val notes = release.releaseNotes
+        if (notes.added.isNotEmpty()) {
+            PatchNotesBulletGroup(label = "ADDED", items = notes.added.take(3))
+        }
+        if (notes.changed.isNotEmpty()) {
+            PatchNotesBulletGroup(label = "CHANGED", items = notes.changed.take(2))
+        }
+        if (notes.fixed.isNotEmpty()) {
+            PatchNotesBulletGroup(label = "FIXED", items = notes.fixed.take(2))
+        }
+    }
+}
+
+private fun formatMegabytes(bytes: Long): String {
+    val mb = bytes.toDouble() / (1024.0 * 1024.0)
+    return String.format(Locale.US, "%.1f MB", mb)
 }
 
 @Composable

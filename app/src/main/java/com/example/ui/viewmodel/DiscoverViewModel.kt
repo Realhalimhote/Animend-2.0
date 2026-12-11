@@ -2,7 +2,6 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.catalog.remote.CatalogUpdateFailure
 import com.example.data.catalog.remote.CatalogUpdateSyncResult
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.AnimeSummary
@@ -22,18 +21,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-enum class CatalogRefreshStatusKind {
-    UPDATED,
-    ALREADY_CURRENT,
-    ERROR
-}
-
-data class CatalogRefreshFeedback(
-    val kind: CatalogRefreshStatusKind,
-    val message: String,
-    val id: Long = System.nanoTime()
-)
 
 data class DiscoverUiState(
     val criteria: FilterCriteria = FilterCriteria(),
@@ -63,7 +50,7 @@ class DiscoverViewModel(
             state.copy(
                 results = state.results.map { item ->
                     val updated = updates[item.animeId]
-                    if (item.coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
+                    if (!updated.isNullOrBlank() && item.coverUrl != updated) {
                         item.copy(coverUrl = updated)
                     } else {
                         item
@@ -145,12 +132,6 @@ class DiscoverViewModel(
                         )
                         lastLoadedSignature = currentCriteria to targetRevision
                         searchJob?.cancel()
-                        val changedCount = result.applyResult.insertedCount + result.applyResult.updatedCount
-                        val feedbackMessage = if (changedCount > 0) {
-                            "Catalogue updated ($changedCount items refreshed)."
-                        } else {
-                            "Catalogue updated to sequence ${result.applyResult.newCatalogVersion}."
-                        }
                         baseState.update { current ->
                             current.copy(
                                 facets = refreshedFacets,
@@ -160,35 +141,18 @@ class DiscoverViewModel(
                                 hasMore = refreshedFirstPage.size >= PAGE_SIZE,
                                 currentPage = 0,
                                 isRefreshing = false,
-                                refreshFeedback = CatalogRefreshFeedback(
-                                    kind = CatalogRefreshStatusKind.UPDATED,
-                                    message = feedbackMessage
-                                )
+                                refreshFeedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
                             )
                         }
                     }
 
                     is CatalogUpdateSyncResult.AlreadyApplied,
-                    is CatalogUpdateSyncResult.NoUpdateAvailable -> {
-                        baseState.update {
-                            it.copy(
-                                isRefreshing = false,
-                                refreshFeedback = CatalogRefreshFeedback(
-                                    kind = CatalogRefreshStatusKind.ALREADY_CURRENT,
-                                    message = "Catalogue is already up to date."
-                                )
-                            )
-                        }
-                    }
-
+                    is CatalogUpdateSyncResult.NoUpdateAvailable,
                     is CatalogUpdateSyncResult.Failed -> {
                         baseState.update {
                             it.copy(
                                 isRefreshing = false,
-                                refreshFeedback = CatalogRefreshFeedback(
-                                    kind = CatalogRefreshStatusKind.ERROR,
-                                    message = formatConciseFailureMessage(result.failure)
-                                )
+                                refreshFeedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
                             )
                         }
                     }
@@ -200,10 +164,7 @@ class DiscoverViewModel(
                 baseState.update {
                     it.copy(
                         isRefreshing = false,
-                        refreshFeedback = CatalogRefreshFeedback(
-                            kind = CatalogRefreshStatusKind.ERROR,
-                            message = "Unable to refresh catalogue right now."
-                        )
+                        refreshFeedback = CatalogRefreshFeedbackMapper.unexpectedError()
                     )
                 }
             } finally {
@@ -335,24 +296,6 @@ class DiscoverViewModel(
                 )
             }
         }
-    }
-
-    private fun formatConciseFailureMessage(failure: CatalogUpdateFailure): String = when (failure) {
-        is CatalogUpdateFailure.NetworkUnavailable ->
-            "Offline. Connect to the internet to check for catalogue updates."
-        is CatalogUpdateFailure.HttpFailure ->
-            "Catalogue server returned HTTP ${failure.httpCode}. Try again later."
-        is CatalogUpdateFailure.DownloadInterrupted ->
-            "Update download interrupted. Pull to refresh to try again."
-        is CatalogUpdateFailure.IncompatibleAppVersion ->
-            "A newer AniMend app version is needed for this catalogue update."
-        is CatalogUpdateFailure.UnsupportedManifest,
-        is CatalogUpdateFailure.InvalidPackageMetadata,
-        is CatalogUpdateFailure.PackageTooLarge,
-        is CatalogUpdateFailure.ChecksumMismatch,
-        is CatalogUpdateFailure.InvalidDeltaPackage,
-        is CatalogUpdateFailure.SequenceMismatch ->
-            "Unable to verify catalogue update. Existing catalogue kept intact."
     }
 
     companion object {

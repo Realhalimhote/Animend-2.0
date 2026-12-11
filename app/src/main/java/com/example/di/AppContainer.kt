@@ -12,6 +12,7 @@ import com.example.data.remote.ArtworkBatchService
 import com.example.data.remote.ConnectivityMonitor
 import com.example.data.remote.JikanApiService
 import com.example.data.repository.AnimeRepository
+import com.example.data.update.AppUpdateCoordinator
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -32,6 +33,11 @@ class AppContainer(context: Context) {
         context = appContext,
         repository = repository,
         preferencesManager = preferencesManager
+    )
+    val appUpdateCoordinator: AppUpdateCoordinator = AppUpdateCoordinator.createDefault(
+        context = appContext,
+        preferencesManager = preferencesManager,
+        connectivityMonitor = connectivityMonitor
     )
 }
 

@@ -2,7 +2,12 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.repository.AnimeRepository
+import com.example.data.update.AppReleaseNotes
+import com.example.data.update.AppUpdateCoordinator
+import com.example.data.update.AppUpdateUiState
+import com.example.data.update.RemoteAppRelease
 import com.example.domain.model.CatalogFacets
 import com.example.domain.model.ProfileStats
 import com.example.domain.model.WatchStatus
@@ -49,7 +54,7 @@ class WatchlistViewModel(
         } else {
             rawItems.map { item ->
                 val updated = updates[item.anime.animeId]
-                if (item.anime.coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
+                if (!updated.isNullOrBlank() && item.anime.coverUrl != updated) {
                     item.copy(anime = item.anime.copy(coverUrl = updated))
                 } else {
                     item
@@ -130,27 +135,39 @@ data class ProfileUiState(
     val favouriteAnime: List<WatchlistItem> = emptyList(),
     val ratedAnime: List<WatchlistItem> = emptyList(),
     val includeExplicitContent: Boolean = false,
-    val lastBackupAtMs: Long? = null
+    val lastBackupAtMs: Long? = null,
+    val appUpdate: AppUpdateUiState = AppUpdateUiState(
+        currentVersionCode = BuildConfig.VERSION_CODE,
+        currentVersionName = BuildConfig.VERSION_NAME
+    )
 )
 
 class ProfileViewModel(
-    private val repository: AnimeRepository
+    private val repository: AnimeRepository,
+    private val appUpdateCoordinator: AppUpdateCoordinator? = null
 ) : ViewModel() {
 
     private val facetsState = MutableStateFlow(CatalogFacets())
+    private val fallbackAppUpdateFlow = MutableStateFlow(
+        AppUpdateUiState(
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            currentVersionName = BuildConfig.VERSION_NAME
+        )
+    )
 
     val uiState: StateFlow<ProfileUiState> = combine(
         repository.userPreferences,
         repository.observeWatchlistItems(),
         facetsState,
-        repository.coverUpdates
-    ) { prefs, rawItems, facets, updates ->
+        repository.coverUpdates,
+        appUpdateCoordinator?.uiState ?: fallbackAppUpdateFlow
+    ) { prefs, rawItems, facets, updates, appUpdate ->
         val items = if (updates.isEmpty()) {
             rawItems
         } else {
             rawItems.map { item ->
                 val updated = updates[item.anime.animeId]
-                if (item.anime.coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
+                if (!updated.isNullOrBlank() && item.anime.coverUrl != updated) {
                     item.copy(anime = item.anime.copy(coverUrl = updated))
                 } else {
                     item
@@ -188,7 +205,8 @@ class ProfileViewModel(
             favouriteAnime = favourites,
             ratedAnime = rated,
             includeExplicitContent = prefs.includeExplicitContent == true,
-            lastBackupAtMs = prefs.lastBackupAtMs
+            lastBackupAtMs = prefs.lastBackupAtMs,
+            appUpdate = appUpdate
         )
     }.stateIn(
         scope = viewModelScope,
@@ -232,5 +250,31 @@ class ProfileViewModel(
         viewModelScope.launch {
             repository.fetchCoverIfMissing(animeId)
         }
+    }
+
+    fun checkForAppUpdates() {
+        viewModelScope.launch {
+            appUpdateCoordinator?.checkForUpdates(force = true)
+        }
+    }
+
+    fun downloadAppUpdate(release: RemoteAppRelease) {
+        appUpdateCoordinator?.startUpdateDownload(release)
+    }
+
+    fun installReadyAppUpdate() {
+        appUpdateCoordinator?.installReadyUpdate()
+    }
+
+    fun cancelAppUpdateDownload() {
+        appUpdateCoordinator?.cancelDownload()
+    }
+
+    fun openInstallPermissionSettings() {
+        appUpdateCoordinator?.openInstallPermissionSettings()
+    }
+
+    fun openPatchNotes(notes: AppReleaseNotes? = null) {
+        appUpdateCoordinator?.openWhatsNew(notes)
     }
 }

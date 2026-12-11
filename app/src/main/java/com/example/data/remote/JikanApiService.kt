@@ -69,9 +69,12 @@ object CoverUrlUtils {
         return canonicalUrl
     }
 
-    fun selectBestCoverUrl(response: JikanAnimeResponse?): String? {
-        val images = response?.data?.images ?: return null
-        val candidates = listOf(
+    fun selectBestCoverUrl(response: JikanAnimeResponse?): String? =
+        selectCoverCandidates(response).firstOrNull()
+
+    fun selectCoverCandidates(response: JikanAnimeResponse?): List<String> {
+        val images = response?.data?.images ?: return emptyList()
+        val rawCandidates = listOf(
             images.jpg?.largeImageUrl,
             images.jpg?.imageUrl,
             images.webp?.largeImageUrl,
@@ -79,7 +82,7 @@ object CoverUrlUtils {
             images.jpg?.smallImageUrl,
             images.webp?.smallImageUrl
         )
-        return candidates.firstNotNullOfOrNull { normalizeCoverUrl(it) }
+        return rawCandidates.mapNotNull { normalizeCoverUrl(it) }.distinct()
     }
 }
 

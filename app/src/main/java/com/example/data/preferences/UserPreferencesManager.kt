@@ -55,6 +55,10 @@ class UserPreferencesManager internal constructor(
         val LAST_DROPPED_WINDOW = longPreferencesKey("last_dropped_window")
         val FIRST_LAUNCH_CATALOG_UPDATE_ENQUEUED = booleanPreferencesKey("first_launch_catalog_update_enqueued")
         val PERIODIC_CATALOG_UPDATE_SCHEDULED = booleanPreferencesKey("periodic_catalog_update_scheduled")
+        val LAST_APP_UPDATE_CHECK_AT_MS = longPreferencesKey("last_app_update_check_at_ms")
+        val LAST_SEEN_PATCH_NOTES_VERSION_CODE = intPreferencesKey("last_seen_patch_notes_version_code")
+        val CACHED_RELEASE_NOTES_VERSION_CODE = intPreferencesKey("cached_release_notes_version_code")
+        val CACHED_RELEASE_NOTES_MARKDOWN = stringPreferencesKey("cached_release_notes_markdown")
     }
 
     private val safeDataFlow: Flow<Preferences> = dataStore.data.catch { exception ->
@@ -75,7 +79,11 @@ class UserPreferencesManager internal constructor(
             lastBackupAtMs = prefs[Keys.LAST_BACKUP_AT_MS],
             lastBackupFileName = prefs[Keys.LAST_BACKUP_FILENAME],
             firstLaunchCatalogUpdateEnqueued = prefs[Keys.FIRST_LAUNCH_CATALOG_UPDATE_ENQUEUED] ?: false,
-            periodicCatalogUpdateScheduled = prefs[Keys.PERIODIC_CATALOG_UPDATE_SCHEDULED] ?: false
+            periodicCatalogUpdateScheduled = prefs[Keys.PERIODIC_CATALOG_UPDATE_SCHEDULED] ?: false,
+            lastAppUpdateCheckAtMs = prefs[Keys.LAST_APP_UPDATE_CHECK_AT_MS] ?: 0L,
+            lastSeenPatchNotesVersionCode = prefs[Keys.LAST_SEEN_PATCH_NOTES_VERSION_CODE] ?: 0,
+            cachedReleaseNotesVersionCode = prefs[Keys.CACHED_RELEASE_NOTES_VERSION_CODE] ?: 0,
+            cachedReleaseNotesMarkdown = prefs[Keys.CACHED_RELEASE_NOTES_MARKDOWN]
         )
     }
 
@@ -176,6 +184,26 @@ class UserPreferencesManager internal constructor(
             if (markPeriodic) {
                 prefs[Keys.PERIODIC_CATALOG_UPDATE_SCHEDULED] = true
             }
+        }
+    }
+
+    suspend fun recordAppUpdateCheckedAt(timestampMs: Long) {
+        dataStore.edit { prefs ->
+            prefs[Keys.LAST_APP_UPDATE_CHECK_AT_MS] = timestampMs
+        }
+    }
+
+    suspend fun setLastSeenPatchNotesVersionCode(versionCode: Int) {
+        dataStore.edit { prefs ->
+            prefs[Keys.LAST_SEEN_PATCH_NOTES_VERSION_CODE] = versionCode
+        }
+    }
+
+    suspend fun cacheRemoteReleaseNotes(versionCode: Int, rawMarkdown: String) {
+        if (versionCode <= 0 || rawMarkdown.isBlank()) return
+        dataStore.edit { prefs ->
+            prefs[Keys.CACHED_RELEASE_NOTES_VERSION_CODE] = versionCode
+            prefs[Keys.CACHED_RELEASE_NOTES_MARKDOWN] = rawMarkdown
         }
     }
 

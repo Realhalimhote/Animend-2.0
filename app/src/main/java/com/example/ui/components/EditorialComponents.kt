@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.network.HttpException
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.remote.CoverUrlUtils
@@ -60,6 +61,7 @@ data class ArtworkConnectivityState(
 )
 
 val LocalArtworkConnectivity = compositionLocalOf { ArtworkConnectivityState() }
+val LocalArtworkFailureHandler = compositionLocalOf<((Int, String, Boolean) -> Unit)?> { null }
 
 @Composable
 fun HairlineDivider(modifier: Modifier = Modifier) {
@@ -143,10 +145,12 @@ fun AnimePosterArtwork(
     val shape = MaterialTheme.shapes.small
     val context = LocalContext.current
     val connectivity = LocalArtworkConnectivity.current
+    val failureHandler = LocalArtworkFailureHandler.current
     val normalizedUrl = remember(coverUrl) { CoverUrlUtils.normalizeCoverUrl(coverUrl) }
     var retryAttempt by remember(normalizedUrl) { mutableIntStateOf(0) }
     var hasLoadedSuccessfully by remember(normalizedUrl) { mutableStateOf(false) }
     var shouldRetry by remember(normalizedUrl) { mutableStateOf(false) }
+    var reportedFailureForUrl by remember(normalizedUrl) { mutableStateOf(false) }
     var lastHandledReconnectEpoch by remember(normalizedUrl) {
         mutableIntStateOf(connectivity.reconnectEpoch)
     }
@@ -221,13 +225,18 @@ fun AnimePosterArtwork(
                 onError = { error ->
                     hasLoadedSuccessfully = false
                     val throwable = error.result.throwable
+                    val httpCode = (throwable as? HttpException)?.response?.code
+                    val isPermanentFailure = httpCode == 404 || httpCode == 410
                     runCatching {
                         Log.w(
                             "AniMendPoster",
                             "Failed loading poster animeId=$animeId url=$normalizedUrl attempt=$retryAttempt online=${connectivity.isOnline}: ${throwable.message}"
                         )
                     }
-                    if (connectivity.isOnline && retryAttempt < 2) {
+                    if (isPermanentFailure && connectivity.isOnline && !reportedFailureForUrl) {
+                        reportedFailureForUrl = true
+                        failureHandler?.invoke(animeId, normalizedUrl, true)
+                    } else if (!isPermanentFailure && connectivity.isOnline && retryAttempt < 2) {
                         shouldRetry = true
                     }
                 }

@@ -59,14 +59,13 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.SortOption
 import com.example.ui.components.AnimePosterItem
+import com.example.ui.components.CatalogRefreshFeedbackBanner
 import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.EditorialOutlinedButton
 import com.example.ui.components.EditorialPrimaryButton
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.LocalArtworkConnectivity
-import com.example.ui.viewmodel.CatalogRefreshFeedback
-import com.example.ui.viewmodel.CatalogRefreshStatusKind
 import com.example.ui.viewmodel.DiscoverUiState
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -501,68 +500,6 @@ private fun FilterFacetGroup(
                     label = option,
                     selected = isSelected(option),
                     onClick = { onSelect(option) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CatalogRefreshFeedbackBanner(
-    feedback: CatalogRefreshFeedback,
-    onDismiss: () -> Unit
-) {
-    val (containerColor, borderColor, contentColor) = when (feedback.kind) {
-        CatalogRefreshStatusKind.UPDATED -> Triple(
-            MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.primary,
-            MaterialTheme.colorScheme.onBackground
-        )
-        CatalogRefreshStatusKind.ALREADY_CURRENT -> Triple(
-            MaterialTheme.colorScheme.surface,
-            MaterialTheme.colorScheme.outline,
-            MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        CatalogRefreshStatusKind.ERROR -> Triple(
-            MaterialTheme.colorScheme.errorContainer,
-            MaterialTheme.colorScheme.error,
-            MaterialTheme.colorScheme.onErrorContainer
-        )
-    }
-    Surface(
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        shape = MaterialTheme.shapes.extraSmall,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp)
-            .testTag("discover_refresh_feedback_banner")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = feedback.message,
-                style = MaterialTheme.typography.bodySmall,
-                color = contentColor,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 6.dp)
-                    .testTag("discover_refresh_feedback_text")
-            )
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("discover_refresh_feedback_dismiss")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = stringResource(R.string.discover_refresh_dismiss_cd),
-                    tint = contentColor,
-                    modifier = Modifier.size(16.dp)
                 )
             }
         }

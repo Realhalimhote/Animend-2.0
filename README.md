@@ -3,7 +3,7 @@
 Offline-first Android anime discovery, recommendation, and personal watchlist app built with Kotlin, Jetpack Compose, Room, and DataStore.
 
 - **Application ID**: `com.drxgon.animend`
-- **Current Version Baseline**: `2.1.1` (`versionCode = 3`)
+- **Current Version Baseline**: `2.2` (`versionCode = 4`)
 - **Minimum / Target SDK**: Android 7.0 (`minSdk = 24`) / Android 16 (`targetSdk = 36`)
 - **Repository**: `Realhalimhote/Animend-2.0`
 
@@ -48,6 +48,8 @@ gradle :app:testDebugUnitTest \
   --tests "com.example.RemoteCatalogUpdateTest" \
   --tests "com.example.CatalogUpdateOrchestrationTest" \
   --tests "com.example.DiscoverPullToRefreshTest" \
+  --tests "com.example.HomeSearchAndRefreshTest" \
+  --tests "com.example.AppUpdateAndReleaseTest" \
   --tests "com.example.ExplicitContentPreferenceTest" \
   --tests "com.example.BackupRestoreUnitTest" \
   --tests "com.example.SearchIntelligenceRobolectricTest" \
@@ -58,6 +60,7 @@ gradle :app:testDebugUnitTest \
 # Run artwork pipeline and cache tests
 gradle :app:testDebugUnitTest \
   --tests "com.example.ImageLoadingPipelineTest" \
+  --tests "com.example.ArtworkPipelinePhaseETest" \
   --tests "com.example.PersistentArtworkCacheTest"
 ```
 
@@ -103,7 +106,23 @@ gradle :app:testDebugUnitTest \
   - `CatalogUpdateCoordinator.updateMutex` serializes check/download/verify/apply end-to-end across background workers and manual pull-to-refresh.
   - Mutating delta applications increment `AnimeRepository.catalogRevision`, immediately refreshing active `DiscoverViewModel` items/facets, `HomeViewModel` recommendations/rails, `DetailsViewModel` detail/similar recommendations, and `ProfileViewModel` facet state while strictly enforcing official `Rx` / `Rx - %` / `Rx - Hentai` explicit classification filtering and preserving personal `watchlist_entries` and `UserPreferences`.
 
+### Official Releases, In-App Updates, Home UX & 2.2 Polish — Phase E (Implemented)
+- **Official GitHub Release Automation (`.github/workflows/build-apk.yml`)**:
+  - Regular pushes to `main` and non-release `workflow_dispatch` runs remain CI verification + downloadable ZIP Actions artifact (`animend-release-apk`).
+  - Pushing a release tag (`v*`, excluding `-alpha` / `-beta` / `-rc` suffixes) or running `workflow_dispatch` with `publish_release = true` runs `testDebugUnitTest`, builds and permanently signs the release APK using `ANIMEND_RELEASE_*` secrets (`upload` alias), verifies `aapt2` metadata (`com.drxgon.animend`, `v${versionName}` matching tag) and `apksigner` certificate SHA-256, prevents overwriting existing releases, and publishes a non-draft, non-prerelease GitHub Release with direct `AniMend-v${versionName}.apk`, `AniMend-v${versionName}.apk.sha256`, and formatted `RELEASE_NOTES.md` notes + structured metadata footer.
+- **In-App Update Checking, Verification & Installation (`com.example.data.update.*`)**:
+  - Separate from catalogue delta sync (`CatalogUpdateCoordinator`), `AppUpdateCoordinator` checks public GitHub Releases on launch (24h throttled via `lastAppUpdateCheckAtMs`, offline/rate-limit safe) and manually via **Profile → App Updates** (`AppUpdateUiState`).
+  - Ignores drafts, prereleases, ZIP-only releases, and catalogue-only releases; compares numeric `versionCode`; streams the APK with an `8 KiB` buffer and progress reporting; validates `SHA-256`, package ID (`com.drxgon.animend`), monotonic `versionCode`, and installed signing certificate (`ApkSignatureVerifier`) before launching Android's installer via `FileProvider` (`REQUEST_INSTALL_PACKAGES` + API 26+ unknown-sources settings handling).
+- **In-App Patch Notes (`RELEASE_NOTES.md`, `assets/release_notes.md`, `WhatsNewDialog`)**:
+  - Parses structured `Added` / `Changed` / `Fixed` sections (`PatchNotesParser`), surfaces "What's New" once per installed `versionCode` upgrade (`lastSeenPatchNotesVersionCode`), and lets users revisit release notes anytime from **Profile**.
+- **Home Pull-to-Refresh, Inline Search & Banner Auto-Dismiss**:
+  - `HomeScreen` wraps the Home feed in Material 3 `PullToRefreshBox` wired to `HomeViewModel.refreshCatalog()` + `AnimeRepository.syncCatalogUpdateOnce()` and replaces the old Discover redirect with an inline Home search bar (`BasicTextField`, debounced `discoverAnimePaged`, pagination, clear/exit controls, and `BackHandler`) while keeping Discover independent.
+  - Shared `CatalogRefreshFeedbackBanner` auto-dismisses success, already-up-to-date, and ordinary transient network/HTTP messages after `5s` (resetting the timer when newer messages arrive), while preserving critical verification/checksum/incompatible-version errors until manually dismissed.
+- **Artwork Lookup & Fallback Hardening**:
+  - Splits `coverFetchMutex` (fast AniList batching) from `jikanFetchMutex` (rate-limited Jikan fallback), isolates per-item Jikan `IOException`/timeouts, drains queued IDs while remaining online after `coverQueueSemaphore` saturation, and exposes a bounded single-attempt permanent-failure fallback hook (`reportCoverLoadFailed`) that swaps in alternate verified candidates (JPG/WebP/AniList) without wiping valid cached covers when offline.
+
 ### Planned Future Phases (Not Yet Implemented)
+- Permanent title blacklist / "Never Recommend Again" (deferred to v2.3).
 - Provider-verified metadata remediation and automated delta package publishing pipeline (awaiting completion of the separate `cedya77/anime-offline-database` provider audit).
 - Structured franchise relation-graph integration in `RecommendationEngine`.
 

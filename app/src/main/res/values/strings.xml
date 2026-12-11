@@ -63,6 +63,25 @@
     <string name="profile_backup_title">Backup &amp; Restore</string>
     <string name="profile_backup_subtitle">Export or restore your watchlist, favourites, ratings, and taste preferences.</string>
 
+    <string name="home_search_cd">Search catalog</string>
+    <string name="home_search_clear_cd">Clear search</string>
+    <string name="home_search_exit_cd">Exit search</string>
+    <string name="home_search_close">Done</string>
+    <string name="home_search_empty_subtitle">Try another English, romaji, or Japanese title, or clear your query to return to Home.</string>
+    <string name="home_search_clear_action">Clear Query</string>
+
+    <string name="profile_updates_kicker">APPLICATION UPDATES</string>
+    <string name="profile_updates_title">App Version &amp; Updates</string>
+    <string name="profile_check_updates">Check for Updates</string>
+    <string name="profile_view_patch_notes">What\'s New</string>
+    <string name="profile_download_update">Download Update</string>
+    <string name="profile_install_update">Install Update</string>
+    <string name="profile_cancel_download">Cancel Download</string>
+    <string name="profile_allow_installs">Allow App Installs</string>
+
+    <string name="whats_new_kicker">RELEASE NOTES</string>
+    <string name="whats_new_dismiss">Dismiss</string>
+
     <string name="backup_kicker">DATA PROTECTION</string>
     <string name="backup_title">Backup &amp; Restore</string>
     <string name="backup_export_action">Export Backup</string>

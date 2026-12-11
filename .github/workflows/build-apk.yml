@@ -1,17 +1,28 @@
-name: Build AniMend Release APK
+name: Build and Release AniMend APK
 
 on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       version_code:
-        description: "Optional monotonic versionCode override (>= 3; leave empty to use app/build.gradle.kts)"
+        description: "Optional monotonic versionCode override (>= 4; leave empty to use app/build.gradle.kts)"
         required: false
         default: ""
       version_name:
         description: "Optional versionName override (leave empty to use app/build.gradle.kts)"
+        required: false
+        default: ""
+      publish_release:
+        description: "Publish an official GitHub Release with direct .apk and .sha256 assets (false = CI ZIP artifact only)"
+        type: boolean
+        required: false
+        default: false
+      release_tag:
+        description: "Release tag to publish when publish_release=true (defaults to v<versionName>, e.g. v2.2)"
         required: false
         default: ""
 
@@ -23,6 +34,11 @@ jobs:
     name: Assemble Permanently Signed Release APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      version_code: ${{ steps.verify_apk.outputs.version_code }}
+      version_name: ${{ steps.verify_apk.outputs.version_name }}
+      apk_sha256: ${{ steps.verify_apk.outputs.apk_sha256 }}
+      apk_filename: ${{ steps.verify_apk.outputs.apk_filename }}
 
     steps:
       - name: Checkout repository
@@ -54,6 +70,37 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
+
+      - name: Validate release trigger intent and tag format
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          PUBLISH_RELEASE: ${{ github.event.inputs.publish_release }}
+          INPUT_RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+          INPUT_VERSION_NAME: ${{ github.event.inputs.version_name }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+
+          event_name = os.environ["EVENT_NAME"]
+          ref_type = os.environ.get("REF_TYPE", "")
+          ref_name = os.environ.get("REF_NAME", "")
+          publish = os.environ.get("PUBLISH_RELEASE", "false").lower() == "true"
+
+          if event_name == "push" and ref_type == "tag":
+              if not re.fullmatch(r"v\d+\.\d+(?:\.\d+)?", ref_name):
+                  sys.exit(
+                      f"ERROR: Release tag '{ref_name}' is invalid for stable release automation. "
+                      "Expected semantic version tag such as 'v2.2' or 'v2.2.1' without prerelease suffixes."
+                  )
+          elif event_name == "workflow_dispatch" and publish:
+              tag = os.environ.get("INPUT_RELEASE_TAG", "").strip()
+              if tag and not re.fullmatch(r"v\d+\.\d+(?:\.\d+)?", tag):
+                  sys.exit(
+                      f"ERROR: release_tag '{tag}' must match 'v<major>.<minor>[.<patch>]' without prerelease suffixes."
+                  )
+          PY
 
       - name: Validate and decode permanent release signing keystore
         env:
@@ -103,7 +150,6 @@ jobs:
           )"
           echo "Decoded keystore container format probe: ${KS_FORMAT}"
 
-          # Verify the 'upload' alias expected by app/build.gradle.kts exists without exposing secrets
           if ! CERT_OUTPUT="$(keytool -list -v -keystore "${KEYSTORE_FILE}" -storepass:env INPUT_STORE_PASSWORD -alias upload 2>&1)"; then
             KEYTOOL_REASON="$(printf '%s\n' "${CERT_OUTPUT}" | grep -m1 'keytool error:' || printf '%s\n' "${CERT_OUTPUT}" | head -n 1)"
             if ALL_OUTPUT="$(keytool -list -keystore "${KEYSTORE_FILE}" -storepass:env INPUT_STORE_PASSWORD 2>&1)"; then
@@ -160,7 +206,7 @@ jobs:
       - name: Run unit tests
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:testDebugUnitTest --tests "com.example.AnimeCatalogUnitTest" --tests "com.example.BackupRestoreUnitTest" --stacktrace --no-daemon
+          ./gradlew :app:testDebugUnitTest --tests "com.example.AnimeCatalogUnitTest" --tests "com.example.BackupRestoreUnitTest" --tests "com.example.AppUpdateAndReleaseTest" --stacktrace --no-daemon
 
       - name: Build Permanently Signed Release APK
         env:
@@ -171,9 +217,13 @@ jobs:
           ./gradlew :app:assembleRelease --stacktrace --no-daemon
 
       - name: Verify Release APK metadata, dataset, and signing certificate
+        id: verify_apk
         env:
           REQUESTED_VERSION_CODE: ${{ github.event.inputs.version_code }}
           REQUESTED_VERSION_NAME: ${{ github.event.inputs.version_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
@@ -204,11 +254,24 @@ jobs:
           fi
 
           BADGING_OUT="$BADGING_OUT" VERIFY_OUT="$VERIFY_OUT" python3 - <<'EOF'
-          import csv, io, os, re, sys, zipfile
+          import csv, hashlib, io, os, re, shutil, sys, zipfile
 
           apk_path = "app/build/outputs/apk/release/app-release.apk"
           apk_size = os.path.getsize(apk_path)
           print(f"Release APK built at {apk_path} ({apk_size} bytes)")
+
+          with open("app/build.gradle.kts", "r", encoding="utf-8") as gf:
+              gradle_text = gf.read()
+          m_base_code = re.search(r"val\s+baseVersionCode\s*=\s*(\d+)", gradle_text)
+          m_def_name = re.search(
+              r'versionName\s*=.*?\?\:\s*"([^"]+)"',
+              gradle_text,
+              re.DOTALL,
+          )
+          if not m_base_code or not m_def_name:
+              sys.exit("ERROR: Failed to parse baseVersionCode / default versionName from app/build.gradle.kts.")
+          gradle_ver_code = m_base_code.group(1)
+          gradle_ver_name = m_def_name.group(1)
 
           badging = os.environ["BADGING_OUT"]
           m_pkg = re.search(
@@ -220,8 +283,8 @@ jobs:
               sys.exit("ERROR: Failed to parse applicationId/versionCode/versionName from aapt2 output.")
 
           app_id, ver_code, ver_name = m_pkg.group(1), m_pkg.group(2), m_pkg.group(3)
-          expected_ver_code = os.environ.get("REQUESTED_VERSION_CODE", "").strip() or "3"
-          expected_ver_name = os.environ.get("REQUESTED_VERSION_NAME", "").strip() or "2.1.1"
+          expected_ver_code = os.environ.get("REQUESTED_VERSION_CODE", "").strip() or gradle_ver_code
+          expected_ver_name = os.environ.get("REQUESTED_VERSION_NAME", "").strip() or gradle_ver_name
 
           if app_id != "com.drxgon.animend":
               sys.exit(f"ERROR: Expected applicationId 'com.drxgon.animend', got '{app_id}'")
@@ -229,6 +292,14 @@ jobs:
               sys.exit(f"ERROR: Expected versionCode '{expected_ver_code}', got '{ver_code}'")
           if ver_name != expected_ver_name:
               sys.exit(f"ERROR: Expected versionName '{expected_ver_name}', got '{ver_name}'")
+
+          if os.environ.get("EVENT_NAME") == "push" and os.environ.get("REF_TYPE") == "tag":
+              tag_ver = os.environ.get("REF_NAME", "").lstrip("v")
+              if tag_ver != ver_name:
+                  sys.exit(
+                      f"ERROR: Git tag version '{tag_ver}' does not match APK versionName '{ver_name}'."
+                  )
+
           print(f"Verified APK metadata: applicationId={app_id}, versionCode={ver_code}, versionName={ver_name}")
 
           verify_out = os.environ["VERIFY_OUT"]
@@ -272,11 +343,34 @@ jobs:
           if len(valid_ids) < 28820:
               sys.exit(f"ERROR: Expected at least 28820 records in APK asset, found {len(valid_ids)}")
 
+          hasher = hashlib.sha256()
+          with open(apk_path, "rb") as af:
+              for chunk in iter(lambda: af.read(65536), b""):
+                  hasher.update(chunk)
+          apk_sha256 = hasher.hexdigest().lower()
+
+          release_dir = "app/build/outputs/release_dist"
+          os.makedirs(release_dir, exist_ok=True)
+          apk_filename = f"AniMend-v{ver_name}.apk"
+          dist_apk_path = os.path.join(release_dir, apk_filename)
+          shutil.copy2(apk_path, dist_apk_path)
+          with open(dist_apk_path + ".sha256", "w", encoding="utf-8") as sf:
+              sf.write(f"{apk_sha256}  {apk_filename}\n")
+
+          github_output = os.environ.get("GITHUB_OUTPUT")
+          if github_output:
+              with open(github_output, "a", encoding="utf-8") as go:
+                  go.write(f"version_code={ver_code}\n")
+                  go.write(f"version_name={ver_name}\n")
+                  go.write(f"apk_sha256={apk_sha256}\n")
+                  go.write(f"apk_filename={apk_filename}\n")
+
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:
               with open(summary_path, "a", encoding="utf-8") as sf:
                   sf.write("### AniMend Release APK Verification\n")
-                  sf.write(f"- **APK:** `{apk_path}` ({apk_size} bytes)\n")
+                  sf.write(f"- **APK:** `{apk_filename}` ({apk_size} bytes)\n")
+                  sf.write(f"- **APK SHA-256:** `{apk_sha256}`\n")
                   sf.write(f"- **applicationId:** `{app_id}`\n")
                   sf.write(f"- **versionCode:** `{ver_code}`\n")
                   sf.write(f"- **versionName:** `{ver_name}`\n")
@@ -308,10 +402,137 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload Release APK
+      - name: Upload CI Release APK Artifact (ZIP)
         uses: actions/upload-artifact@v4
         with:
           name: animend-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/release_dist/${{ steps.verify_apk.outputs.apk_filename }}
+            app/build/outputs/release_dist/${{ steps.verify_apk.outputs.apk_filename }}.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Upload Release Distribution Bundle for Release Job
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == true)
+        uses: actions/upload-artifact@v4
+        with:
+          name: animend-official-release-assets
+          path: app/build/outputs/release_dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-github-release:
+    name: Publish Official GitHub Release
+    needs: build-release-apk
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == true)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository for release notes
+        uses: actions/checkout@v4
+
+      - name: Download verified release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: animend-official-release-assets
+          path: release_assets
+
+      - name: Prepare release notes and validate non-duplicate tag
+        id: release_meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_RELEASE_TAG: ${{ github.event.inputs.release_tag }}
+          VER_CODE: ${{ needs.build-release-apk.outputs.version_code }}
+          VER_NAME: ${{ needs.build-release-apk.outputs.version_name }}
+          APK_SHA256: ${{ needs.build-release-apk.outputs.apk_sha256 }}
+          APK_FILENAME: ${{ needs.build-release-apk.outputs.apk_filename }}
+        run: |
+          set -euo pipefail
+          TAG_NAME=""
+          if [ "${EVENT_NAME}" = "push" ]; then
+            TAG_NAME="${REF_NAME}"
+          elif [ -n "${INPUT_RELEASE_TAG}" ]; then
+            TAG_NAME="${INPUT_RELEASE_TAG}"
+          else
+            TAG_NAME="v${VER_NAME}"
+          fi
+
+          if [ "${TAG_NAME#v}" != "${VER_NAME}" ]; then
+            echo "::error::Release tag '${TAG_NAME}' does not match built versionName '${VER_NAME}'."
+            exit 1
+          fi
+
+          if [ ! -f "release_assets/${APK_FILENAME}" ] || [ ! -f "release_assets/${APK_FILENAME}.sha256" ]; then
+            echo "::error::Verified release assets missing in download directory."
+            exit 1
+          fi
+
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            echo "::error::GitHub Release for tag '${TAG_NAME}' already exists. Refusing to overwrite an existing official release."
+            exit 1
+          fi
+
+          TAG_NAME="$TAG_NAME" python3 - <<'PY'
+          import os, re
+
+          ver_name = os.environ["VER_NAME"]
+          ver_code = os.environ["VER_CODE"]
+          apk_sha = os.environ["APK_SHA256"]
+          apk_file = os.environ["APK_FILENAME"]
+          tag_name = os.environ["TAG_NAME"]
+
+          section_body = ""
+          if os.path.isfile("RELEASE_NOTES.md"):
+              with open("RELEASE_NOTES.md", "r", encoding="utf-8") as f:
+                  md = f.read()
+              pattern = re.compile(
+                  r"^##\s+\[" + re.escape(ver_name) + r"\][^\n]*\n(.*?)(?=^##\s+\[|\Z)",
+                  re.MULTILINE | re.DOTALL,
+              )
+              match = pattern.search(md)
+              if match:
+                  section_body = match.group(1).strip()
+
+          if not section_body:
+              section_body = (
+                  "### Added\n- Signed AniMend Android release APK.\n\n"
+                  "### Changed\n- Maintenance and stability improvements.\n\n"
+                  "### Fixed\n- Release build verification updates."
+              )
+
+          body = (
+              f"# AniMend v{ver_name}\n\n"
+              f"{section_body}\n\n"
+              f"### Verification\n"
+              f"- **Asset:** `{apk_file}`\n"
+              f"- **Version Code:** `{ver_code}`\n"
+              f"- **SHA-256:** `{apk_sha}`\n\n"
+              f"<!-- animend-release: versionCode={ver_code} versionName={ver_name} sha256={apk_sha} -->\n"
+          )
+
+          with open("release_notes_body.md", "w", encoding="utf-8") as out:
+              out.write(body)
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as go:
+              go.write(f"tag_name={tag_name}\n")
+              go.write(f"title=AniMend v{ver_name}\n")
+          PY
+
+      - name: Publish Official GitHub Release with direct APK and SHA-256
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APK_FILENAME: ${{ needs.build-release-apk.outputs.apk_filename }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          gh release create "${{ steps.release_meta.outputs.tag_name }}" \
+            "release_assets/${APK_FILENAME}" \
+            "release_assets/${APK_FILENAME}.sha256" \
+            --target "${TARGET_SHA}" \
+            --title "${{ steps.release_meta.outputs.title }}" \
+            --notes-file "release_notes_body.md"

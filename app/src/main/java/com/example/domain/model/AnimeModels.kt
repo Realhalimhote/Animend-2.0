@@ -142,7 +142,11 @@ data class UserPreferences(
     val lastBackupAtMs: Long? = null,
     val lastBackupFileName: String? = null,
     val firstLaunchCatalogUpdateEnqueued: Boolean = false,
-    val periodicCatalogUpdateScheduled: Boolean = false
+    val periodicCatalogUpdateScheduled: Boolean = false,
+    val lastAppUpdateCheckAtMs: Long = 0L,
+    val lastSeenPatchNotesVersionCode: Int = 0,
+    val cachedReleaseNotesVersionCode: Int = 0,
+    val cachedReleaseNotesMarkdown: String? = null
 )
 
 data class DroppedResurfaceHistory(
