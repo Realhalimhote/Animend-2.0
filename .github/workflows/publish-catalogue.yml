@@ -1,0 +1,318 @@
+name: Publish Incremental Catalogue Updates
+
+on:
+  workflow_dispatch:
+    inputs:
+      previous_snapshots:
+        description: "Comma-separated base snapshot JSON paths (default: controlled synthetic fixture)"
+        required: true
+        type: string
+        default: "tools/fixtures/snapshot_seq1.json"
+      current_snapshot:
+        description: "Target snapshot JSON path (default: controlled synthetic fixture)"
+        required: true
+        type: string
+        default: "tools/fixtures/snapshot_seq2.json"
+      package_id:
+        description: "Package ID or prefix for multi-base packages"
+        required: true
+        type: string
+        default: "synthetic-delta"
+      package_version:
+        description: "Package version (>= 1)"
+        required: true
+        type: string
+        default: "1"
+      min_app_version_code:
+        description: "Minimum compatible Android versionCode (3 = v2.1.1+, 4 = v2.2+)"
+        required: true
+        type: string
+        default: "3"
+      max_app_version_code:
+        description: "Optional maximum compatible Android versionCode (blank = unbounded)"
+        required: false
+        type: string
+        default: ""
+      release_channel:
+        description: "Target release channel ('test' attaches prerelease tag catalog-test-seq-N; 'production' publishes stable release)"
+        required: true
+        type: choice
+        options:
+          - test
+          - production
+        default: test
+      release_tag:
+        description: "Optional explicit GitHub Release tag (defaults to catalog-test-seq-<N> or catalog-seq-<N>)"
+        required: false
+        type: string
+        default: ""
+      release_notes:
+        description: "Human-readable summary for the catalogue manifest and GitHub Release"
+        required: false
+        type: string
+        default: "Controlled incremental catalogue update package."
+      dry_run:
+        description: "Dry run mode (true = generate and verify without creating any GitHub Release)"
+        required: false
+        type: boolean
+        default: true
+      confirm_production_publish:
+        description: "Safety confirmation when dry_run=false and release_channel=production: enter PUBLISH_PRODUCTION_CATALOG"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-generate:
+    name: Validate Inputs, Generate Delta & Verify Android Compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Run Python publisher unit tests
+        run: python3 -m unittest discover -s tools -p "test_*.py" -v
+
+      - name: Generate and validate catalogue manifest and delta assets
+        env:
+          PREVIOUS_SNAPSHOTS: ${{ inputs.previous_snapshots }}
+          CURRENT_SNAPSHOT: ${{ inputs.current_snapshot }}
+          PACKAGE_ID: ${{ inputs.package_id }}
+          PACKAGE_VERSION: ${{ inputs.package_version }}
+          MIN_APP_VERSION: ${{ inputs.min_app_version_code }}
+          MAX_APP_VERSION: ${{ inputs.max_app_version_code }}
+          RELEASE_CHANNEL: ${{ inputs.release_channel }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          REPO_FULL: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          OUT_DIR="${RUNNER_TEMP}/catalog_dist"
+          rm -rf "${OUT_DIR}"
+          mkdir -p "${OUT_DIR}"
+
+          OWNER="${REPO_FULL%%/*}"
+          REPO="${REPO_FULL#*/}"
+
+          ARGS=(
+            --current "${CURRENT_SNAPSHOT}"
+            --output-dir "${OUT_DIR}"
+            --package-id "${PACKAGE_ID}"
+            --package-version "${PACKAGE_VERSION}"
+            --min-app-version-code "${MIN_APP_VERSION}"
+            --release-channel "${RELEASE_CHANNEL}"
+            --owner "${OWNER}"
+            --repository "${REPO}"
+            --notes "${RELEASE_NOTES}"
+          )
+          if [ -n "${MAX_APP_VERSION}" ]; then
+            ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
+          fi
+          if [ -n "${RELEASE_TAG}" ]; then
+            ARGS+=(--release-tag "${RELEASE_TAG}")
+          fi
+
+          IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS}"
+          for prev in "${PREV_ARRAY[@]}"; do
+            trimmed="$(printf '%s' "${prev}" | xargs)"
+            if [ -n "${trimmed}" ]; then
+              ARGS+=(--previous "${trimmed}")
+            fi
+          done
+
+          python3 tools/catalog_publisher.py generate "${ARGS[@]}" > "${OUT_DIR}/_summary.json"
+          python3 tools/catalog_publisher.py validate --output-dir "${OUT_DIR}"
+          python3 - "${OUT_DIR}/_summary.json" <<'PY' >> "${GITHUB_STEP_SUMMARY}"
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          m = data["manifest"]
+          print("### Catalogue Package Validation Summary")
+          print(f"- **Release Tag:** `{data['releaseTag']}` (prerelease={data['prerelease']})")
+          print(f"- **Latest Sequence:** `{m['latestCatalogSequence']}`")
+          print(f"- **Manifest SHA-256:** `{data['manifestSha256']}`")
+          for pkg in m["packages"]:
+              print(
+                  f"- **Package `{pkg['packageId']}` v{pkg['packageVersion']}**: "
+                  f"seq `{pkg['requiredBaseSequence']} -> {pkg['targetSequence']}`, "
+                  f"appVersionCode `{pkg['minAppVersionCode']}..{pkg.get('maxAppVersionCode') or '∞'}`, "
+                  f"`{pkg['sizeBytes']}` bytes, sha256 `{pkg['sha256']}`"
+              )
+          PY
+
+      - name: Run Android generator, parser, and backward-compatibility tests
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest \
+            --tests "com.example.CatalogPackageGeneratorTest" \
+            --tests "com.example.CatalogPublishingAndCompatibilityTest" \
+            --tests "com.example.RemoteCatalogUpdateTest" \
+            --no-configuration-cache
+
+  publish-catalogue-release:
+    name: Publish Catalogue Assets to GitHub Release
+    needs: validate-and-generate
+    if: ${{ inputs.dry_run == false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Safety gate and deterministic generation
+        id: build_assets
+        env:
+          PREVIOUS_SNAPSHOTS: ${{ inputs.previous_snapshots }}
+          CURRENT_SNAPSHOT: ${{ inputs.current_snapshot }}
+          PACKAGE_ID: ${{ inputs.package_id }}
+          PACKAGE_VERSION: ${{ inputs.package_version }}
+          MIN_APP_VERSION: ${{ inputs.min_app_version_code }}
+          MAX_APP_VERSION: ${{ inputs.max_app_version_code }}
+          RELEASE_CHANNEL: ${{ inputs.release_channel }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          CONFIRM_PROD: ${{ inputs.confirm_production_publish }}
+          REPO_FULL: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${RELEASE_CHANNEL}" = "production" ]; then
+            if [ "${CONFIRM_PROD}" != "PUBLISH_PRODUCTION_CATALOG" ]; then
+              echo "::error::Production catalogue publishing requires confirm_production_publish='PUBLISH_PRODUCTION_CATALOG'."
+              exit 1
+            fi
+            if [[ "${CURRENT_SNAPSHOT}" == tools/fixtures/* ]]; then
+              echo "::error::Refusing to publish synthetic fixture snapshots on the production channel."
+              exit 1
+            fi
+          fi
+
+          OUT_DIR="${RUNNER_TEMP}/catalog_release_assets"
+          rm -rf "${OUT_DIR}"
+          mkdir -p "${OUT_DIR}"
+
+          OWNER="${REPO_FULL%%/*}"
+          REPO="${REPO_FULL#*/}"
+
+          ARGS=(
+            --current "${CURRENT_SNAPSHOT}"
+            --output-dir "${OUT_DIR}"
+            --package-id "${PACKAGE_ID}"
+            --package-version "${PACKAGE_VERSION}"
+            --min-app-version-code "${MIN_APP_VERSION}"
+            --release-channel "${RELEASE_CHANNEL}"
+            --owner "${OWNER}"
+            --repository "${REPO}"
+            --notes "${RELEASE_NOTES}"
+          )
+          if [ -n "${MAX_APP_VERSION}" ]; then
+            ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
+          fi
+          if [ -n "${RELEASE_TAG}" ]; then
+            ARGS+=(--release-tag "${RELEASE_TAG}")
+          fi
+
+          IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS}"
+          for prev in "${PREV_ARRAY[@]}"; do
+            trimmed="$(printf '%s' "${prev}" | xargs)"
+            if [ -n "${trimmed}" ]; then
+              ARGS+=(--previous "${trimmed}")
+            fi
+          done
+
+          python3 tools/catalog_publisher.py generate "${ARGS[@]}" > "${OUT_DIR}/_summary.json"
+          python3 tools/catalog_publisher.py validate --output-dir "${OUT_DIR}"
+
+          TARGET_TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["releaseTag"])' "${OUT_DIR}/_summary.json")"
+          TARGET_SEQ="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest"]["latestCatalogSequence"])' "${OUT_DIR}/_summary.json")"
+          IS_PRERELEASE="$(python3 -c 'import json,sys; print("true" if json.load(open(sys.argv[1]))["prerelease"] else "false")' "${OUT_DIR}/_summary.json")"
+
+          python3 tools/catalog_publisher.py check-release-state \
+            --owner "${OWNER}" \
+            --repository "${REPO}" \
+            --target-tag "${TARGET_TAG}" \
+            --target-sequence "${TARGET_SEQ}" \
+            --release-channel "${RELEASE_CHANNEL}"
+
+          if gh release view "${TARGET_TAG}" --repo "${REPO_FULL}" >/dev/null 2>&1; then
+            echo "::error::Release tag '${TARGET_TAG}' already exists. Refusing to overwrite."
+            exit 1
+          fi
+
+          {
+            echo "out_dir=${OUT_DIR}"
+            echo "target_tag=${TARGET_TAG}"
+            echo "target_seq=${TARGET_SEQ}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Create GitHub Release with manifest and delta assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OUT_DIR: ${{ steps.build_assets.outputs.out_dir }}
+          TARGET_TAG: ${{ steps.build_assets.outputs.target_tag }}
+          TARGET_SEQ: ${{ steps.build_assets.outputs.target_seq }}
+          IS_PRERELEASE: ${{ steps.build_assets.outputs.is_prerelease }}
+          RELEASE_CHANNEL: ${{ inputs.release_channel }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          REPO_FULL: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="${RUNNER_TEMP}/catalog_release_notes.md"
+          {
+            echo "# AniMend Catalogue Sequence ${TARGET_SEQ} (${RELEASE_CHANNEL})"
+            echo ""
+            echo "${RELEASE_NOTES}"
+            echo ""
+            echo "### Verification Assets"
+            echo "- \`animend-catalog-manifest.json\`"
+            for f in "${OUT_DIR}"/*-delta.json; do
+              echo "- \`$(basename "$f")\`"
+            done
+          } > "${NOTES_FILE}"
+
+          ASSETS=("${OUT_DIR}/animend-catalog-manifest.json")
+          for f in "${OUT_DIR}"/*-delta.json; do
+            ASSETS+=("${f}")
+          done
+
+          EXTRA_FLAGS=()
+          if [ "${IS_PRERELEASE}" = "true" ]; then
+            EXTRA_FLAGS+=(--prerelease)
+          fi
+
+          gh release create "${TARGET_TAG}" \
+            "${ASSETS[@]}" \
+            --repo "${REPO_FULL}" \
+            --target "${GITHUB_SHA}" \
+            --title "AniMend Catalogue Seq ${TARGET_SEQ} (${RELEASE_CHANNEL})" \
+            --notes-file "${NOTES_FILE}" \
+            "${EXTRA_FLAGS[@]}"

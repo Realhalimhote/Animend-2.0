@@ -1,0 +1,47 @@
+{
+  "catalogSequence": 1,
+  "entries": [
+    {
+      "animeId": 990001,
+      "title": "Synthetic Horizon",
+      "englishTitle": "Synthetic Horizon",
+      "synopsis": "Controlled test series baseline entry.",
+      "type": "TV",
+      "source": "Original",
+      "episodes": 12,
+      "status": "Currently Airing",
+      "duration": "24 min",
+      "rating": "PG-13",
+      "year": 2026,
+      "season": "Spring",
+      "score": 8.1,
+      "scoredBy": 1000,
+      "members": 5000,
+      "favorites": 120,
+      "rank": 400,
+      "popularity": 350,
+      "genres": ["Action", "Sci-Fi"],
+      "themes": ["Space"],
+      "demographics": ["Shounen"],
+      "studios": ["TestWorks"],
+      "isActive": true,
+      "metadataSource": "synthetic-fixture",
+      "metadataUpdatedAt": 1790000000000
+    },
+    {
+      "animeId": 990002,
+      "title": "Legacy Promo Placeholder",
+      "type": "TV",
+      "episodes": 1,
+      "status": "Finished Airing",
+      "year": 2020,
+      "score": 5.5,
+      "genres": ["Action"],
+      "studios": ["TestWorks"],
+      "isActive": true,
+      "metadataSource": "synthetic-fixture",
+      "metadataUpdatedAt": 1790000000000
+    }
+  ],
+  "relations": []
+}

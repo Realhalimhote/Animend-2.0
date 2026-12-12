@@ -14,6 +14,7 @@ data class CatalogRefreshFeedback(
     val kind: CatalogRefreshStatusKind,
     val message: String,
     val autoDismissible: Boolean = true,
+    val createdAtMs: Long = System.currentTimeMillis(),
     val id: Long = nextFeedbackId()
 ) {
     companion object {

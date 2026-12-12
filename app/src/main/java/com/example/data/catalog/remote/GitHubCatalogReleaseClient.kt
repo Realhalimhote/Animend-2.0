@@ -76,7 +76,8 @@ class GitHubCatalogReleaseClient(
         }
 
         val publishedReleases = releases.filter { release ->
-            !release.draft && (config.includePrereleases || !release.prerelease)
+            !release.draft &&
+                (config.includePrereleases || (!release.prerelease && !isTestOrPrereleaseTag(release.tagName)))
         }
         if (publishedReleases.isEmpty()) {
             return@withContext ReleaseDiscoveryResult.Failed(
@@ -493,5 +494,17 @@ class GitHubCatalogReleaseClient(
 
     companion object {
         private const val MAX_RELEASES_API_BYTES = 2L * 1024L * 1024L // 2 MiB safety ceiling for releases list
+
+        internal fun isTestOrPrereleaseTag(tagName: String): Boolean {
+            val lower = tagName.trim().lowercase()
+            return lower.startsWith("catalog-test-") ||
+                lower.startsWith("test-") ||
+                lower.contains("-test") ||
+                lower.contains("-alpha") ||
+                lower.contains("-beta") ||
+                lower.contains("-rc") ||
+                lower.contains("prerelease") ||
+                lower.contains("staging")
+        }
     }
 }

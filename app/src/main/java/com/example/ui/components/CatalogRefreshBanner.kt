@@ -15,6 +15,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -35,10 +37,13 @@ fun CatalogRefreshFeedbackBanner(
     testTagPrefix: String = "discover_refresh",
     autoDismissDelayMs: Long = CATALOG_FEEDBACK_AUTO_DISMISS_MS
 ) {
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     LaunchedEffect(feedback.id, feedback.autoDismissible, autoDismissDelayMs) {
         if (feedback.autoDismissible && autoDismissDelayMs > 0L) {
-            delay(autoDismissDelayMs)
-            onDismiss()
+            val elapsed = (System.currentTimeMillis() - feedback.createdAtMs).coerceAtLeast(0L)
+            val remainingMs = (autoDismissDelayMs - elapsed).coerceAtLeast(0L)
+            delay(remainingMs)
+            currentOnDismiss()
         }
     }
 

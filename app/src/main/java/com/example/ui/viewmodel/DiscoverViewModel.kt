@@ -8,9 +8,11 @@ import com.example.domain.model.AnimeSummary
 import com.example.domain.model.CatalogFacets
 import com.example.domain.model.FilterCriteria
 import com.example.domain.model.SortOption
+import com.example.ui.components.CATALOG_FEEDBACK_AUTO_DISMISS_MS
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +75,7 @@ class DiscoverViewModel(
     private var refreshInFlight: Boolean = false
     @Volatile
     private var lastLoadedSignature: Pair<FilterCriteria, Long>? = null
+    private var feedbackDismissJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -111,7 +114,7 @@ class DiscoverViewModel(
         }
     }
 
-    fun refreshCatalog() {
+    fun refreshCatalog(autoDismissDelayMs: Long = CATALOG_FEEDBACK_AUTO_DISMISS_MS) {
         if (refreshInFlight || baseState.value.isRefreshing) return
         refreshInFlight = true
         baseState.update { it.copy(isRefreshing = true) }
@@ -132,6 +135,7 @@ class DiscoverViewModel(
                         )
                         lastLoadedSignature = currentCriteria to targetRevision
                         searchJob?.cancel()
+                        val newFeedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
                         baseState.update { current ->
                             current.copy(
                                 facets = refreshedFacets,
@@ -141,39 +145,67 @@ class DiscoverViewModel(
                                 hasMore = refreshedFirstPage.size >= PAGE_SIZE,
                                 currentPage = 0,
                                 isRefreshing = false,
-                                refreshFeedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
+                                refreshFeedback = newFeedback
                             )
                         }
+                        scheduleFeedbackAutoDismiss(newFeedback, autoDismissDelayMs)
                     }
 
                     is CatalogUpdateSyncResult.AlreadyApplied,
                     is CatalogUpdateSyncResult.NoUpdateAvailable,
                     is CatalogUpdateSyncResult.Failed -> {
+                        val newFeedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
                         baseState.update {
                             it.copy(
                                 isRefreshing = false,
-                                refreshFeedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
+                                refreshFeedback = newFeedback
                             )
                         }
+                        scheduleFeedbackAutoDismiss(newFeedback, autoDismissDelayMs)
                     }
                 }
             } catch (ce: CancellationException) {
                 baseState.update { it.copy(isRefreshing = false) }
                 throw ce
             } catch (_: Exception) {
+                val errorFeedback = CatalogRefreshFeedbackMapper.unexpectedError()
                 baseState.update {
                     it.copy(
                         isRefreshing = false,
-                        refreshFeedback = CatalogRefreshFeedbackMapper.unexpectedError()
+                        refreshFeedback = errorFeedback
                     )
                 }
+                scheduleFeedbackAutoDismiss(errorFeedback, autoDismissDelayMs)
             } finally {
                 refreshInFlight = false
             }
         }
     }
 
+    private fun scheduleFeedbackAutoDismiss(
+        feedback: CatalogRefreshFeedback,
+        delayMs: Long = CATALOG_FEEDBACK_AUTO_DISMISS_MS
+    ) {
+        feedbackDismissJob?.cancel()
+        if (!feedback.autoDismissible || delayMs <= 0L) {
+            feedbackDismissJob = null
+            return
+        }
+        feedbackDismissJob = viewModelScope.launch {
+            delay(delayMs)
+            baseState.update { current ->
+                if (current.refreshFeedback?.id == feedback.id) {
+                    current.copy(refreshFeedback = null)
+                } else {
+                    current
+                }
+            }
+        }
+    }
+
     fun dismissRefreshFeedback() {
+        feedbackDismissJob?.cancel()
+        feedbackDismissJob = null
         baseState.update { it.copy(refreshFeedback = null) }
     }
 

@@ -1,0 +1,1174 @@
+#!/usr/bin/env python3
+"""
+AniMend Incremental Catalogue Delta Generator, Validator, and Release Publisher CLI.
+
+Produces `animend-catalog-delta` (formatVersion 1) packages and matching
+`animend-catalog-manifest.json` (manifestVersion 1) manifests directly compatible
+with Android's `CatalogDeltaStreamParser`, `RemoteCatalogManifestParser`,
+`StreamingCatalogDownloader`, and `CatalogUpdateCoordinator`.
+
+Zero third-party dependencies (Python 3.9+ standard library only).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+DELTA_FORMAT_ID = "animend-catalog-delta"
+DELTA_FORMAT_VERSION = 1
+MANIFEST_FORMAT_ID = "animend-catalog-manifest"
+MANIFEST_VERSION = 1
+MANIFEST_ASSET_NAME = "animend-catalog-manifest.json"
+
+DEFAULT_MAX_MANIFEST_BYTES = 512 * 1024
+DEFAULT_MAX_PACKAGE_BYTES = 16 * 1024 * 1024
+
+EXCLUDED_NON_ANIME_TYPES = frozenset(
+    {"music", "pv", "cm", "promo", "promotional", "commercial", "advertising"}
+)
+
+ALLOWED_RELATION_TYPES = frozenset(
+    {
+        "SEQUEL",
+        "PREQUEL",
+        "SIDE_STORY",
+        "SPIN_OFF",
+        "ALTERNATIVE_VERSION",
+        "ALTERNATIVE_SETTING",
+        "COMPILATION",
+        "RECAP",
+        "SUMMARY",
+        "PARENT_STORY",
+        "CHARACTER_CROSSOVER",
+        "OTHER",
+    }
+)
+
+SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+SAFE_ASSET_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$")
+TEST_TAG_MARKERS = ("catalog-test-", "-test", "-alpha", "-beta", "-rc", "prerelease", "staging")
+
+# Ordered fields matching CatalogDeltaModels.AnimeInsertRecord & AnimePatchRecord
+SCALAR_OPTIONAL_STRING_FIELDS = (
+    "englishTitle",
+    "japaneseTitle",
+    "synopsis",
+    "type",
+    "source",
+)
+LIST_FIELDS = ("genres", "themes", "demographics", "studios")
+
+
+class CatalogPublisherError(ValueError):
+    """Raised when snapshot, delta, manifest, or release state validation fails."""
+
+
+def sha256_hex_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest().lower()
+
+
+def is_excluded_non_anime_type(anime_type: Optional[str]) -> bool:
+    if anime_type is None:
+        return False
+    return anime_type.strip().lower() in EXCLUDED_NON_ANIME_TYPES
+
+
+def is_safe_asset_name(name: str) -> bool:
+    clean = name.strip()
+    return bool(SAFE_ASSET_NAME_RE.match(clean)) and ".." not in clean
+
+
+def is_test_or_prerelease_tag(tag_name: str) -> bool:
+    lower = tag_name.strip().lower()
+    return any(marker in lower for marker in TEST_TAG_MARKERS)
+
+
+def validate_release_tag(tag_name: str, channel: str) -> str:
+    clean = tag_name.strip()
+    if not clean:
+        raise CatalogPublisherError("release_tag must not be blank.")
+    if any(ch.isspace() for ch in clean):
+        raise CatalogPublisherError(f"release_tag '{clean}' must not contain whitespace.")
+    if channel == "test":
+        if not clean.startswith("catalog-test-"):
+            raise CatalogPublisherError(
+                f"Test channel release tag '{clean}' must start with 'catalog-test-' so production clients ignore it."
+            )
+    elif channel == "production":
+        if is_test_or_prerelease_tag(clean):
+            raise CatalogPublisherError(
+                f"Production release tag '{clean}' must not contain test/prerelease tokens."
+            )
+    else:
+        raise CatalogPublisherError(f"Unknown release channel '{channel}'. Expected 'test' or 'production'.")
+    return clean
+
+
+def _clean_optional_str(value: Any, field: str) -> Optional[str]:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise CatalogPublisherError(f"Field '{field}' must be a string or null.")
+    trimmed = value.strip()
+    return trimmed if trimmed else None
+
+
+def _clean_required_str(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise CatalogPublisherError(f"Field '{field}' must be a non-blank string.")
+    return value.strip()
+
+
+def _clean_optional_int(
+    value: Any, field: str, min_value: Optional[int] = None, max_value: Optional[int] = None
+) -> Optional[int]:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise CatalogPublisherError(f"Field '{field}' must be an integer or null.")
+    if min_value is not None and value < min_value:
+        raise CatalogPublisherError(f"Field '{field}' ({value}) must be >= {min_value}.")
+    if max_value is not None and value > max_value:
+        raise CatalogPublisherError(f"Field '{field}' ({value}) must be <= {max_value}.")
+    return value
+
+
+def _clean_required_int(
+    value: Any, field: str, min_value: Optional[int] = None
+) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise CatalogPublisherError(f"Field '{field}' must be an integer.")
+    if min_value is not None and value < min_value:
+        raise CatalogPublisherError(f"Field '{field}' ({value}) must be >= {min_value}.")
+    return value
+
+
+def _clean_optional_score(value: Any, field: str) -> Optional[float]:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise CatalogPublisherError(f"Field '{field}' must be a number or null.")
+    fval = float(value)
+    if not math.isfinite(fval) or fval < 0.0 or fval > 10.0:
+        raise CatalogPublisherError(f"Field '{field}' ({fval}) must be finite and within 0.0..10.0.")
+    return fval
+
+
+def _clean_string_list(value: Any, field: str) -> List[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise CatalogPublisherError(f"Field '{field}' must be an array of strings.")
+    result: List[str] = []
+    seen: Set[str] = set()
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise CatalogPublisherError(f"Elements of '{field}' must be non-blank strings.")
+        token = item.strip()
+        if token not in seen:
+            seen.add(token)
+            result.append(token)
+    return result
+
+
+def normalize_entry(raw: Dict[str, Any], label: str) -> Dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise CatalogPublisherError(f"{label} entry must be a JSON object.")
+    anime_id = _clean_required_int(raw.get("animeId"), f"{label}.animeId", min_value=1)
+    title = _clean_required_str(raw.get("title"), f"{label}.title")
+    superseded_by = _clean_optional_int(
+        raw.get("supersededByAnimeId"), f"{label}.supersededByAnimeId", min_value=1
+    )
+    if superseded_by is not None and superseded_by == anime_id:
+        raise CatalogPublisherError(f"{label} animeId={anime_id} cannot supersede itself.")
+
+    is_active_raw = raw.get("isActive", True)
+    if not isinstance(is_active_raw, bool):
+        raise CatalogPublisherError(f"{label}.isActive for animeId={anime_id} must be a boolean.")
+
+    return {
+        "animeId": anime_id,
+        "title": title,
+        "englishTitle": _clean_optional_str(raw.get("englishTitle"), f"{label}.englishTitle"),
+        "japaneseTitle": _clean_optional_str(raw.get("japaneseTitle"), f"{label}.japaneseTitle"),
+        "synopsis": _clean_optional_str(raw.get("synopsis"), f"{label}.synopsis"),
+        "type": _clean_optional_str(raw.get("type"), f"{label}.type"),
+        "source": _clean_optional_str(raw.get("source"), f"{label}.source"),
+        "episodes": _clean_optional_int(raw.get("episodes"), f"{label}.episodes", min_value=0),
+        "status": _clean_optional_str(raw.get("status"), f"{label}.status"),
+        "duration": _clean_optional_str(raw.get("duration"), f"{label}.duration"),
+        "rating": _clean_optional_str(raw.get("rating"), f"{label}.rating"),
+        "year": _clean_optional_int(raw.get("year"), f"{label}.year", min_value=1900, max_value=2100),
+        "season": _clean_optional_str(raw.get("season"), f"{label}.season"),
+        "score": _clean_optional_score(raw.get("score"), f"{label}.score"),
+        "scoredBy": _clean_optional_int(raw.get("scoredBy"), f"{label}.scoredBy", min_value=0),
+        "members": _clean_optional_int(raw.get("members"), f"{label}.members", min_value=0),
+        "favorites": _clean_optional_int(raw.get("favorites"), f"{label}.favorites", min_value=0),
+        "rank": _clean_optional_int(raw.get("rank"), f"{label}.rank", min_value=1),
+        "popularity": _clean_optional_int(raw.get("popularity"), f"{label}.popularity", min_value=0),
+        "genres": _clean_string_list(raw.get("genres"), f"{label}.genres"),
+        "themes": _clean_string_list(raw.get("themes"), f"{label}.themes"),
+        "demographics": _clean_string_list(raw.get("demographics"), f"{label}.demographics"),
+        "studios": _clean_string_list(raw.get("studios"), f"{label}.studios"),
+        "coverUrl": _clean_optional_str(raw.get("coverUrl"), f"{label}.coverUrl"),
+        "franchiseId": _clean_optional_str(raw.get("franchiseId"), f"{label}.franchiseId"),
+        "installmentOrder": _clean_optional_int(raw.get("installmentOrder"), f"{label}.installmentOrder", min_value=0),
+        "isActive": is_active_raw,
+        "supersededByAnimeId": superseded_by,
+        "metadataSource": _clean_optional_str(raw.get("metadataSource"), f"{label}.metadataSource"),
+        "metadataUpdatedAt": _clean_optional_int(
+            raw.get("metadataUpdatedAt"), f"{label}.metadataUpdatedAt", min_value=0
+        ),
+    }
+
+
+def normalize_relation(raw: Dict[str, Any], label: str) -> Dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise CatalogPublisherError(f"{label} relation must be a JSON object.")
+    src = _clean_required_int(raw.get("sourceAnimeId"), f"{label}.sourceAnimeId", min_value=1)
+    dst = _clean_required_int(raw.get("targetAnimeId"), f"{label}.targetAnimeId", min_value=1)
+    if src == dst:
+        raise CatalogPublisherError(f"{label} relation cannot be self-referential (animeId={src}).")
+    rel_type = _clean_required_str(raw.get("relationType"), f"{label}.relationType").upper()
+    if rel_type not in ALLOWED_RELATION_TYPES:
+        raise CatalogPublisherError(f"{label} relation has invalid relationType '{rel_type}'.")
+    metadata_source = _clean_required_str(raw.get("metadataSource"), f"{label}.metadataSource")
+    metadata_updated_at = _clean_required_int(
+        raw.get("metadataUpdatedAt"), f"{label}.metadataUpdatedAt", min_value=0
+    )
+    return {
+        "sourceAnimeId": src,
+        "targetAnimeId": dst,
+        "relationType": rel_type,
+        "franchiseId": _clean_optional_str(raw.get("franchiseId"), f"{label}.franchiseId"),
+        "relationOrder": _clean_optional_int(raw.get("relationOrder"), f"{label}.relationOrder", min_value=0),
+        "metadataSource": metadata_source,
+        "metadataUpdatedAt": metadata_updated_at,
+    }
+
+
+def load_snapshot(path: Path) -> Dict[str, Any]:
+    if not path.is_file():
+        raise CatalogPublisherError(f"Snapshot file does not exist: {path}")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise CatalogPublisherError(f"Malformed snapshot JSON in '{path}': {exc}") from exc
+
+    if not isinstance(raw, dict):
+        raise CatalogPublisherError(f"Snapshot root in '{path}' must be a JSON object.")
+
+    seq = _clean_required_int(raw.get("catalogSequence"), f"{path.name}.catalogSequence", min_value=1)
+    entries_raw = raw.get("entries")
+    if not isinstance(entries_raw, list):
+        raise CatalogPublisherError(f"Snapshot '{path.name}' must contain an 'entries' array.")
+    relations_raw = raw.get("relations", [])
+    if not isinstance(relations_raw, list):
+        raise CatalogPublisherError(f"Snapshot '{path.name}' field 'relations' must be an array.")
+
+    entries_by_id: Dict[int, Dict[str, Any]] = {}
+    for item in entries_raw:
+        entry = normalize_entry(item, path.name)
+        aid = entry["animeId"]
+        if aid in entries_by_id:
+            raise CatalogPublisherError(f"Snapshot '{path.name}' contains duplicate animeId={aid}.")
+        entries_by_id[aid] = entry
+
+    relations_by_key: Dict[Tuple[int, int, str], Dict[str, Any]] = {}
+    for item in relations_raw:
+        rel = normalize_relation(item, path.name)
+        key = (rel["sourceAnimeId"], rel["targetAnimeId"], rel["relationType"])
+        if key in relations_by_key:
+            raise CatalogPublisherError(f"Snapshot '{path.name}' contains duplicate relation {key}.")
+        relations_by_key[key] = rel
+
+    return {
+        "catalogSequence": seq,
+        "entriesById": entries_by_id,
+        "relationsByKey": relations_by_key,
+    }
+
+
+class _CanonicalSectionDigest:
+    """Exact Python implementation of Android's `CanonicalSectionDigest` in CatalogDeltaStreamParser.kt."""
+
+    def __init__(self, section_tag: str) -> None:
+        self._digest = hashlib.sha256()
+        self._digest.update(f"sec:{section_tag}\n".encode("utf-8"))
+
+    def _append_line(self, line: str) -> None:
+        self._digest.update(line.encode("utf-8"))
+        self._digest.update(b"\n")
+
+    def _append_nullable_str(self, name: str, value: Optional[str]) -> None:
+        if value is None:
+            self._append_line(f"{name}=NULL")
+        else:
+            raw = value.encode("utf-8")
+            self._append_line(f"{name}=S:{len(raw)}:")
+            self._digest.update(raw)
+            self._digest.update(b"\n")
+
+    def _append_nullable_int(self, name: str, value: Optional[int]) -> None:
+        self._append_line(f"{name}={value if value is not None else 'NULL'}")
+
+    def _append_nullable_double(self, name: str, value: Optional[float]) -> None:
+        if value is None:
+            formatted = "NULL"
+        elif value == 0.0:
+            formatted = "0.0"
+        else:
+            formatted = _format_java_double(value)
+        self._append_line(f"{name}={formatted}")
+
+    def _append_string_list(self, name: str, values: Sequence[str]) -> None:
+        self._append_line(f"{name}=L:{len(values)}")
+        for idx, item in enumerate(values):
+            self._append_nullable_str(f"{name}[{idx}]", item)
+
+    def update_insert(self, r: Dict[str, Any]) -> None:
+        self._append_line(f"I|{r['animeId']}")
+        self._append_nullable_str("title", r["title"])
+        self._append_nullable_str("englishTitle", r.get("englishTitle"))
+        self._append_nullable_str("japaneseTitle", r.get("japaneseTitle"))
+        self._append_nullable_str("synopsis", r.get("synopsis"))
+        self._append_nullable_str("type", r.get("type"))
+        self._append_nullable_str("source", r.get("source"))
+        self._append_nullable_int("episodes", r.get("episodes"))
+        self._append_nullable_str("status", r.get("status"))
+        self._append_nullable_str("duration", r.get("duration"))
+        self._append_nullable_str("rating", r.get("rating"))
+        self._append_nullable_int("year", r.get("year"))
+        self._append_nullable_str("season", r.get("season"))
+        self._append_nullable_double("score", r.get("score"))
+        self._append_nullable_int("scoredBy", r.get("scoredBy"))
+        self._append_nullable_int("members", r.get("members"))
+        self._append_nullable_int("favorites", r.get("favorites"))
+        self._append_nullable_int("rank", r.get("rank"))
+        self._append_nullable_int("popularity", r.get("popularity"))
+        self._append_string_list("genres", r.get("genres", []))
+        self._append_string_list("themes", r.get("themes", []))
+        self._append_string_list("demographics", r.get("demographics", []))
+        self._append_string_list("studios", r.get("studios", []))
+        self._append_nullable_str("coverUrl", r.get("coverUrl"))
+        self._append_nullable_str("franchiseId", r.get("franchiseId"))
+        self._append_nullable_int("installmentOrder", r.get("installmentOrder"))
+        self._append_line(f"isActive={'true' if r.get('isActive', True) else 'false'}")
+        self._append_nullable_int("supersededByAnimeId", r.get("supersededByAnimeId"))
+        self._append_nullable_str("metadataSource", r.get("metadataSource"))
+        self._append_nullable_int("metadataUpdatedAt", r.get("metadataUpdatedAt"))
+
+    def update_patch(self, p: Dict[str, Any]) -> None:
+        self._append_line(f"P|{p['animeId']}")
+        if "title" in p:
+            self._append_nullable_str("title", p["title"])
+        if "englishTitle" in p:
+            self._append_nullable_str("englishTitle", p["englishTitle"])
+        if "japaneseTitle" in p:
+            self._append_nullable_str("japaneseTitle", p["japaneseTitle"])
+        if "synopsis" in p:
+            self._append_nullable_str("synopsis", p["synopsis"])
+        if "type" in p:
+            self._append_nullable_str("type", p["type"])
+        if "source" in p:
+            self._append_nullable_str("source", p["source"])
+        if "episodes" in p:
+            self._append_nullable_int("episodes", p["episodes"])
+        if "status" in p:
+            self._append_nullable_str("status", p["status"])
+        if "duration" in p:
+            self._append_nullable_str("duration", p["duration"])
+        if "rating" in p:
+            self._append_nullable_str("rating", p["rating"])
+        if "year" in p:
+            self._append_nullable_int("year", p["year"])
+        if "season" in p:
+            self._append_nullable_str("season", p["season"])
+        if "score" in p:
+            self._append_nullable_double("score", p["score"])
+        if "scoredBy" in p:
+            self._append_nullable_int("scoredBy", p["scoredBy"])
+        if "members" in p:
+            self._append_nullable_int("members", p["members"])
+        if "favorites" in p:
+            self._append_nullable_int("favorites", p["favorites"])
+        if "rank" in p:
+            self._append_nullable_int("rank", p["rank"])
+        if "popularity" in p:
+            self._append_nullable_int("popularity", p["popularity"])
+        if "genres" in p:
+            self._append_string_list("genres", p["genres"])
+        if "themes" in p:
+            self._append_string_list("themes", p["themes"])
+        if "demographics" in p:
+            self._append_string_list("demographics", p["demographics"])
+        if "studios" in p:
+            self._append_string_list("studios", p["studios"])
+        if "coverUrl" in p:
+            self._append_nullable_str("coverUrl", p["coverUrl"])
+        if "franchiseId" in p:
+            self._append_nullable_str("franchiseId", p["franchiseId"])
+        if "installmentOrder" in p:
+            self._append_nullable_int("installmentOrder", p["installmentOrder"])
+        if "isActive" in p:
+            self._append_line(f"isActive={'true' if p['isActive'] else 'false'}")
+        if "supersededByAnimeId" in p:
+            self._append_nullable_int("supersededByAnimeId", p["supersededByAnimeId"])
+        if "metadataSource" in p:
+            self._append_nullable_str("metadataSource", p["metadataSource"])
+        if "metadataUpdatedAt" in p:
+            self._append_nullable_int("metadataUpdatedAt", p["metadataUpdatedAt"])
+
+    def update_deactivation(self, d: Dict[str, Any]) -> None:
+        self._append_line(f"D|{d['animeId']}")
+        if "supersededByAnimeId" in d:
+            self._append_nullable_int("supersededByAnimeId", d["supersededByAnimeId"])
+        if "metadataSource" in d:
+            self._append_nullable_str("metadataSource", d["metadataSource"])
+        if "metadataUpdatedAt" in d:
+            self._append_nullable_int("metadataUpdatedAt", d["metadataUpdatedAt"])
+
+    def update_relation(self, rel: Dict[str, Any]) -> None:
+        self._append_line(f"R|{rel['sourceAnimeId']}|{rel['targetAnimeId']}|{rel['relationType']}")
+        self._append_nullable_str("franchiseId", rel.get("franchiseId"))
+        self._append_nullable_int("relationOrder", rel.get("relationOrder"))
+        self._append_nullable_str("metadataSource", rel["metadataSource"])
+        self._append_nullable_int("metadataUpdatedAt", rel["metadataUpdatedAt"])
+
+    def hex(self) -> str:
+        return self._digest.hexdigest().lower()
+
+
+def _format_java_double(value: float) -> str:
+    # Match Java Double.toString for standard numbers (0.0 handled by caller).
+    s = repr(float(value))
+    if "e" not in s and "E" not in s:
+        if "." not in s:
+            return f"{s}.0"
+        return s
+    return s.replace("e", "E")
+
+
+def compute_payload_sha256(operations: Dict[str, List[Dict[str, Any]]]) -> str:
+    inserts_d = _CanonicalSectionDigest("I")
+    patches_d = _CanonicalSectionDigest("P")
+    deactivations_d = _CanonicalSectionDigest("D")
+    relations_d = _CanonicalSectionDigest("R")
+
+    for rec in operations["inserts"]:
+        inserts_d.update_insert(rec)
+    for rec in operations["patches"]:
+        patches_d.update_patch(rec)
+    for rec in operations["deactivations"]:
+        deactivations_d.update_deactivation(rec)
+    for rec in operations["relations"]:
+        relations_d.update_relation(rec)
+
+    combined = f"animend-delta-v1|{inserts_d.hex()}|{patches_d.hex()}|{deactivations_d.hex()}|{relations_d.hex()}"
+    return sha256_hex_bytes(combined.encode("utf-8"))
+
+
+PATCH_DIFF_FIELDS = (
+    "title",
+    "englishTitle",
+    "japaneseTitle",
+    "synopsis",
+    "type",
+    "source",
+    "episodes",
+    "status",
+    "duration",
+    "rating",
+    "year",
+    "season",
+    "score",
+    "scoredBy",
+    "members",
+    "favorites",
+    "rank",
+    "popularity",
+    "genres",
+    "themes",
+    "demographics",
+    "studios",
+    "coverUrl",
+    "franchiseId",
+    "installmentOrder",
+    "isActive",
+    "supersededByAnimeId",
+    "metadataSource",
+    "metadataUpdatedAt",
+)
+
+
+def _build_sparse_patch(prev: Dict[str, Any], curr: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    patch: Dict[str, Any] = {"animeId": curr["animeId"]}
+    for field in PATCH_DIFF_FIELDS:
+        if field == "coverUrl":
+            # Only emit non-null coverUrl changes; explicit null would be ignored/preserved anyway.
+            if curr["coverUrl"] is not None and curr["coverUrl"] != prev["coverUrl"]:
+                patch["coverUrl"] = curr["coverUrl"]
+        elif curr[field] != prev[field]:
+            patch[field] = curr[field]
+    return patch if len(patch) > 1 else None
+
+
+def diff_snapshots(previous: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
+    if current["catalogSequence"] <= previous["catalogSequence"]:
+        raise CatalogPublisherError(
+            f"Target catalogSequence ({current['catalogSequence']}) must be > "
+            f"base catalogSequence ({previous['catalogSequence']})."
+        )
+
+    prev_map: Dict[int, Dict[str, Any]] = previous["entriesById"]
+    curr_map: Dict[int, Dict[str, Any]] = current["entriesById"]
+
+    inserts: List[Dict[str, Any]] = []
+    patches: List[Dict[str, Any]] = []
+    deactivations: List[Dict[str, Any]] = []
+
+    for anime_id in sorted(set(prev_map.keys()) | set(curr_map.keys())):
+        prev = prev_map.get(anime_id)
+        curr = curr_map.get(anime_id)
+        prev_included = prev is not None and prev["isActive"] and not is_excluded_non_anime_type(prev["type"])
+        curr_included = curr is not None and curr["isActive"] and not is_excluded_non_anime_type(curr["type"])
+
+        if prev is None and curr is not None and curr_included:
+            inserts.append(curr)
+        elif prev is not None and curr is None:
+            if prev_included:
+                deact: Dict[str, Any] = {"animeId": anime_id}
+                if prev.get("metadataSource") is not None:
+                    deact["metadataSource"] = prev["metadataSource"]
+                deactivations.append(deact)
+        elif prev is not None and curr is not None:
+            if prev_included and not curr_included:
+                deact = {"animeId": anime_id}
+                if curr.get("supersededByAnimeId") != prev.get("supersededByAnimeId"):
+                    deact["supersededByAnimeId"] = curr.get("supersededByAnimeId")
+                if curr.get("metadataSource") != prev.get("metadataSource"):
+                    deact["metadataSource"] = curr.get("metadataSource")
+                if curr.get("metadataUpdatedAt") != prev.get("metadataUpdatedAt"):
+                    deact["metadataUpdatedAt"] = curr.get("metadataUpdatedAt")
+                deactivations.append(deact)
+            elif curr_included:
+                patch = _build_sparse_patch(prev, curr)
+                if patch is not None:
+                    patches.append(patch)
+
+    prev_rels = previous["relationsByKey"]
+    curr_rels = current["relationsByKey"]
+    relations: List[Dict[str, Any]] = []
+    for key in sorted(curr_rels.keys()):
+        if key not in prev_rels or prev_rels[key] != curr_rels[key]:
+            relations.append(curr_rels[key])
+
+    return {
+        "inserts": inserts,
+        "patches": patches,
+        "deactivations": deactivations,
+        "relations": relations,
+    }
+
+
+def encode_delta_document(
+    package_id: str,
+    package_version: int,
+    required_base_sequence: int,
+    target_sequence: int,
+    min_app_version_code: int,
+    release_notes: str,
+    operations: Dict[str, List[Dict[str, Any]]],
+) -> bytes:
+    payload_sha = compute_payload_sha256(operations)
+    doc = {
+        "manifest": {
+            "format": DELTA_FORMAT_ID,
+            "formatVersion": DELTA_FORMAT_VERSION,
+            "packageId": package_id,
+            "packageVersion": package_version,
+            "requiredBaseCatalogVersion": required_base_sequence,
+            "targetCatalogVersion": target_sequence,
+            "minCompatibleAppVersionCode": min_app_version_code,
+            "payloadSha256": payload_sha,
+            "counts": {
+                "inserts": len(operations["inserts"]),
+                "patches": len(operations["patches"]),
+                "deactivations": len(operations["deactivations"]),
+                "relations": len(operations["relations"]),
+            },
+            "releaseNotes": release_notes,
+        },
+        "operations": {
+            "inserts": operations["inserts"],
+            "patches": operations["patches"],
+            "deactivations": operations["deactivations"],
+            "relations": operations["relations"],
+        },
+    }
+    return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def validate_generated_output(
+    output_dir: Path,
+    manifest_name: str = MANIFEST_ASSET_NAME,
+    max_manifest_bytes: int = DEFAULT_MAX_MANIFEST_BYTES,
+    max_package_bytes: int = DEFAULT_MAX_PACKAGE_BYTES,
+    allow_loopback_http: bool = False,
+) -> Dict[str, Any]:
+    manifest_path = output_dir / manifest_name
+    if not manifest_path.is_file():
+        raise CatalogPublisherError(f"Manifest file not found: {manifest_path}")
+    manifest_bytes = manifest_path.read_bytes()
+    if len(manifest_bytes) == 0 or len(manifest_bytes) > max_manifest_bytes:
+        raise CatalogPublisherError(
+            f"Manifest size {len(manifest_bytes)} bytes is out of bounds (1..{max_manifest_bytes})."
+        )
+
+    try:
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CatalogPublisherError(f"Malformed manifest JSON: {exc}") from exc
+
+    allowed_root = {
+        "format",
+        "manifestVersion",
+        "latestCatalogSequence",
+        "publishedAt",
+        "releaseTag",
+        "notes",
+        "packages",
+    }
+    unknown_root = set(manifest.keys()) - allowed_root
+    if unknown_root:
+        raise CatalogPublisherError(f"Unknown manifest fields: {sorted(unknown_root)}")
+
+    if manifest.get("format") != MANIFEST_FORMAT_ID:
+        raise CatalogPublisherError(f"Invalid manifest format: {manifest.get('format')}")
+    if manifest.get("manifestVersion") != MANIFEST_VERSION:
+        raise CatalogPublisherError(f"Invalid manifestVersion: {manifest.get('manifestVersion')}")
+
+    latest_seq = _clean_required_int(manifest.get("latestCatalogSequence"), "latestCatalogSequence", min_value=1)
+    packages = manifest.get("packages")
+    if not isinstance(packages, list) or not packages:
+        raise CatalogPublisherError("Manifest 'packages' must be a non-empty array.")
+
+    seen_pkg_ver: Set[Tuple[str, int]] = set()
+    seen_base_seq: Set[int] = set()
+
+    allowed_pkg_fields = {
+        "packageId",
+        "packageVersion",
+        "deltaFormat",
+        "deltaFormatVersion",
+        "requiredBaseSequence",
+        "targetSequence",
+        "minAppVersionCode",
+        "maxAppVersionCode",
+        "assetName",
+        "downloadUrl",
+        "sizeBytes",
+        "sha256",
+    }
+
+    for pkg in packages:
+        if not isinstance(pkg, dict):
+            raise CatalogPublisherError("Each manifest package entry must be a JSON object.")
+        unknown_pkg = set(pkg.keys()) - allowed_pkg_fields
+        if unknown_pkg:
+            raise CatalogPublisherError(f"Unknown package descriptor fields: {sorted(unknown_pkg)}")
+
+        pid = _clean_required_str(pkg.get("packageId"), "package.packageId")
+        pver = _clean_required_int(pkg.get("packageVersion"), "package.packageVersion", min_value=1)
+        if pkg.get("deltaFormat") != DELTA_FORMAT_ID:
+            raise CatalogPublisherError(f"Invalid deltaFormat in package '{pid}': {pkg.get('deltaFormat')}")
+        if pkg.get("deltaFormatVersion") != DELTA_FORMAT_VERSION:
+            raise CatalogPublisherError(
+                f"Invalid deltaFormatVersion in package '{pid}': {pkg.get('deltaFormatVersion')}"
+            )
+
+        req_base = _clean_required_int(pkg.get("requiredBaseSequence"), "package.requiredBaseSequence", min_value=1)
+        target_seq = _clean_required_int(pkg.get("targetSequence"), "package.targetSequence", min_value=2)
+        if target_seq <= req_base or target_seq > latest_seq:
+            raise CatalogPublisherError(
+                f"Package '{pid}' has invalid sequence range {req_base}->{target_seq} for latest={latest_seq}."
+            )
+
+        min_app = _clean_required_int(pkg.get("minAppVersionCode"), "package.minAppVersionCode", min_value=1)
+        max_app = _clean_optional_int(pkg.get("maxAppVersionCode"), "package.maxAppVersionCode", min_value=min_app)
+
+        asset_name = _clean_required_str(pkg.get("assetName"), "package.assetName")
+        if not is_safe_asset_name(asset_name):
+            raise CatalogPublisherError(f"Unsafe assetName '{asset_name}'.")
+
+        download_url = _clean_required_str(pkg.get("downloadUrl"), "package.downloadUrl")
+        if not (download_url.startswith("https://") or (allow_loopback_http and download_url.startswith("http://127.0.0.1"))):
+            raise CatalogPublisherError(f"Package downloadUrl must use HTTPS: '{download_url}'.")
+
+        size_bytes = _clean_required_int(pkg.get("sizeBytes"), "package.sizeBytes", min_value=1)
+        if size_bytes > max_package_bytes:
+            raise CatalogPublisherError(
+                f"Package '{asset_name}' size {size_bytes} exceeds limit {max_package_bytes}."
+            )
+
+        sha = _clean_required_str(pkg.get("sha256"), "package.sha256")
+        if not SHA256_RE.match(sha):
+            raise CatalogPublisherError(f"Invalid SHA-256 '{sha}' in package '{pid}'.")
+
+        if (pid, pver) in seen_pkg_ver:
+            raise CatalogPublisherError(f"Duplicate package (packageId, packageVersion)=({pid}, {pver}).")
+        seen_pkg_ver.add((pid, pver))
+        if req_base in seen_base_seq:
+            raise CatalogPublisherError(f"Duplicate requiredBaseSequence={req_base} in manifest.")
+        seen_base_seq.add(req_base)
+
+        # Verify actual delta file on disk
+        delta_path = output_dir / asset_name
+        if not delta_path.is_file():
+            raise CatalogPublisherError(f"Missing declared delta asset file: {delta_path}")
+        delta_bytes = delta_path.read_bytes()
+        if len(delta_bytes) != size_bytes:
+            raise CatalogPublisherError(
+                f"Delta asset '{asset_name}' size mismatch: manifest={size_bytes}, actual={len(delta_bytes)}."
+            )
+        actual_file_sha = sha256_hex_bytes(delta_bytes)
+        if actual_file_sha != sha.lower():
+            raise CatalogPublisherError(
+                f"Delta asset '{asset_name}' SHA-256 mismatch: manifest={sha}, actual={actual_file_sha}."
+            )
+
+        validate_delta_bytes(
+            delta_bytes=delta_bytes,
+            expected_package_id=pid,
+            expected_package_version=pver,
+            expected_base_seq=req_base,
+            expected_target_seq=target_seq,
+            expected_min_app=min_app,
+        )
+
+    return manifest
+
+
+def validate_delta_bytes(
+    delta_bytes: bytes,
+    expected_package_id: Optional[str] = None,
+    expected_package_version: Optional[int] = None,
+    expected_base_seq: Optional[int] = None,
+    expected_target_seq: Optional[int] = None,
+    expected_min_app: Optional[int] = None,
+) -> Dict[str, Any]:
+    try:
+        doc = json.loads(delta_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CatalogPublisherError(f"Malformed delta JSON: {exc}") from exc
+
+    if not isinstance(doc, dict) or set(doc.keys()) != {"manifest", "operations"}:
+        raise CatalogPublisherError("Delta root must contain exactly 'manifest' and 'operations'.")
+
+    dm = doc["manifest"]
+    ops = doc["operations"]
+    if not isinstance(dm, dict) or not isinstance(ops, dict):
+        raise CatalogPublisherError("Delta 'manifest' and 'operations' must be objects.")
+
+    if dm.get("format") != DELTA_FORMAT_ID or dm.get("formatVersion") != DELTA_FORMAT_VERSION:
+        raise CatalogPublisherError("Invalid delta format or formatVersion.")
+
+    pid = _clean_required_str(dm.get("packageId"), "delta.manifest.packageId")
+    pver = _clean_required_int(dm.get("packageVersion"), "delta.manifest.packageVersion", min_value=1)
+    base_v = _clean_required_int(dm.get("requiredBaseCatalogVersion"), "delta.manifest.requiredBaseCatalogVersion", min_value=1)
+    target_v = _clean_required_int(dm.get("targetCatalogVersion"), "delta.manifest.targetCatalogVersion", min_value=2)
+    min_app = _clean_required_int(dm.get("minCompatibleAppVersionCode"), "delta.manifest.minCompatibleAppVersionCode", min_value=1)
+    if target_v <= base_v:
+        raise CatalogPublisherError("Delta targetCatalogVersion must exceed requiredBaseCatalogVersion.")
+
+    if expected_package_id is not None and pid != expected_package_id:
+        raise CatalogPublisherError(f"Delta packageId '{pid}' != manifest '{expected_package_id}'.")
+    if expected_package_version is not None and pver != expected_package_version:
+        raise CatalogPublisherError(f"Delta packageVersion {pver} != manifest {expected_package_version}.")
+    if expected_base_seq is not None and base_v != expected_base_seq:
+        raise CatalogPublisherError(f"Delta base {base_v} != manifest {expected_base_seq}.")
+    if expected_target_seq is not None and target_v != expected_target_seq:
+        raise CatalogPublisherError(f"Delta target {target_v} != manifest {expected_target_seq}.")
+    if expected_min_app is not None and min_app != expected_min_app:
+        raise CatalogPublisherError(f"Delta minApp {min_app} != manifest {expected_min_app}.")
+
+    counts = dm.get("counts")
+    if not isinstance(counts, dict):
+        raise CatalogPublisherError("Delta manifest.counts must be an object.")
+    for section in ("inserts", "patches", "deactivations", "relations"):
+        if section not in ops or not isinstance(ops[section], list):
+            raise CatalogPublisherError(f"Delta operations.{section} must be an array.")
+        if counts.get(section) != len(ops[section]):
+            raise CatalogPublisherError(
+                f"Delta counts.{section}={counts.get(section)} != len(operations.{section})={len(ops[section])}."
+            )
+
+    allowed_patch_fields = {"animeId", *PATCH_DIFF_FIELDS}
+    allowed_deact_fields = {"animeId", "supersededByAnimeId", "metadataSource", "metadataUpdatedAt"}
+
+    for p in ops["patches"]:
+        if not isinstance(p, dict):
+            raise CatalogPublisherError("Each patch entry must be a JSON object.")
+        unknown_p = set(p.keys()) - allowed_patch_fields
+        if unknown_p:
+            raise CatalogPublisherError(f"Unknown patch fields: {sorted(unknown_p)}")
+        aid = _clean_required_int(p.get("animeId"), "delta.patch.animeId", min_value=1)
+        if len(p) <= 1:
+            raise CatalogPublisherError(f"Delta patch for animeId={aid} modifies no fields.")
+        if "title" in p:
+            _clean_required_str(p["title"], "delta.patch.title")
+        if "isActive" in p and not isinstance(p["isActive"], bool):
+            raise CatalogPublisherError("delta.patch.isActive must be boolean.")
+        if "score" in p:
+            _clean_optional_score(p["score"], "delta.patch.score")
+        if "year" in p:
+            _clean_optional_int(p["year"], "delta.patch.year", min_value=1900, max_value=2100)
+        for lf in LIST_FIELDS:
+            if lf in p:
+                if not isinstance(p[lf], list):
+                    raise CatalogPublisherError(f"delta.patch.{lf} must be a non-null array.")
+                _clean_string_list(p[lf], f"delta.patch.{lf}")
+
+    for d in ops["deactivations"]:
+        if not isinstance(d, dict):
+            raise CatalogPublisherError("Each deactivation entry must be a JSON object.")
+        unknown_d = set(d.keys()) - allowed_deact_fields
+        if unknown_d:
+            raise CatalogPublisherError(f"Unknown deactivation fields: {sorted(unknown_d)}")
+        did = _clean_required_int(d.get("animeId"), "delta.deactivation.animeId", min_value=1)
+        sup = _clean_optional_int(d.get("supersededByAnimeId"), "delta.deactivation.supersededByAnimeId", min_value=1)
+        if sup is not None and sup == did:
+            raise CatalogPublisherError(f"Deactivation animeId={did} cannot supersede itself.")
+
+    normalized_ops = {
+        "inserts": [normalize_entry(r, "delta.insert") for r in ops["inserts"]],
+        "patches": ops["patches"],
+        "deactivations": ops["deactivations"],
+        "relations": [normalize_relation(r, "delta.relation") for r in ops["relations"]],
+    }
+    for ins in normalized_ops["inserts"]:
+        if is_excluded_non_anime_type(ins.get("type")):
+            raise CatalogPublisherError(
+                f"Delta insert animeId={ins['animeId']} violates non-anime exclusion rule (type={ins.get('type')})."
+            )
+
+    expected_payload_sha = _clean_required_str(dm.get("payloadSha256"), "delta.manifest.payloadSha256").lower()
+    actual_payload_sha = compute_payload_sha256(normalized_ops)
+    if expected_payload_sha != actual_payload_sha:
+        raise CatalogPublisherError(
+            f"Delta payloadSha256 mismatch: declared={expected_payload_sha}, computed={actual_payload_sha}."
+        )
+    return doc
+
+
+def generate_release_bundle(
+    previous_paths: Sequence[Path],
+    current_path: Path,
+    output_dir: Path,
+    package_id_prefix: str,
+    package_version: int,
+    min_app_version_code: int,
+    max_app_version_code: Optional[int],
+    release_channel: str,
+    release_tag: Optional[str],
+    owner: str,
+    repository: str,
+    download_base_url: Optional[str],
+    notes: str,
+    published_at: Optional[str],
+    max_package_bytes: int = DEFAULT_MAX_PACKAGE_BYTES,
+    allow_empty_diff: bool = False,
+) -> Dict[str, Any]:
+    if not previous_paths:
+        raise CatalogPublisherError("At least one --previous snapshot file is required.")
+
+    current_snap = load_snapshot(current_path)
+    target_seq = current_snap["catalogSequence"]
+
+    raw_tag = release_tag.strip() if release_tag else ""
+    if not raw_tag:
+        raw_tag = f"catalog-test-seq-{target_seq}" if release_channel == "test" else f"catalog-seq-{target_seq}"
+    resolved_tag = validate_release_tag(raw_tag, release_channel)
+
+    base_url = (
+        download_base_url.rstrip("/")
+        if download_base_url
+        else f"https://github.com/{owner}/{repository}/releases/download/{resolved_tag}"
+    )
+    allow_loopback = base_url.startswith("http://127.0.0.1")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    descriptors: List[Dict[str, Any]] = []
+    seen_bases: Set[int] = set()
+    delta_files: List[Path] = []
+
+    for prev_path in previous_paths:
+        prev_snap = load_snapshot(prev_path)
+        base_seq = prev_snap["catalogSequence"]
+        if base_seq in seen_bases:
+            raise CatalogPublisherError(f"Duplicate base catalogSequence={base_seq} across --previous snapshots.")
+        seen_bases.add(base_seq)
+
+        operations = diff_snapshots(prev_snap, current_snap)
+        total_ops = (
+            len(operations["inserts"])
+            + len(operations["patches"])
+            + len(operations["deactivations"])
+            + len(operations["relations"])
+        )
+        if total_ops == 0 and not allow_empty_diff:
+            raise CatalogPublisherError(
+                f"Diff from seq {base_seq} -> {target_seq} produced zero operations. "
+                "Refusing to publish a no-op delta package (pass --allow-empty-diff to override)."
+            )
+
+        pkg_id = (
+            f"{package_id_prefix}"
+            if len(previous_paths) == 1
+            else f"{package_id_prefix}-{base_seq}-to-{target_seq}"
+        )
+        asset_name = f"{pkg_id}-v{package_version}-delta.json"
+        if not is_safe_asset_name(asset_name):
+            raise CatalogPublisherError(f"Generated unsafe delta asset name '{asset_name}'.")
+
+        delta_bytes = encode_delta_document(
+            package_id=pkg_id,
+            package_version=package_version,
+            required_base_sequence=base_seq,
+            target_sequence=target_seq,
+            min_app_version_code=min_app_version_code,
+            release_notes=notes,
+            operations=operations,
+        )
+        if len(delta_bytes) > max_package_bytes:
+            raise CatalogPublisherError(
+                f"Generated delta '{asset_name}' size {len(delta_bytes)} exceeds limit {max_package_bytes}."
+            )
+
+        delta_path = output_dir / asset_name
+        delta_path.write_bytes(delta_bytes)
+        delta_files.append(delta_path)
+
+        descriptors.append(
+            {
+                "packageId": pkg_id,
+                "packageVersion": package_version,
+                "deltaFormat": DELTA_FORMAT_ID,
+                "deltaFormatVersion": DELTA_FORMAT_VERSION,
+                "requiredBaseSequence": base_seq,
+                "targetSequence": target_seq,
+                "minAppVersionCode": min_app_version_code,
+                "maxAppVersionCode": max_app_version_code,
+                "assetName": asset_name,
+                "downloadUrl": f"{base_url}/{asset_name}",
+                "sizeBytes": len(delta_bytes),
+                "sha256": sha256_hex_bytes(delta_bytes),
+            }
+        )
+
+    descriptors.sort(key=lambda d: d["requiredBaseSequence"])
+    resolved_published_at = (
+        published_at.strip()
+        if published_at and published_at.strip()
+        else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    )
+    manifest = {
+        "format": MANIFEST_FORMAT_ID,
+        "manifestVersion": MANIFEST_VERSION,
+        "latestCatalogSequence": target_seq,
+        "publishedAt": resolved_published_at,
+        "releaseTag": resolved_tag,
+        "notes": notes,
+        "packages": descriptors,
+    }
+
+    manifest_path = output_dir / MANIFEST_ASSET_NAME
+    manifest_bytes = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    manifest_path.write_bytes(manifest_bytes)
+
+    validate_generated_output(
+        output_dir=output_dir,
+        max_package_bytes=max_package_bytes,
+        allow_loopback_http=allow_loopback,
+    )
+
+    return {
+        "releaseTag": resolved_tag,
+        "prerelease": release_channel == "test",
+        "manifestPath": str(manifest_path),
+        "manifestSha256": sha256_hex_bytes(manifest_bytes),
+        "deltaFiles": [str(p) for p in delta_files],
+        "manifest": manifest,
+    }
+
+
+def check_existing_releases(
+    releases: Sequence[Dict[str, Any]],
+    target_tag: str,
+    target_sequence: int,
+    channel: str,
+) -> Dict[str, Any]:
+    highest_same_channel_seq = 0
+    for rel in releases:
+        tag = str(rel.get("tag_name") or "").strip()
+        if tag == target_tag:
+            raise CatalogPublisherError(
+                f"GitHub Release with tag '{target_tag}' already exists. Refusing to overwrite or duplicate."
+            )
+        if rel.get("draft"):
+            continue
+        is_rel_test = bool(rel.get("prerelease")) or is_test_or_prerelease_tag(tag)
+        if channel == "production" and is_rel_test:
+            continue
+        if channel == "test" and not is_rel_test:
+            continue
+        has_manifest = any(
+            isinstance(a, dict) and a.get("name") == MANIFEST_ASSET_NAME
+            for a in (rel.get("assets") or [])
+        )
+        if not has_manifest:
+            continue
+        # Extract sequence hint from tag `...-seq-<N>` if present
+        m = re.search(r"seq-(\d+)$", tag)
+        if m:
+            highest_same_channel_seq = max(highest_same_channel_seq, int(m.group(1)))
+
+    if target_sequence <= highest_same_channel_seq:
+        raise CatalogPublisherError(
+            f"Target sequence {target_sequence} must exceed highest published {channel} "
+            f"catalogue sequence ({highest_same_channel_seq})."
+        )
+    return {
+        "ok": True,
+        "highestExistingSequence": highest_same_channel_seq,
+        "targetSequence": target_sequence,
+        "targetTag": target_tag,
+    }
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="AniMend catalogue delta generator and validator")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    gen = sub.add_parser("generate", help="Generate and validate delta package(s) and manifest from snapshots")
+    gen.add_argument("--previous", action="append", required=True, type=Path, help="Previous snapshot JSON path (repeatable for multi-base upgrade support)")
+    gen.add_argument("--current", required=True, type=Path, help="Target snapshot JSON path")
+    gen.add_argument("--output-dir", required=True, type=Path, help="Directory to write delta and manifest assets")
+    gen.add_argument("--package-id", required=True, help="Package ID (used as prefix when multiple --previous provided)")
+    gen.add_argument("--package-version", type=int, default=1, help="Package version (>= 1)")
+    gen.add_argument("--min-app-version-code", type=int, default=3, help="Minimum supported Android versionCode")
+    gen.add_argument("--max-app-version-code", type=int, default=None, help="Optional maximum supported Android versionCode")
+    gen.add_argument("--release-channel", choices=("test", "production"), default="test")
+    gen.add_argument("--release-tag", default="", help="Optional explicit release tag")
+    gen.add_argument("--owner", default="Realhalimhote")
+    gen.add_argument("--repository", default="Animend-2.0")
+    gen.add_argument("--download-base-url", default="", help="Override base URL for package downloadUrl")
+    gen.add_argument("--notes", default="Automated incremental catalogue update.")
+    gen.add_argument("--published-at", default="", help="Optional ISO-8601 UTC timestamp")
+    gen.add_argument("--max-package-bytes", type=int, default=DEFAULT_MAX_PACKAGE_BYTES)
+    gen.add_argument("--allow-empty-diff", action="store_true")
+
+    val = sub.add_parser("validate", help="Validate generated manifest and delta package assets on disk")
+    val.add_argument("--output-dir", required=True, type=Path)
+    val.add_argument("--allow-loopback-http", action="store_true")
+
+    chk = sub.add_parser("check-release-state", help="Verify GitHub Releases has no duplicate tag or newer sequence")
+    chk.add_argument("--releases-json", type=Path, default=None, help="Optional local releases JSON file (otherwise fetches GitHub API)")
+    chk.add_argument("--owner", default="Realhalimhote")
+    chk.add_argument("--repository", default="Animend-2.0")
+    chk.add_argument("--target-tag", required=True)
+    chk.add_argument("--target-sequence", type=int, required=True)
+    chk.add_argument("--release-channel", choices=("test", "production"), default="test")
+
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = _build_arg_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "generate":
+            summary = generate_release_bundle(
+                previous_paths=args.previous,
+                current_path=args.current,
+                output_dir=args.output_dir,
+                package_id_prefix=args.package_id,
+                package_version=args.package_version,
+                min_app_version_code=args.min_app_version_code,
+                max_app_version_code=args.max_app_version_code,
+                release_channel=args.release_channel,
+                release_tag=args.release_tag or None,
+                owner=args.owner,
+                repository=args.repository,
+                download_base_url=args.download_base_url or None,
+                notes=args.notes,
+                published_at=args.published_at or None,
+                max_package_bytes=args.max_package_bytes,
+                allow_empty_diff=args.allow_empty_diff,
+            )
+            print(json.dumps(summary, indent=2))
+            return 0
+        if args.command == "validate":
+            manifest = validate_generated_output(
+                output_dir=args.output_dir,
+                allow_loopback_http=args.allow_loopback_http,
+            )
+            print(
+                json.dumps(
+                    {
+                        "valid": True,
+                        "latestCatalogSequence": manifest["latestCatalogSequence"],
+                        "releaseTag": manifest.get("releaseTag"),
+                        "packageCount": len(manifest["packages"]),
+                    },
+                    indent=2,
+                )
+            )
+            return 0
+        if args.command == "check-release-state":
+            if args.releases_json is not None:
+                releases = json.loads(args.releases_json.read_text(encoding="utf-8"))
+            else:
+                url = f"https://api.github.com/repos/{args.owner}/{args.repository}/releases?per_page=30"
+                headers = {"Accept": "application/vnd.github+json", "User-Agent": "AniMend-CatalogPublisher/1.0"}
+                token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+                if token:
+                    headers["Authorization"] = f"Bearer {token}"
+                req = urllib.request.Request(url, headers=headers)
+                try:
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        releases = json.loads(resp.read().decode("utf-8"))
+                except urllib.error.HTTPError as http_err:
+                    if http_err.code == 404:
+                        releases = []
+                    else:
+                        raise CatalogPublisherError(
+                            f"GitHub Releases API failed with HTTP {http_err.code}"
+                        ) from http_err
+            result = check_existing_releases(
+                releases=releases,
+                target_tag=args.target_tag,
+                target_sequence=args.target_sequence,
+                channel=args.release_channel,
+            )
+            print(json.dumps(result, indent=2))
+            return 0
+    except CatalogPublisherError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

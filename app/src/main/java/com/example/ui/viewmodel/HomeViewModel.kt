@@ -10,10 +10,12 @@ import com.example.domain.model.SortOption
 import com.example.domain.model.UserPreferences
 import com.example.domain.model.WatchStatus
 import com.example.domain.model.WatchlistItem
+import com.example.ui.components.CATALOG_FEEDBACK_AUTO_DISMISS_MS
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -80,6 +82,7 @@ class HomeViewModel(
     private var currentSearchPage: Int = 0
     @Volatile
     private var lastSearchSignature: Triple<String, Boolean, Long>? = null
+    private var feedbackDismissJob: Job? = null
 
     private val includeExplicitFlow = repository.userPreferences
         .map { it.includeExplicitContent == true }
@@ -243,7 +246,7 @@ class HomeViewModel(
         }
     }
 
-    fun refreshCatalog() {
+    fun refreshCatalog(autoDismissDelayMs: Long = CATALOG_FEEDBACK_AUTO_DISMISS_MS) {
         if (refreshInFlight || refreshState.value.isRefreshing) return
         refreshInFlight = true
         refreshState.update { it.copy(isRefreshing = true) }
@@ -260,29 +263,56 @@ class HomeViewModel(
                         runHomeSearchFirstPage(query, includeExplicit, sig).join()
                     }
                 }
+                val newFeedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
                 refreshState.update {
                     it.copy(
                         isRefreshing = false,
-                        feedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
+                        feedback = newFeedback
                     )
                 }
+                scheduleFeedbackAutoDismiss(newFeedback, autoDismissDelayMs)
             } catch (ce: CancellationException) {
                 refreshState.update { it.copy(isRefreshing = false) }
                 throw ce
             } catch (_: Exception) {
+                val errorFeedback = CatalogRefreshFeedbackMapper.unexpectedError()
                 refreshState.update {
                     it.copy(
                         isRefreshing = false,
-                        feedback = CatalogRefreshFeedbackMapper.unexpectedError()
+                        feedback = errorFeedback
                     )
                 }
+                scheduleFeedbackAutoDismiss(errorFeedback, autoDismissDelayMs)
             } finally {
                 refreshInFlight = false
             }
         }
     }
 
+    private fun scheduleFeedbackAutoDismiss(
+        feedback: CatalogRefreshFeedback,
+        delayMs: Long = CATALOG_FEEDBACK_AUTO_DISMISS_MS
+    ) {
+        feedbackDismissJob?.cancel()
+        if (!feedback.autoDismissible || delayMs <= 0L) {
+            feedbackDismissJob = null
+            return
+        }
+        feedbackDismissJob = viewModelScope.launch {
+            delay(delayMs)
+            refreshState.update { current ->
+                if (current.feedback?.id == feedback.id) {
+                    current.copy(feedback = null)
+                } else {
+                    current
+                }
+            }
+        }
+    }
+
     fun dismissRefreshFeedback() {
+        feedbackDismissJob?.cancel()
+        feedbackDismissJob = null
         refreshState.update { it.copy(feedback = null) }
     }
 
