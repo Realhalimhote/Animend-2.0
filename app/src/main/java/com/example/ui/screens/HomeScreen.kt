@@ -53,12 +53,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.domain.model.AnimeSummary
 import com.example.domain.model.SortOption
 import com.example.ui.components.AnimePosterArtwork
 import com.example.ui.components.AnimePosterItem
-import com.example.ui.components.CatalogRefreshFeedbackBanner
+import com.example.ui.components.CatalogRefreshFloatingBannerOverlay
 import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.EditorialOutlinedButton
 import com.example.ui.components.EditorialSectionHeader
@@ -129,19 +130,11 @@ fun HomeScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        uiState.refreshFeedback?.let { feedback ->
-            CatalogRefreshFeedbackBanner(
-                feedback = feedback,
-                onDismiss = onDismissRefreshFeedback,
-                testTagPrefix = "home_refresh"
-            )
-        }
-
         PullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefreshCatalog,
@@ -158,8 +151,7 @@ fun HomeScreen(
                 )
             },
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .testTag("home_pull_refresh_box")
         ) {
             LazyColumn(
@@ -638,6 +630,16 @@ fun HomeScreen(
                 }
             }
         }
+
+        CatalogRefreshFloatingBannerOverlay(
+            feedback = uiState.refreshFeedback,
+            onDismiss = onDismissRefreshFeedback,
+            testTagPrefix = "home_refresh",
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(10f)
+                .testTag("home_refresh_feedback_overlay")
+        )
     }
 }
 

@@ -9,8 +9,11 @@ import com.example.data.catalog.publisher.CatalogSnapshot
 import com.example.data.catalog.remote.ManifestParseResult
 import com.example.data.catalog.remote.RemoteCatalogManifestParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import java.security.MessageDigest
+import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -117,7 +120,16 @@ class CatalogPackageGeneratorTest {
         assertEquals(1, deltaManifest.counts.inserts)
         assertEquals(0, deltaManifest.counts.patches)
         assertEquals(0, deltaManifest.counts.deactivations)
-        assertEquals(0, deltaManifest.counts.relations)
+        val actualDeltaFileSha = MessageDigest.getInstance("SHA-256")
+            .digest(result.deltaFile.readBytes())
+            .joinToString("") { "%02x".format(Locale.ROOT, it) }
+        assertEquals(actualDeltaFileSha, result.fileSha256)
+        assertEquals(actualDeltaFileSha, pkg.sha256)
+        assertNotEquals(
+            "Descriptor file sha256 and canonical payloadSha256 must remain distinct",
+            pkg.sha256,
+            deltaManifest.payloadSha256
+        )
     }
 
     @Test

@@ -167,8 +167,8 @@ class DiscoverViewModel(
             } catch (ce: CancellationException) {
                 baseState.update { it.copy(isRefreshing = false) }
                 throw ce
-            } catch (_: Exception) {
-                val errorFeedback = CatalogRefreshFeedbackMapper.unexpectedError()
+            } catch (e: Exception) {
+                val errorFeedback = CatalogRefreshFeedbackMapper.unexpectedError(e.javaClass.simpleName)
                 baseState.update {
                     it.copy(
                         isRefreshing = false,

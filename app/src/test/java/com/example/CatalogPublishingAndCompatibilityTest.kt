@@ -21,6 +21,10 @@ import com.example.data.preferences.UserPreferencesManager
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.WatchStatus
+import com.example.data.catalog.DeltaRejectionReason
+import com.example.data.catalog.remote.RemoteCatalogManifestCodec
+import com.example.data.catalog.remote.RemoteCatalogManifestParser
+import com.example.ui.viewmodel.CatalogRefreshFeedbackMapper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +34,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -566,6 +571,198 @@ class CatalogPublishingAndCompatibilityTest {
         val stagingDiscovery = stagingEnv.releaseClient.discoverLatestManifest()
         assertTrue(stagingDiscovery is ReleaseDiscoveryResult.Found)
         assertEquals("catalog-test-seq-99", (stagingDiscovery as ReleaseDiscoveryResult.Found).discovered.release.tagName)
+    }
+
+    @Test
+    fun pythonPublisher_hashContractAndDoubleFormattingMatchAndroidVerifier_andSwappedHashIsRejectedIntact() =
+        runBlocking {
+            val prevFile = tempFolder.newFile("edge_prev_seq1.json")
+            val currFile = tempFolder.newFile("edge_curr_seq2.json")
+            prevFile.writeText(
+                """
+                {
+                  "catalogSequence": 1,
+                  "entries": [
+                    {
+                      "animeId": 990001,
+                      "title": "Edge Score Baseline",
+                      "score": 8.0,
+                      "isActive": true,
+                      "metadataSource": "synthetic",
+                      "metadataUpdatedAt": 1790000000000
+                    }
+                  ]
+                }
+                """.trimIndent(),
+                Charsets.UTF_8
+            )
+            currFile.writeText(
+                """
+                {
+                  "catalogSequence": 2,
+                  "entries": [
+                    {
+                      "animeId": 990001,
+                      "title": "Edge Score Baseline",
+                      "score": 0.0005,
+                      "isActive": true,
+                      "metadataSource": "synthetic",
+                      "metadataUpdatedAt": 1790000050000
+                    },
+                    {
+                      "animeId": 990006,
+                      "title": "Scientific Double Entry",
+                      "type": "TV",
+                      "score": 0.00001,
+                      "isActive": true,
+                      "metadataSource": "synthetic",
+                      "metadataUpdatedAt": 1790000050000
+                    }
+                  ]
+                }
+                """.trimIndent(),
+                Charsets.UTF_8
+            )
+
+            val outDir = tempFolder.newFolder("hash_contract_out")
+            var serveSwappedManifest = false
+            lateinit var server: LocalHttpServer
+            server = LocalHttpServer { path ->
+                when {
+                    path.startsWith("/repos/Realhalimhote/Animend-2.0/releases") -> {
+                        val assets = outDir.listFiles().orEmpty().sortedBy { it.name }.joinToString(",") { f ->
+                            val size = if (f.name == "animend-catalog-manifest.json" && serveSwappedManifest) {
+                                File(outDir, "swapped-manifest.json").length()
+                            } else {
+                                f.length()
+                            }
+                            """{"name":"${f.name}","browser_download_url":"${server.baseUrl}/assets/${f.name}","size":$size}"""
+                        }
+                        HttpResp(200, """[{"tag_name":"catalog-seq-2","draft":false,"prerelease":false,"assets":[$assets]}]""".toByteArray())
+                    }
+                    path == "/assets/animend-catalog-manifest.json" -> {
+                        val target = if (serveSwappedManifest) {
+                            File(outDir, "swapped-manifest.json")
+                        } else {
+                            File(outDir, "animend-catalog-manifest.json")
+                        }
+                        HttpResp(200, target.readBytes())
+                    }
+                    path.startsWith("/assets/") -> {
+                        val target = File(outDir, path.removePrefix("/assets/"))
+                        if (target.isFile) HttpResp(200, target.readBytes()) else HttpResp(404, ByteArray(0))
+                    }
+                    else -> HttpResp(404, ByteArray(0))
+                }
+            }.also { openServers += it }
+
+            runPythonPublisher(
+                previousFiles = listOf(prevFile),
+                currentFile = currFile,
+                outputDir = outDir,
+                packageId = "edge-hash-pkg",
+                minAppVersionCode = 3,
+                releaseChannel = "production",
+                downloadBaseUrl = "${server.baseUrl}/assets"
+            )
+
+            val manifestBytes = File(outDir, "animend-catalog-manifest.json").readBytes()
+            val parsedManifest = (RemoteCatalogManifestParser.parse(
+                manifestBytes.inputStream(),
+                allowLoopbackHttpForTesting = true
+            ) as com.example.data.catalog.remote.ManifestParseResult.Valid).manifest
+            val descriptor = parsedManifest.packages.single()
+            val deltaFile = File(outDir, descriptor.assetName)
+            val deltaManifest = deltaFile.inputStream().use { CatalogDeltaStreamParser.validateStream(it) }
+
+            val actualFileSha = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(deltaFile.readBytes())
+                .joinToString("") { "%02x".format(it) }
+
+            assertEquals(actualFileSha, descriptor.sha256)
+            assertNotEquals(
+                "Descriptor sha256 (raw file) must differ from delta payloadSha256 (canonical ops)",
+                descriptor.sha256,
+                deltaManifest.payloadSha256
+            )
+
+            // Craft a broken manifest where descriptor.sha256 erroneously uses payloadSha256
+            val swappedManifest = parsedManifest.copy(
+                packages = listOf(descriptor.copy(sha256 = deltaManifest.payloadSha256))
+            )
+            File(outDir, "swapped-manifest.json").writeText(
+                RemoteCatalogManifestCodec.encode(swappedManifest),
+                Charsets.UTF_8
+            )
+
+            serveSwappedManifest = true
+            val rejectedEnv = createCoordinatorEnv(serverBaseUrl = server.baseUrl, appVersionCode = 4)
+            rejectedEnv.db.watchlistDao().upsertEntry(
+                WatchlistEntryEntity(
+                    animeId = 990_001,
+                    status = WatchStatus.WATCHING.name,
+                    isFavourite = true,
+                    userRating = 8,
+                    updatedAt = 1_790_000_000_200L
+                )
+            )
+            val swappedFailure = rejectedEnv.coordinator.syncCatalogUpdateOnce()
+            assertTrue("Swapped hash manifest must fail verification", swappedFailure is CatalogUpdateSyncResult.Failed)
+            assertTrue((swappedFailure as CatalogUpdateSyncResult.Failed).failure is CatalogUpdateFailure.ChecksumMismatch)
+            assertEquals(1, rejectedEnv.db.catalogSyncDao().getSyncState()!!.currentCatalogVersion)
+            assertNull(rejectedEnv.db.animeDao().getAnimeById(990_006))
+            assertNotNull(rejectedEnv.db.watchlistDao().getEntry(990_001))
+
+            // Valid manifest succeeds and validates edge Double scores + inserts cleanly
+            serveSwappedManifest = false
+            val validResult = rejectedEnv.coordinator.syncCatalogUpdateOnce()
+            assertTrue("Expected Applied after fixing swapped hash, got $validResult", validResult is CatalogUpdateSyncResult.Applied)
+            assertEquals(2, rejectedEnv.db.catalogSyncDao().getSyncState()!!.currentCatalogVersion)
+            assertEquals(0.0005, rejectedEnv.db.animeDao().getAnimeById(990_001)!!.score!!, 1e-9)
+            assertEquals(0.00001, rejectedEnv.db.animeDao().getAnimeById(990_006)!!.score!!, 1e-9)
+        }
+
+    @Test
+    fun refreshFailureMapper_distinguishesVerificationCategories_andSanitizesDiagnostics() {
+        val verificationFailures = listOf(
+            CatalogUpdateFailure.UnsupportedManifest("Unsupported format v9"),
+            CatalogUpdateFailure.InvalidPackageMetadata("Missing manifest asset"),
+            CatalogUpdateFailure.PackageTooLarge(25_000_000L, 16_000_000L, "Too big"),
+            CatalogUpdateFailure.ChecksumMismatch("aaaa1111bbbb2222", "cccc3333dddd4444", "Hash mismatch"),
+            CatalogUpdateFailure.InvalidDeltaPackage(DeltaRejectionReason.COUNT_MISMATCH, "Counts differ"),
+            CatalogUpdateFailure.SequenceMismatch(1, 2, 3, "Seq mismatch")
+        )
+
+        val mapped = verificationFailures.map {
+            CatalogRefreshFeedbackMapper.fromSyncResult(CatalogUpdateSyncResult.Failed(it))
+        }
+        val messages = mapped.map { it.message }
+        assertEquals(
+            "Each failure category must surface a distinct concise message",
+            verificationFailures.size,
+            messages.toSet().size
+        )
+        assertTrue(mapped.all { !it.autoDismissible })
+        assertEquals(
+            listOf(
+                "UnsupportedManifest",
+                "InvalidPackageMetadata",
+                "PackageTooLarge",
+                "ChecksumMismatch",
+                "InvalidDeltaPackage",
+                "SequenceMismatch"
+            ),
+            mapped.map { it.failureCategory }
+        )
+
+        // Secret/credential redaction in diagnostic summary
+        val withUrlSecret = CatalogUpdateFailure.InvalidPackageMetadata(
+            "Failed fetching https://user:secretpass@example.test/path?token=supersecret123"
+        )
+        val sanitized = CatalogRefreshFeedbackMapper.fromSyncResult(CatalogUpdateSyncResult.Failed(withUrlSecret))
+        assertFalse(sanitized.diagnosticSummary!!.contains("secretpass"))
+        assertFalse(sanitized.diagnosticSummary!!.contains("supersecret123"))
+        assertTrue(sanitized.diagnosticSummary!!.contains("[redacted]"))
     }
 
     private fun sampleEntity(

@@ -274,8 +274,8 @@ class HomeViewModel(
             } catch (ce: CancellationException) {
                 refreshState.update { it.copy(isRefreshing = false) }
                 throw ce
-            } catch (_: Exception) {
-                val errorFeedback = CatalogRefreshFeedbackMapper.unexpectedError()
+            } catch (e: Exception) {
+                val errorFeedback = CatalogRefreshFeedbackMapper.unexpectedError(e.javaClass.simpleName)
                 refreshState.update {
                     it.copy(
                         isRefreshing = false,

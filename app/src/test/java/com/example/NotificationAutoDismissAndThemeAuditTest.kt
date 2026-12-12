@@ -8,10 +8,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -412,6 +416,185 @@ class NotificationAutoDismissAndThemeAuditTest {
         assertNull("Notification must be auto-dismissed while navigated away", homeVm.uiState.value.refreshFeedback)
         Unit
     }
+
+    @Test
+    fun homeFloatingNotificationOverlay_neverDisplacesContent_staysAnchoredOnScroll_andPreservesScrollOnDismiss(): Unit =
+        runBlocking {
+            val (_, baseUrl) = startUpToDateServer()
+            val env = createEnv(baseUrl)
+            val homeVm = managedViewModel("home_overlay_test") { HomeViewModel(env.repository) }
+
+            composeRule.setContent {
+                AniMendTheme {
+                    CompositionLocalProvider(LocalArtworkConnectivity provides ArtworkConnectivityState(isOnline = false)) {
+                        val state = homeVm.uiState.collectAsStateWithLifecycle()
+                        HomeScreen(
+                            uiState = state.value,
+                            onAnimeClick = {},
+                            onSelectGenre = homeVm::selectGenre,
+                            onExploreDiscover = { _, _ -> },
+                            onRequestCover = {},
+                            onRefreshCatalog = homeVm::refreshCatalog,
+                            onDismissRefreshFeedback = homeVm::dismissRefreshFeedback
+                        )
+                    }
+                }
+            }
+
+            awaitUiState(homeVm.uiState) { it.featured != null && it.popular.isNotEmpty() }
+            composeRule.waitForIdle()
+
+            val baselinePullBoxBounds = composeRule.onNodeWithTag("home_pull_refresh_box").getBoundsInRoot()
+            val baselineSearchBounds = composeRule.onNodeWithTag("home_search_entry").getBoundsInRoot()
+            val baselineFeaturedBounds = composeRule.onNodeWithTag("home_featured_section").getBoundsInRoot()
+
+            // Show floating notification banner
+            homeVm.refreshCatalog(autoDismissDelayMs = 10_000L)
+            awaitUiState(homeVm.uiState) { it.refreshFeedback != null }
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("home_refresh_feedback_banner").assertIsDisplayed()
+            val shownBannerBounds = composeRule.onNodeWithTag("home_refresh_feedback_banner").getBoundsInRoot()
+
+            // Underlying layout bounds must remain 100% unchanged
+            assertEquals(baselinePullBoxBounds, composeRule.onNodeWithTag("home_pull_refresh_box").getBoundsInRoot())
+            assertEquals(baselineSearchBounds, composeRule.onNodeWithTag("home_search_entry").getBoundsInRoot())
+            assertEquals(baselineFeaturedBounds, composeRule.onNodeWithTag("home_featured_section").getBoundsInRoot())
+
+            // Scroll the LazyColumn underneath the banner (modest slow drag so featured section stays visible)
+            composeRule.onNodeWithTag("home_pull_refresh_box").performTouchInput {
+                swipeUp(
+                    startY = bottom * 0.75f,
+                    endY = bottom * 0.50f,
+                    durationMillis = 500L
+                )
+            }
+            composeRule.waitForIdle()
+
+            val scrolledFeaturedTop = composeRule.onNodeWithTag("home_featured_section").getBoundsInRoot().top
+            assertTrue(
+                "Feed must have scrolled upward (before=${baselineFeaturedBounds.top}, after=$scrolledFeaturedTop)",
+                scrolledFeaturedTop < baselineFeaturedBounds.top
+            )
+
+            // Floating banner stays anchored at identical top screen coordinates while list scrolled underneath
+            assertEquals(
+                shownBannerBounds,
+                composeRule.onNodeWithTag("home_refresh_feedback_banner").getBoundsInRoot()
+            )
+
+            // Dismiss banner -> feed remains at scrolled position without snapping/jumping
+            composeRule.onNodeWithTag("home_refresh_feedback_dismiss").performClick()
+            awaitUiState(homeVm.uiState) { it.refreshFeedback == null }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("home_refresh_feedback_banner").assertDoesNotExist()
+            assertEquals(
+                scrolledFeaturedTop,
+                composeRule.onNodeWithTag("home_featured_section").getBoundsInRoot().top
+            )
+            Unit
+        }
+
+    @Test
+    fun discoverFloatingNotificationOverlay_neverDisplacesGrid_staysAnchoredOnScroll_andPreservesScrollOnDismiss(): Unit =
+        runBlocking {
+            val (_, baseUrl) = startUpToDateServer()
+            val env = createEnv(baseUrl)
+            val discoverVm = managedViewModel("discover_overlay_test") { DiscoverViewModel(env.repository) }
+
+            composeRule.setContent {
+                AniMendTheme {
+                    CompositionLocalProvider(LocalArtworkConnectivity provides ArtworkConnectivityState(isOnline = false)) {
+                        val state = discoverVm.uiState.collectAsStateWithLifecycle()
+                        DiscoverScreen(
+                            uiState = state.value,
+                            onQueryChange = discoverVm::updateQuery,
+                            onToggleGenre = discoverVm::toggleGenre,
+                            onToggleTheme = discoverVm::toggleTheme,
+                            onToggleDemographic = discoverVm::toggleDemographic,
+                            onSelectStudio = discoverVm::setStudio,
+                            onSelectType = discoverVm::setType,
+                            onSelectYear = discoverVm::setYear,
+                            onSelectSort = discoverVm::setSortBy,
+                            onClearFilters = discoverVm::clearAllFilters,
+                            onResetEverything = discoverVm::resetEverything,
+                            onLoadNextPage = discoverVm::loadNextPage,
+                            onAnimeClick = {},
+                            onRequestCover = {},
+                            onRefreshCatalog = discoverVm::refreshCatalog,
+                            onDismissRefreshFeedback = discoverVm::dismissRefreshFeedback
+                        )
+                    }
+                }
+            }
+
+            awaitUiState(discoverVm.uiState) { !it.isLoading && it.results.size >= 10 }
+            composeRule.waitForIdle()
+
+            val firstItemId = discoverVm.uiState.value.results.first().animeId
+            val baselineFiltersBounds = composeRule.onNodeWithTag("discover_filters_button").getBoundsInRoot()
+            val baselineGridBoxBounds = composeRule.onNodeWithTag("discover_pull_refresh_box").getBoundsInRoot()
+            val baselineGridBounds = composeRule.onNodeWithTag("discover_results_grid").getBoundsInRoot()
+            val baselineFirstCardBounds = composeRule.onNodeWithTag("discover_card_$firstItemId").getBoundsInRoot()
+
+            // Show notification via ViewModel
+            discoverVm.refreshCatalog(autoDismissDelayMs = 10_000L)
+            awaitUiState(discoverVm.uiState) { it.refreshFeedback != null }
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("discover_refresh_feedback_banner").assertIsDisplayed()
+            val shownBannerBounds = composeRule.onNodeWithTag("discover_refresh_feedback_banner").getBoundsInRoot()
+
+            // Grid and header controls must NOT shift at all when banner appears
+            assertEquals(baselineFiltersBounds, composeRule.onNodeWithTag("discover_filters_button").getBoundsInRoot())
+            assertEquals(baselineGridBoxBounds, composeRule.onNodeWithTag("discover_pull_refresh_box").getBoundsInRoot())
+            assertEquals(baselineGridBounds, composeRule.onNodeWithTag("discover_results_grid").getBoundsInRoot())
+            assertEquals(baselineFirstCardBounds, composeRule.onNodeWithTag("discover_card_$firstItemId").getBoundsInRoot())
+
+            // Scroll Discover grid underneath banner (modest slow drag to shift visible cards cleanly)
+            composeRule.onNodeWithTag("discover_results_grid").performTouchInput {
+                swipeUp(
+                    startY = bottom * 0.80f,
+                    endY = bottom * 0.45f,
+                    durationMillis = 500L
+                )
+            }
+            composeRule.waitForIdle()
+
+            // Banner remains anchored at top coordinates
+            assertEquals(
+                shownBannerBounds,
+                composeRule.onNodeWithTag("discover_refresh_feedback_banner").getBoundsInRoot()
+            )
+            // Grid container size remained identical
+            assertEquals(baselineGridBounds, composeRule.onNodeWithTag("discover_results_grid").getBoundsInRoot())
+            val firstCardNodesAfterScroll = composeRule
+                .onAllNodesWithTag("discover_card_$firstItemId")
+                .fetchSemanticsNodes()
+            assertTrue(
+                "Discover grid must have scrolled upward",
+                firstCardNodesAfterScroll.isEmpty() ||
+                    composeRule.onNodeWithTag("discover_card_$firstItemId").getBoundsInRoot().top < baselineFirstCardBounds.top
+            )
+            val scrolledItem = discoverVm.uiState.value.results.first { item ->
+                composeRule.onAllNodesWithTag("discover_card_${item.animeId}")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }.animeId
+            val scrolledCardTopBeforeDismiss = composeRule.onNodeWithTag("discover_card_$scrolledItem").getBoundsInRoot().top
+
+            // Dismiss manually -> banner closes, grid bounds & scroll position stay untouched
+            composeRule.onNodeWithTag("discover_refresh_feedback_dismiss").performClick()
+            awaitUiState(discoverVm.uiState) { it.refreshFeedback == null }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("discover_refresh_feedback_banner").assertDoesNotExist()
+            assertEquals(baselineGridBounds, composeRule.onNodeWithTag("discover_results_grid").getBoundsInRoot())
+            assertEquals(
+                scrolledCardTopBeforeDismiss,
+                composeRule.onNodeWithTag("discover_card_$scrolledItem").getBoundsInRoot().top
+            )
+            Unit
+        }
 
     @Test
     fun themeAudit_verifiesGenuineDarkTheme_andDisablesForceDark() {

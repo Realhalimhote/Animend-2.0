@@ -452,12 +452,32 @@ class _CanonicalSectionDigest:
 
 def _format_java_double(value: float) -> str:
     # Match Java Double.toString for standard numbers (0.0 handled by caller).
-    s = repr(float(value))
-    if "e" not in s and "E" not in s:
-        if "." not in s:
-            return f"{s}.0"
-        return s
-    return s.replace("e", "E")
+    fval = float(value)
+    if fval == 0.0:
+        return "0.0"
+    abs_val = abs(fval)
+    if 1e-3 <= abs_val < 1e7:
+        s = repr(fval)
+        if "e" not in s and "E" not in s:
+            return s if "." in s else f"{s}.0"
+    # Java uses scientific notation with a decimal point in the significand and no leading zero in exponent
+    s = repr(fval)
+    if "e" in s or "E" in s:
+        mant, exp_str = s.lower().split("e", 1)
+        if "." not in mant:
+            mant = f"{mant}.0"
+        return f"{mant}E{int(exp_str)}"
+    # Fallback for 1e-4 <= abs_val < 1e-3 where Python repr is decimal (e.g. 0.0005 -> 5.0E-4)
+    sign = "-" if fval < 0 else ""
+    digits_part = s.lstrip("-")
+    if "." in digits_part:
+        int_part, frac_part = digits_part.split(".", 1)
+        if int_part == "0":
+            trimmed = frac_part.lstrip("0")
+            exp = -(len(frac_part) - len(trimmed) + 1)
+            mant = trimmed[0] + ("." + trimmed[1:] if len(trimmed) > 1 else ".0")
+            return f"{sign}{mant}E{exp}"
+    return s
 
 
 def compute_payload_sha256(operations: Dict[str, List[Dict[str, Any]]]) -> str:
@@ -748,7 +768,7 @@ def validate_generated_output(
                 f"Delta asset '{asset_name}' SHA-256 mismatch: manifest={sha}, actual={actual_file_sha}."
             )
 
-        validate_delta_bytes(
+        delta_doc = validate_delta_bytes(
             delta_bytes=delta_bytes,
             expected_package_id=pid,
             expected_package_version=pver,
@@ -756,6 +776,12 @@ def validate_generated_output(
             expected_target_seq=target_seq,
             expected_min_app=min_app,
         )
+        payload_sha = str(delta_doc["manifest"]["payloadSha256"]).lower()
+        if actual_file_sha == payload_sha:
+            raise CatalogPublisherError(
+                f"Package '{asset_name}' descriptor sha256 matches delta payloadSha256; "
+                "file SHA-256 and canonical payload SHA-256 must remain distinct."
+            )
 
     return manifest
 
@@ -791,6 +817,8 @@ def validate_delta_bytes(
     min_app = _clean_required_int(dm.get("minCompatibleAppVersionCode"), "delta.manifest.minCompatibleAppVersionCode", min_value=1)
     if target_v <= base_v:
         raise CatalogPublisherError("Delta targetCatalogVersion must exceed requiredBaseCatalogVersion.")
+    if "releaseNotes" in dm and not isinstance(dm["releaseNotes"], str):
+        raise CatalogPublisherError("delta.manifest.releaseNotes must be a non-null string.")
 
     if expected_package_id is not None and pid != expected_package_id:
         raise CatalogPublisherError(f"Delta packageId '{pid}' != manifest '{expected_package_id}'.")
@@ -816,7 +844,15 @@ def validate_delta_bytes(
 
     allowed_patch_fields = {"animeId", *PATCH_DIFF_FIELDS}
     allowed_deact_fields = {"animeId", "supersededByAnimeId", "metadataSource", "metadataUpdatedAt"}
+    non_blank_nullable_str_patch_fields = {"franchiseId", "metadataSource"}
+    nullable_str_patch_fields = {
+        "englishTitle", "japaneseTitle", "synopsis", "type", "source",
+        "status", "duration", "rating", "season", "coverUrl",
+    }
+    non_neg_int_patch_fields = {"episodes", "scoredBy", "members", "favorites", "popularity", "installmentOrder", "metadataUpdatedAt"}
+    pos_int_patch_fields = {"rank", "supersededByAnimeId"}
 
+    normalized_patches: List[Dict[str, Any]] = []
     for p in ops["patches"]:
         if not isinstance(p, dict):
             raise CatalogPublisherError("Each patch entry must be a JSON object.")
@@ -826,20 +862,43 @@ def validate_delta_bytes(
         aid = _clean_required_int(p.get("animeId"), "delta.patch.animeId", min_value=1)
         if len(p) <= 1:
             raise CatalogPublisherError(f"Delta patch for animeId={aid} modifies no fields.")
+        norm_p: Dict[str, Any] = {"animeId": aid}
         if "title" in p:
-            _clean_required_str(p["title"], "delta.patch.title")
-        if "isActive" in p and not isinstance(p["isActive"], bool):
-            raise CatalogPublisherError("delta.patch.isActive must be boolean.")
-        if "score" in p:
-            _clean_optional_score(p["score"], "delta.patch.score")
+            norm_p["title"] = _clean_required_str(p["title"], "delta.patch.title")
+        for sf in nullable_str_patch_fields:
+            if sf in p:
+                norm_p[sf] = _clean_optional_str(p[sf], f"delta.patch.{sf}")
+        for sf in non_blank_nullable_str_patch_fields:
+            if sf in p:
+                if p[sf] is not None and (not isinstance(p[sf], str) or not p[sf].strip()):
+                    raise CatalogPublisherError(
+                        f"delta.patch.{sf} must not be an empty string (use null to clear)."
+                    )
+                norm_p[sf] = p[sf].strip() if p[sf] is not None else None
+        for inf in non_neg_int_patch_fields:
+            if inf in p:
+                norm_p[inf] = _clean_optional_int(p[inf], f"delta.patch.{inf}", min_value=0)
+        for pif in pos_int_patch_fields:
+            if pif in p:
+                norm_p[pif] = _clean_optional_int(p[pif], f"delta.patch.{pif}", min_value=1)
         if "year" in p:
-            _clean_optional_int(p["year"], "delta.patch.year", min_value=1900, max_value=2100)
+            norm_p["year"] = _clean_optional_int(p["year"], "delta.patch.year", min_value=1900, max_value=2100)
+        if "score" in p:
+            norm_p["score"] = _clean_optional_score(p["score"], "delta.patch.score")
+        if "isActive" in p:
+            if not isinstance(p["isActive"], bool):
+                raise CatalogPublisherError("delta.patch.isActive must be boolean.")
+            norm_p["isActive"] = p["isActive"]
+        if "supersededByAnimeId" in norm_p and norm_p["supersededByAnimeId"] == aid:
+            raise CatalogPublisherError(f"Patch animeId={aid} cannot supersede itself.")
         for lf in LIST_FIELDS:
             if lf in p:
                 if not isinstance(p[lf], list):
                     raise CatalogPublisherError(f"delta.patch.{lf} must be a non-null array.")
-                _clean_string_list(p[lf], f"delta.patch.{lf}")
+                norm_p[lf] = _clean_string_list(p[lf], f"delta.patch.{lf}")
+        normalized_patches.append(norm_p)
 
+    normalized_deacts: List[Dict[str, Any]] = []
     for d in ops["deactivations"]:
         if not isinstance(d, dict):
             raise CatalogPublisherError("Each deactivation entry must be a JSON object.")
@@ -847,14 +906,27 @@ def validate_delta_bytes(
         if unknown_d:
             raise CatalogPublisherError(f"Unknown deactivation fields: {sorted(unknown_d)}")
         did = _clean_required_int(d.get("animeId"), "delta.deactivation.animeId", min_value=1)
-        sup = _clean_optional_int(d.get("supersededByAnimeId"), "delta.deactivation.supersededByAnimeId", min_value=1)
-        if sup is not None and sup == did:
-            raise CatalogPublisherError(f"Deactivation animeId={did} cannot supersede itself.")
+        norm_d: Dict[str, Any] = {"animeId": did}
+        if "supersededByAnimeId" in d:
+            sup = _clean_optional_int(d["supersededByAnimeId"], "delta.deactivation.supersededByAnimeId", min_value=1)
+            if sup is not None and sup == did:
+                raise CatalogPublisherError(f"Deactivation animeId={did} cannot supersede itself.")
+            norm_d["supersededByAnimeId"] = sup
+        if "metadataSource" in d:
+            ms = d["metadataSource"]
+            if ms is not None and (not isinstance(ms, str) or not ms.strip()):
+                raise CatalogPublisherError("delta.deactivation.metadataSource must not be empty string.")
+            norm_d["metadataSource"] = ms.strip() if ms is not None else None
+        if "metadataUpdatedAt" in d:
+            norm_d["metadataUpdatedAt"] = _clean_optional_int(
+                d["metadataUpdatedAt"], "delta.deactivation.metadataUpdatedAt", min_value=0
+            )
+        normalized_deacts.append(norm_d)
 
     normalized_ops = {
         "inserts": [normalize_entry(r, "delta.insert") for r in ops["inserts"]],
-        "patches": ops["patches"],
-        "deactivations": ops["deactivations"],
+        "patches": normalized_patches,
+        "deactivations": normalized_deacts,
         "relations": [normalize_relation(r, "delta.relation") for r in ops["relations"]],
     }
     for ins in normalized_ops["inserts"]:

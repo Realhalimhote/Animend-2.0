@@ -56,10 +56,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.domain.model.SortOption
 import com.example.ui.components.AnimePosterItem
-import com.example.ui.components.CatalogRefreshFeedbackBanner
+import com.example.ui.components.CatalogRefreshFloatingBannerOverlay
 import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.EditorialOutlinedButton
 import com.example.ui.components.EditorialPrimaryButton
@@ -109,11 +110,14 @@ fun DiscoverScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
+        Column(
+            modifier = Modifier.fillMaxSize()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -255,13 +259,6 @@ fun DiscoverScreen(
 
         HairlineDivider()
 
-        uiState.refreshFeedback?.let { feedback ->
-            CatalogRefreshFeedbackBanner(
-                feedback = feedback,
-                onDismiss = onDismissRefreshFeedback
-            )
-        }
-
         PullToRefreshBox(
             isRefreshing = uiState.isRefreshing,
             onRefresh = onRefreshCatalog,
@@ -360,6 +357,17 @@ fun DiscoverScreen(
                 }
             }
         }
+        }
+
+        CatalogRefreshFloatingBannerOverlay(
+            feedback = uiState.refreshFeedback,
+            onDismiss = onDismissRefreshFeedback,
+            testTagPrefix = "discover_refresh",
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(10f)
+                .testTag("discover_refresh_feedback_overlay")
+        )
     }
 
     if (showFilterSheet) {

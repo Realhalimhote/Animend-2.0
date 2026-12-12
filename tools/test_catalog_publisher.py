@@ -230,6 +230,54 @@ class CatalogPublisherTest(unittest.TestCase):
                 (Path(tmp2) / "det-pkg-v1-delta.json").read_bytes(),
             )
 
+    def test_hash_contract_keeps_file_sha_and_payload_sha_distinct_and_rejects_swap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "hash_contract"
+            pub.generate_release_bundle(
+                previous_paths=[FIXTURES_DIR / "snapshot_seq1.json"],
+                current_path=FIXTURES_DIR / "snapshot_seq2.json",
+                output_dir=out_dir,
+                package_id_prefix="hash-check",
+                package_version=1,
+                min_app_version_code=3,
+                max_app_version_code=None,
+                release_channel="test",
+                release_tag=None,
+                owner="Realhalimhote",
+                repository="Animend-2.0",
+                download_base_url=None,
+                notes="hash contract verification",
+                published_at="2026-12-12T00:00:00Z",
+            )
+            manifest_path = out_dir / pub.MANIFEST_ASSET_NAME
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            pkg = manifest["packages"][0]
+            delta_bytes = (out_dir / pkg["assetName"]).read_bytes()
+            delta_doc = json.loads(delta_bytes.decode("utf-8"))
+
+            expected_file_sha = pub.sha256_hex_bytes(delta_bytes)
+            expected_payload_sha = pub.compute_payload_sha256(delta_doc["operations"])
+
+            self.assertEqual(pkg["sizeBytes"], len(delta_bytes))
+            self.assertEqual(pkg["sha256"], expected_file_sha)
+            self.assertEqual(delta_doc["manifest"]["payloadSha256"], expected_payload_sha)
+            self.assertNotEqual(pkg["sha256"], delta_doc["manifest"]["payloadSha256"])
+
+            # Substituting payloadSha256 into descriptor sha256 must fail validation
+            broken_manifest = json.loads(json.dumps(manifest))
+            broken_manifest["packages"][0]["sha256"] = expected_payload_sha
+            manifest_path.write_text(json.dumps(broken_manifest, indent=2) + "\n", encoding="utf-8")
+            with self.assertRaises(pub.CatalogPublisherError):
+                pub.validate_generated_output(out_dir)
+
+    def test_java_double_formatting_matches_jvm_double_to_string(self):
+        self.assertEqual(pub._format_java_double(0.0), "0.0")
+        self.assertEqual(pub._format_java_double(8.0), "8.0")
+        self.assertEqual(pub._format_java_double(8.45), "8.45")
+        self.assertEqual(pub._format_java_double(0.001), "0.001")
+        self.assertEqual(pub._format_java_double(0.0005), "5.0E-4")
+        self.assertEqual(pub._format_java_double(1e-5), "1.0E-5")
+
 
 if __name__ == "__main__":
     unittest.main()
