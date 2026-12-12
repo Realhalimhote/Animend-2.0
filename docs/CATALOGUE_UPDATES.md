@@ -88,10 +88,19 @@ python3 tools/catalog_publisher.py validate --output-dir build/tmp_catalog_dist
 ```
 
 ### Dedicated GitHub Actions Workflow (`.github/workflows/publish-catalogue.yml`)
-- **Separated from APK builds:** APK builds live in `.github/workflows/build-apk.yml`; catalogue releases run manually via `publish-catalogue.yml` (`workflow_dispatch`).
-- **Safe Defaults:** `dry_run` defaults to `true`, and `release_channel` defaults to `test` (`prerelease = true`, tag `catalog-test-seq-<N>`).
-- **Least Privilege:** Top-level job uses `contents: read`; `publish-catalogue-release` (`contents: write`) only executes when `dry_run == false`.
-- **Production Safety Gates:** Publishing on `release_channel = production` requires typing `confirm_production_publish = PUBLISH_PRODUCTION_CATALOG`, rejects `tools/fixtures/*` paths, verifies no duplicate tag or sequence regression against live GitHub Releases, and attaches `animend-catalog-manifest.json` + delta asset(s) directly to a GitHub Release via `gh release create` (never relying on Actions artifacts for delivery).
+- **Separated from APK builds:** APK builds live in `.github/workflows/build-apk.yml`; catalogue updates run via `publish-catalogue.yml` independently without requiring an APK rebuild.
+- **Weekly Schedule + Manual Dispatch:**
+  - `schedule`: Runs every **Sunday at 03:00 UTC** (`cron: "0 3 * * 0"`).
+  - `workflow_dispatch`: Preserves manual dry-run (`dry_run: true`) and test-channel (`release_channel: test`) testing inputs.
+  - `concurrency`: Uses group `animend-catalog-publisher-${{ github.ref }}` with `cancel-in-progress: false` so runs never overlap or abort mid-publish.
+- **Licensing & Provenance Gate (`tools/catalogue_source_policy.json`):**
+  - Production publishing stays **`blocked`** by default until `productionPublishingEnabled: true`, `provenanceAudit.status: "approved"`, all four verification flags (`redistributionRightsVerified`, `attributionRequirementsVerified`, `provenanceVerified`, `noticeUpdated`), attribution metadata, and a real non-fixture source snapshot are verified and committed in `tools/catalogue_source_policy.json`.
+  - Scheduled runs automatically default to validation/dry-run mode while the licensing gate is closed and surface the `blocked` reason in `$GITHUB_STEP_SUMMARY`.
+  - Activating live production publishing also requires repository variable `vars.CATALOG_PRODUCTION_PUBLISHING_APPROVED == 'true'` (plus `confirm_production_publish = PUBLISH_PRODUCTION_CATALOG` on manual production dispatches). Synthetic fixture paths or `"synthetic-fixture"` records are rejected on production.
+- **Cross-Run State Recovery & No-Op Skipping:**
+  - Published catalogue releases attach `animend-catalog-snapshot.json` and `animend-catalog-snapshot.sha256` alongside `animend-catalog-manifest.json` and `*-delta.json` so subsequent weekly runs reliably recover prior snapshots and monotonic sequences directly from GitHub Releases (never expiring Actions artifacts and without dirtying `main`).
+  - Unchanged snapshots (zero meaningful anime/relation diffs after excluding `Music`/`PV`/`CM`) skip publication cleanly (`publicationOutcome: skipped`).
+- **Least Privilege & Isolation:** Top-level job uses `contents: read`; `publish-catalogue-release` (`contents: write`) executes only when `should_publish == 'true'`, keeps `catalog-test-seq-*` prereleases isolated from `catalog-seq-*` production releases, and refuses to overwrite any existing release tag.
 
 ---
 

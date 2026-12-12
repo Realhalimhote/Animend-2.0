@@ -1,6 +1,9 @@
 name: Publish Incremental Catalogue Updates
 
 on:
+  schedule:
+    # Weekly run every Sunday at 03:00 UTC (defaults to validation/dry-run while licensing/provenance gate is closed)
+    - cron: "0 3 * * 0"
   workflow_dispatch:
     inputs:
       previous_snapshots:
@@ -65,11 +68,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: animend-catalog-publisher-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  validate-and-generate:
-    name: Validate Inputs, Generate Delta & Verify Android Compatibility
+  plan-and-validate:
+    name: Evaluate Provenance Gate, Recover State, Generate & Validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      should_publish: ${{ steps.plan_step.outputs.should_publish }}
+      publication_outcome: ${{ steps.plan_step.outputs.publication_outcome }}
+      release_channel: ${{ steps.plan_step.outputs.release_channel }}
+      published_at: ${{ steps.plan_step.outputs.published_at }}
 
     steps:
       - name: Checkout repository
@@ -94,8 +106,10 @@ jobs:
       - name: Run Python publisher unit tests
         run: python3 -m unittest discover -s tools -p "test_*.py" -v
 
-      - name: Generate and validate catalogue manifest and delta assets
+      - name: Plan, generate, and validate catalogue update
+        id: plan_step
         env:
+          EVENT_NAME: ${{ github.event_name }}
           PREVIOUS_SNAPSHOTS: ${{ inputs.previous_snapshots }}
           CURRENT_SNAPSHOT: ${{ inputs.current_snapshot }}
           PACKAGE_ID: ${{ inputs.package_id }}
@@ -105,60 +119,131 @@ jobs:
           RELEASE_CHANNEL: ${{ inputs.release_channel }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          CONFIRM_PROD: ${{ inputs.confirm_production_publish }}
+          PROD_APPROVAL_VAR: ${{ vars.CATALOG_PRODUCTION_PUBLISHING_APPROVED }}
+          CONFIGURED_SOURCE_SNAPSHOT: ${{ vars.CATALOG_SOURCE_SNAPSHOT_PATH }}
           REPO_FULL: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           OUT_DIR="${RUNNER_TEMP}/catalog_dist"
-          rm -rf "${OUT_DIR}"
+          REPORT_FILE="${RUNNER_TEMP}/catalog_plan_report.json"
+          rm -rf "${OUT_DIR}" "${REPORT_FILE}"
           mkdir -p "${OUT_DIR}"
 
           OWNER="${REPO_FULL%%/*}"
           REPO="${REPO_FULL#*/}"
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-          ARGS=(
-            --current "${CURRENT_SNAPSHOT}"
-            --output-dir "${OUT_DIR}"
-            --package-id "${PACKAGE_ID}"
-            --package-version "${PACKAGE_VERSION}"
-            --min-app-version-code "${MIN_APP_VERSION}"
-            --release-channel "${RELEASE_CHANNEL}"
-            --owner "${OWNER}"
-            --repository "${REPO}"
-            --notes "${RELEASE_NOTES}"
-          )
-          if [ -n "${MAX_APP_VERSION}" ]; then
-            ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
-          fi
-          if [ -n "${RELEASE_TAG}" ]; then
-            ARGS+=(--release-tag "${RELEASE_TAG}")
-          fi
-
-          IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS}"
-          for prev in "${PREV_ARRAY[@]}"; do
-            trimmed="$(printf '%s' "${prev}" | xargs)"
-            if [ -n "${trimmed}" ]; then
-              ARGS+=(--previous "${trimmed}")
+          if [ "${EVENT_NAME}" = "schedule" ]; then
+            TRIGGER_TYPE="scheduled"
+            EFFECTIVE_CHANNEL="production"
+            ARGS=(
+              --trigger-type scheduled
+              --policy-file tools/catalogue_source_policy.json
+              --output-dir "${OUT_DIR}"
+              --report-out "${REPORT_FILE}"
+              --package-id "catalog-delta"
+              --package-version "1"
+              --min-app-version-code "3"
+              --release-channel production
+              --owner "${OWNER}"
+              --repository "${REPO}"
+              --notes "Automated weekly incremental catalogue update."
+              --published-at "${PUBLISHED_AT}"
+              --production-approval-var "${PROD_APPROVAL_VAR:-}"
+              --auto-sequence
+              --write-snapshot-state
+            )
+            if [ -n "${CONFIGURED_SOURCE_SNAPSHOT:-}" ]; then
+              ARGS+=(--current "${CONFIGURED_SOURCE_SNAPSHOT}")
             fi
-          done
+          else
+            TRIGGER_TYPE="manual"
+            EFFECTIVE_CHANNEL="${RELEASE_CHANNEL:-test}"
+            ARGS=(
+              --trigger-type manual
+              --policy-file tools/catalogue_source_policy.json
+              --current "${CURRENT_SNAPSHOT}"
+              --output-dir "${OUT_DIR}"
+              --report-out "${REPORT_FILE}"
+              --package-id "${PACKAGE_ID:-synthetic-delta}"
+              --package-version "${PACKAGE_VERSION:-1}"
+              --min-app-version-code "${MIN_APP_VERSION:-3}"
+              --release-channel "${EFFECTIVE_CHANNEL}"
+              --owner "${OWNER}"
+              --repository "${REPO}"
+              --notes "${RELEASE_NOTES:-Controlled incremental catalogue update package.}"
+              --published-at "${PUBLISHED_AT}"
+              --production-approval-var "${PROD_APPROVAL_VAR:-}"
+              --manual-confirm-phrase "${CONFIRM_PROD:-}"
+              --write-snapshot-state
+            )
+            if [ "${DRY_RUN:-true}" = "false" ]; then
+              ARGS+=(--no-dry-run)
+            else
+              ARGS+=(--dry-run)
+            fi
+            if [ -n "${MAX_APP_VERSION:-}" ]; then
+              ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
+            fi
+            if [ -n "${RELEASE_TAG:-}" ]; then
+              ARGS+=(--release-tag "${RELEASE_TAG}")
+            fi
+            IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS:-}"
+            for prev in "${PREV_ARRAY[@]}"; do
+              trimmed="$(printf '%s' "${prev}" | xargs)"
+              if [ -n "${trimmed}" ]; then
+                ARGS+=(--previous "${trimmed}")
+              fi
+            done
+          fi
 
-          python3 tools/catalog_publisher.py generate "${ARGS[@]}" > "${OUT_DIR}/_summary.json"
-          python3 tools/catalog_publisher.py validate --output-dir "${OUT_DIR}"
-          python3 - "${OUT_DIR}/_summary.json" <<'PY' >> "${GITHUB_STEP_SUMMARY}"
-          import json, sys
-          data = json.load(open(sys.argv[1], encoding="utf-8"))
-          m = data["manifest"]
-          print("### Catalogue Package Validation Summary")
-          print(f"- **Release Tag:** `{data['releaseTag']}` (prerelease={data['prerelease']})")
-          print(f"- **Latest Sequence:** `{m['latestCatalogSequence']}`")
-          print(f"- **Manifest SHA-256:** `{data['manifestSha256']}`")
-          for pkg in m["packages"]:
-              print(
-                  f"- **Package `{pkg['packageId']}` v{pkg['packageVersion']}**: "
-                  f"seq `{pkg['requiredBaseSequence']} -> {pkg['targetSequence']}`, "
-                  f"appVersionCode `{pkg['minAppVersionCode']}..{pkg.get('maxAppVersionCode') or '∞'}`, "
-                  f"`{pkg['sizeBytes']}` bytes, sha256 `{pkg['sha256']}`"
-              )
-          PY
+          python3 tools/catalog_publisher.py plan "${ARGS[@]}" > /dev/null
+          python3 tools/catalog_publisher.py render-summary --report "${REPORT_FILE}" >> "${GITHUB_STEP_SUMMARY}"
+
+          SHOULD_PUBLISH="$(python3 -c 'import json,sys; print("true" if json.load(open(sys.argv[1]))["shouldPublish"] else "false")' "${REPORT_FILE}")"
+          OUTCOME="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["publicationOutcome"])' "${REPORT_FILE}")"
+          OUTCOME_REASON="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["outcomeReason"])' "${REPORT_FILE}")"
+
+          if [ "${OUTCOME}" = "failed" ]; then
+            echo "::error::Catalogue planner failed: ${OUTCOME_REASON}"
+            exit 1
+          fi
+
+          if [ "${TRIGGER_TYPE}" = "manual" ] && [ "${DRY_RUN:-true}" = "false" ] && [ "${EFFECTIVE_CHANNEL}" = "production" ] && [ "${OUTCOME}" = "blocked" ]; then
+            echo "::error::Production catalogue publication blocked: ${OUTCOME_REASON}"
+            exit 1
+          fi
+
+          # When no real source delta was generated (e.g., weekly blocked/no-source check),
+          # run a synthetic dry-run self-verification in temp space to confirm schema & checksum generation remain healthy.
+          if [ ! -f "${OUT_DIR}/animend-catalog-manifest.json" ]; then
+            SELF_TEST_DIR="${RUNNER_TEMP}/catalog_self_test"
+            rm -rf "${SELF_TEST_DIR}"
+            mkdir -p "${SELF_TEST_DIR}"
+            python3 tools/catalog_publisher.py generate \
+              --previous tools/fixtures/snapshot_seq1.json \
+              --current tools/fixtures/snapshot_seq2.json \
+              --output-dir "${SELF_TEST_DIR}" \
+              --package-id "synthetic-self-check" \
+              --package-version 1 \
+              --min-app-version-code 3 \
+              --release-channel test \
+              --owner "${OWNER}" \
+              --repository "${REPO}" \
+              --notes "Weekly dry-run toolchain self-check (not published)." > /dev/null
+            python3 tools/catalog_publisher.py validate --output-dir "${SELF_TEST_DIR}" > /dev/null
+            echo "- **Toolchain Self-Check (synthetic dry-run):** \`passed\`" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+          {
+            echo "should_publish=${SHOULD_PUBLISH}"
+            echo "publication_outcome=${OUTCOME}"
+            echo "release_channel=${EFFECTIVE_CHANNEL}"
+            echo "published_at=${PUBLISHED_AT}"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Run Android generator, parser, and backward-compatibility tests
         run: |
@@ -171,8 +256,8 @@ jobs:
 
   publish-catalogue-release:
     name: Publish Catalogue Assets to GitHub Release
-    needs: validate-and-generate
-    if: ${{ inputs.dry_run == false }}
+    needs: plan-and-validate
+    if: ${{ needs.plan-and-validate.outputs.should_publish == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -187,80 +272,111 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Safety gate and deterministic generation
+      - name: Re-verify safeguards, regenerate deterministically, and validate assets
         id: build_assets
         env:
+          EVENT_NAME: ${{ github.event_name }}
           PREVIOUS_SNAPSHOTS: ${{ inputs.previous_snapshots }}
           CURRENT_SNAPSHOT: ${{ inputs.current_snapshot }}
           PACKAGE_ID: ${{ inputs.package_id }}
           PACKAGE_VERSION: ${{ inputs.package_version }}
           MIN_APP_VERSION: ${{ inputs.min_app_version_code }}
           MAX_APP_VERSION: ${{ inputs.max_app_version_code }}
-          RELEASE_CHANNEL: ${{ inputs.release_channel }}
+          RELEASE_CHANNEL: ${{ needs.plan-and-validate.outputs.release_channel }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
+          DRY_RUN: ${{ inputs.dry_run }}
           CONFIRM_PROD: ${{ inputs.confirm_production_publish }}
+          PROD_APPROVAL_VAR: ${{ vars.CATALOG_PRODUCTION_PUBLISHING_APPROVED }}
+          CONFIGURED_SOURCE_SNAPSHOT: ${{ vars.CATALOG_SOURCE_SNAPSHOT_PATH }}
+          PUBLISHED_AT: ${{ needs.plan-and-validate.outputs.published_at }}
           REPO_FULL: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if [ "${RELEASE_CHANNEL}" = "production" ]; then
-            if [ "${CONFIRM_PROD}" != "PUBLISH_PRODUCTION_CATALOG" ]; then
-              echo "::error::Production catalogue publishing requires confirm_production_publish='PUBLISH_PRODUCTION_CATALOG'."
-              exit 1
-            fi
-            if [[ "${CURRENT_SNAPSHOT}" == tools/fixtures/* ]]; then
-              echo "::error::Refusing to publish synthetic fixture snapshots on the production channel."
-              exit 1
-            fi
-          fi
-
           OUT_DIR="${RUNNER_TEMP}/catalog_release_assets"
-          rm -rf "${OUT_DIR}"
+          REPORT_FILE="${RUNNER_TEMP}/catalog_publish_report.json"
+          rm -rf "${OUT_DIR}" "${REPORT_FILE}"
           mkdir -p "${OUT_DIR}"
 
           OWNER="${REPO_FULL%%/*}"
           REPO="${REPO_FULL#*/}"
 
-          ARGS=(
-            --current "${CURRENT_SNAPSHOT}"
-            --output-dir "${OUT_DIR}"
-            --package-id "${PACKAGE_ID}"
-            --package-version "${PACKAGE_VERSION}"
-            --min-app-version-code "${MIN_APP_VERSION}"
-            --release-channel "${RELEASE_CHANNEL}"
-            --owner "${OWNER}"
-            --repository "${REPO}"
-            --notes "${RELEASE_NOTES}"
-          )
-          if [ -n "${MAX_APP_VERSION}" ]; then
-            ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
-          fi
-          if [ -n "${RELEASE_TAG}" ]; then
-            ARGS+=(--release-tag "${RELEASE_TAG}")
-          fi
-
-          IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS}"
-          for prev in "${PREV_ARRAY[@]}"; do
-            trimmed="$(printf '%s' "${prev}" | xargs)"
-            if [ -n "${trimmed}" ]; then
-              ARGS+=(--previous "${trimmed}")
+          if [ "${EVENT_NAME}" = "schedule" ]; then
+            ARGS=(
+              --trigger-type scheduled
+              --policy-file tools/catalogue_source_policy.json
+              --output-dir "${OUT_DIR}"
+              --report-out "${REPORT_FILE}"
+              --package-id "catalog-delta"
+              --package-version "1"
+              --min-app-version-code "3"
+              --release-channel production
+              --owner "${OWNER}"
+              --repository "${REPO}"
+              --notes "Automated weekly incremental catalogue update."
+              --published-at "${PUBLISHED_AT}"
+              --no-dry-run
+              --production-approval-var "${PROD_APPROVAL_VAR:-}"
+              --auto-sequence
+              --write-snapshot-state
+            )
+            if [ -n "${CONFIGURED_SOURCE_SNAPSHOT:-}" ]; then
+              ARGS+=(--current "${CONFIGURED_SOURCE_SNAPSHOT}")
             fi
-          done
+          else
+            if [ "${DRY_RUN:-true}" = "true" ]; then
+              echo "::error::Refusing to publish while dry_run=true."
+              exit 1
+            fi
+            ARGS=(
+              --trigger-type manual
+              --policy-file tools/catalogue_source_policy.json
+              --current "${CURRENT_SNAPSHOT}"
+              --output-dir "${OUT_DIR}"
+              --report-out "${REPORT_FILE}"
+              --package-id "${PACKAGE_ID:-synthetic-delta}"
+              --package-version "${PACKAGE_VERSION:-1}"
+              --min-app-version-code "${MIN_APP_VERSION:-3}"
+              --release-channel "${RELEASE_CHANNEL}"
+              --owner "${OWNER}"
+              --repository "${REPO}"
+              --notes "${RELEASE_NOTES:-Controlled incremental catalogue update package.}"
+              --published-at "${PUBLISHED_AT}"
+              --no-dry-run
+              --production-approval-var "${PROD_APPROVAL_VAR:-}"
+              --manual-confirm-phrase "${CONFIRM_PROD:-}"
+              --write-snapshot-state
+            )
+            if [ -n "${MAX_APP_VERSION:-}" ]; then
+              ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
+            fi
+            if [ -n "${RELEASE_TAG:-}" ]; then
+              ARGS+=(--release-tag "${RELEASE_TAG}")
+            fi
+            IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS:-}"
+            for prev in "${PREV_ARRAY[@]}"; do
+              trimmed="$(printf '%s' "${prev}" | xargs)"
+              if [ -n "${trimmed}" ]; then
+                ARGS+=(--previous "${trimmed}")
+              fi
+            done
+          fi
 
-          python3 tools/catalog_publisher.py generate "${ARGS[@]}" > "${OUT_DIR}/_summary.json"
+          python3 tools/catalog_publisher.py plan "${ARGS[@]}" > /dev/null
+
+          SHOULD_PUBLISH="$(python3 -c 'import json,sys; print("true" if json.load(open(sys.argv[1]))["shouldPublish"] else "false")' "${REPORT_FILE}")"
+          OUTCOME_REASON="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["outcomeReason"])' "${REPORT_FILE}")"
+          if [ "${SHOULD_PUBLISH}" != "true" ]; then
+            echo "::error::Publish safeguard rejected publication: ${OUTCOME_REASON}"
+            exit 1
+          fi
+
           python3 tools/catalog_publisher.py validate --output-dir "${OUT_DIR}"
 
-          TARGET_TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["releaseTag"])' "${OUT_DIR}/_summary.json")"
-          TARGET_SEQ="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest"]["latestCatalogSequence"])' "${OUT_DIR}/_summary.json")"
-          IS_PRERELEASE="$(python3 -c 'import json,sys; print("true" if json.load(open(sys.argv[1]))["prerelease"] else "false")' "${OUT_DIR}/_summary.json")"
-
-          python3 tools/catalog_publisher.py check-release-state \
-            --owner "${OWNER}" \
-            --repository "${REPO}" \
-            --target-tag "${TARGET_TAG}" \
-            --target-sequence "${TARGET_SEQ}" \
-            --release-channel "${RELEASE_CHANNEL}"
+          TARGET_TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["releaseTag"])' "${REPORT_FILE}")"
+          TARGET_SEQ="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["targetSequence"])' "${REPORT_FILE}")"
+          IS_PRERELEASE="$(python3 -c 'import json,sys; print("true" if json.load(open(sys.argv[1]))["releaseChannel"] == "test" else "false")' "${REPORT_FILE}")"
 
           if gh release view "${TARGET_TAG}" --repo "${REPO_FULL}" >/dev/null 2>&1; then
             echo "::error::Release tag '${TARGET_TAG}' already exists. Refusing to overwrite."
@@ -269,40 +385,55 @@ jobs:
 
           {
             echo "out_dir=${OUT_DIR}"
+            echo "report_file=${REPORT_FILE}"
             echo "target_tag=${TARGET_TAG}"
             echo "target_seq=${TARGET_SEQ}"
             echo "is_prerelease=${IS_PRERELEASE}"
           } >> "${GITHUB_OUTPUT}"
 
-      - name: Create GitHub Release with manifest and delta assets
+      - name: Create GitHub Release with manifest, delta, and state snapshot assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OUT_DIR: ${{ steps.build_assets.outputs.out_dir }}
+          REPORT_FILE: ${{ steps.build_assets.outputs.report_file }}
           TARGET_TAG: ${{ steps.build_assets.outputs.target_tag }}
           TARGET_SEQ: ${{ steps.build_assets.outputs.target_seq }}
           IS_PRERELEASE: ${{ steps.build_assets.outputs.is_prerelease }}
-          RELEASE_CHANNEL: ${{ inputs.release_channel }}
+          RELEASE_CHANNEL: ${{ needs.plan-and-validate.outputs.release_channel }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
           REPO_FULL: ${{ github.repository }}
         run: |
           set -euo pipefail
+          NOTES_TEXT="${RELEASE_NOTES:-Automated weekly incremental catalogue update.}"
           NOTES_FILE="${RUNNER_TEMP}/catalog_release_notes.md"
           {
             echo "# AniMend Catalogue Sequence ${TARGET_SEQ} (${RELEASE_CHANNEL})"
             echo ""
-            echo "${RELEASE_NOTES}"
+            echo "${NOTES_TEXT}"
             echo ""
             echo "### Verification Assets"
             echo "- \`animend-catalog-manifest.json\`"
             for f in "${OUT_DIR}"/*-delta.json; do
               echo "- \`$(basename "$f")\`"
             done
+            if [ -f "${OUT_DIR}/animend-catalog-snapshot.json" ]; then
+              echo "- \`animend-catalog-snapshot.json\`"
+            fi
+            if [ -f "${OUT_DIR}/animend-catalog-snapshot.sha256" ]; then
+              echo "- \`animend-catalog-snapshot.sha256\`"
+            fi
           } > "${NOTES_FILE}"
 
           ASSETS=("${OUT_DIR}/animend-catalog-manifest.json")
           for f in "${OUT_DIR}"/*-delta.json; do
             ASSETS+=("${f}")
           done
+          if [ -f "${OUT_DIR}/animend-catalog-snapshot.json" ]; then
+            ASSETS+=("${OUT_DIR}/animend-catalog-snapshot.json")
+          fi
+          if [ -f "${OUT_DIR}/animend-catalog-snapshot.sha256" ]; then
+            ASSETS+=("${OUT_DIR}/animend-catalog-snapshot.sha256")
+          fi
 
           EXTRA_FLAGS=()
           if [ "${IS_PRERELEASE}" = "true" ]; then
@@ -316,3 +447,9 @@ jobs:
             --title "AniMend Catalogue Seq ${TARGET_SEQ} (${RELEASE_CHANNEL})" \
             --notes-file "${NOTES_FILE}" \
             "${EXTRA_FLAGS[@]}"
+
+          python3 tools/catalog_publisher.py render-summary \
+            --report "${REPORT_FILE}" \
+            --outcome-override "completed" \
+            --reason-override "Published GitHub Release '${TARGET_TAG}' (sequence ${TARGET_SEQ}, channel ${RELEASE_CHANNEL})." \
+            >> "${GITHUB_STEP_SUMMARY}"

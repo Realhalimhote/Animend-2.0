@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "productionPublishingEnabled": false,
+  "provenanceAudit": {
+    "status": "blocked",
+    "sourceId": null,
+    "sourceName": null,
+    "licenseId": null,
+    "redistributionRightsVerified": false,
+    "attributionRequirementsVerified": false,
+    "provenanceVerified": false,
+    "noticeUpdated": false,
+    "blockedReason": "No approved catalogue source is configured and redistribution rights, upstream attribution requirements, and provenance have not been explicitly verified (see docs/CATALOGUE_PROVENANCE.md and NOTICE.md).",
+    "approvedAt": null,
+    "approvedBy": null
+  },
+  "sourceSnapshot": {
+    "snapshotPath": null,
+    "baselineSnapshotPath": null,
+    "maxSupportedBaseSnapshots": 4
+  }
+}

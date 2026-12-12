@@ -30,6 +30,11 @@ DELTA_FORMAT_VERSION = 1
 MANIFEST_FORMAT_ID = "animend-catalog-manifest"
 MANIFEST_VERSION = 1
 MANIFEST_ASSET_NAME = "animend-catalog-manifest.json"
+SNAPSHOT_STATE_ASSET_NAME = "animend-catalog-snapshot.json"
+SNAPSHOT_STATE_SHA256_ASSET_NAME = "animend-catalog-snapshot.sha256"
+DEFAULT_POLICY_PATH = Path(__file__).resolve().parent / "catalogue_source_policy.json"
+SYNTHETIC_METADATA_SOURCES = frozenset({"synthetic", "synthetic-fixture", "test-fixture"})
+PRODUCTION_CONFIRM_PHRASE = "PUBLISH_PRODUCTION_CATALOG"
 
 DEFAULT_MAX_MANIFEST_BYTES = 512 * 1024
 DEFAULT_MAX_PACKAGE_BYTES = 16 * 1024 * 1024
@@ -258,39 +263,41 @@ def normalize_relation(raw: Dict[str, Any], label: str) -> Dict[str, Any]:
     }
 
 
-def load_snapshot(path: Path) -> Dict[str, Any]:
-    if not path.is_file():
-        raise CatalogPublisherError(f"Snapshot file does not exist: {path}")
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise CatalogPublisherError(f"Malformed snapshot JSON in '{path}': {exc}") from exc
-
+def parse_snapshot_dict(
+    raw: Any,
+    label: str = "snapshot",
+    allow_missing_sequence: bool = False,
+) -> Dict[str, Any]:
     if not isinstance(raw, dict):
-        raise CatalogPublisherError(f"Snapshot root in '{path}' must be a JSON object.")
+        raise CatalogPublisherError(f"Snapshot root in '{label}' must be a JSON object.")
 
-    seq = _clean_required_int(raw.get("catalogSequence"), f"{path.name}.catalogSequence", min_value=1)
+    raw_seq = raw.get("catalogSequence")
+    if raw_seq is None and allow_missing_sequence:
+        seq = 1
+    else:
+        seq = _clean_required_int(raw_seq, f"{label}.catalogSequence", min_value=1)
+
     entries_raw = raw.get("entries")
     if not isinstance(entries_raw, list):
-        raise CatalogPublisherError(f"Snapshot '{path.name}' must contain an 'entries' array.")
+        raise CatalogPublisherError(f"Snapshot '{label}' must contain an 'entries' array.")
     relations_raw = raw.get("relations", [])
     if not isinstance(relations_raw, list):
-        raise CatalogPublisherError(f"Snapshot '{path.name}' field 'relations' must be an array.")
+        raise CatalogPublisherError(f"Snapshot '{label}' field 'relations' must be an array.")
 
     entries_by_id: Dict[int, Dict[str, Any]] = {}
     for item in entries_raw:
-        entry = normalize_entry(item, path.name)
+        entry = normalize_entry(item, label)
         aid = entry["animeId"]
         if aid in entries_by_id:
-            raise CatalogPublisherError(f"Snapshot '{path.name}' contains duplicate animeId={aid}.")
+            raise CatalogPublisherError(f"Snapshot '{label}' contains duplicate animeId={aid}.")
         entries_by_id[aid] = entry
 
     relations_by_key: Dict[Tuple[int, int, str], Dict[str, Any]] = {}
     for item in relations_raw:
-        rel = normalize_relation(item, path.name)
+        rel = normalize_relation(item, label)
         key = (rel["sourceAnimeId"], rel["targetAnimeId"], rel["relationType"])
         if key in relations_by_key:
-            raise CatalogPublisherError(f"Snapshot '{path.name}' contains duplicate relation {key}.")
+            raise CatalogPublisherError(f"Snapshot '{label}' contains duplicate relation {key}.")
         relations_by_key[key] = rel
 
     return {
@@ -298,6 +305,49 @@ def load_snapshot(path: Path) -> Dict[str, Any]:
         "entriesById": entries_by_id,
         "relationsByKey": relations_by_key,
     }
+
+
+def load_snapshot(path: Path, allow_missing_sequence: bool = False) -> Dict[str, Any]:
+    if not path.is_file():
+        raise CatalogPublisherError(f"Snapshot file does not exist: {path}")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise CatalogPublisherError(f"Malformed snapshot JSON in '{path}': {exc}") from exc
+
+    return parse_snapshot_dict(raw, label=path.name, allow_missing_sequence=allow_missing_sequence)
+
+
+def serialize_snapshot_bytes(
+    snapshot: Dict[str, Any],
+    target_sequence: Optional[int] = None,
+) -> bytes:
+    seq = target_sequence if target_sequence is not None else snapshot["catalogSequence"]
+    if isinstance(seq, bool) or not isinstance(seq, int) or seq < 1:
+        raise CatalogPublisherError(f"Snapshot catalogSequence must be >= 1, got {seq}.")
+    entries = [snapshot["entriesById"][aid] for aid in sorted(snapshot["entriesById"].keys())]
+    relations = [snapshot["relationsByKey"][key] for key in sorted(snapshot["relationsByKey"].keys())]
+    doc = {
+        "catalogSequence": seq,
+        "entries": entries,
+        "relations": relations,
+    }
+    return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def write_snapshot_state_files(
+    snapshot: Dict[str, Any],
+    target_sequence: int,
+    output_dir: Path,
+) -> Tuple[Path, Path]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    snap_bytes = serialize_snapshot_bytes(snapshot, target_sequence=target_sequence)
+    snap_sha = sha256_hex_bytes(snap_bytes)
+    snap_path = output_dir / SNAPSHOT_STATE_ASSET_NAME
+    sha_path = output_dir / SNAPSHOT_STATE_SHA256_ASSET_NAME
+    snap_path.write_bytes(snap_bytes)
+    sha_path.write_text(f"{snap_sha}  {SNAPSHOT_STATE_ASSET_NAME}\n", encoding="utf-8")
+    return snap_path, sha_path
 
 
 class _CanonicalSectionDigest:
@@ -544,13 +594,7 @@ def _build_sparse_patch(prev: Dict[str, Any], curr: Dict[str, Any]) -> Optional[
     return patch if len(patch) > 1 else None
 
 
-def diff_snapshots(previous: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
-    if current["catalogSequence"] <= previous["catalogSequence"]:
-        raise CatalogPublisherError(
-            f"Target catalogSequence ({current['catalogSequence']}) must be > "
-            f"base catalogSequence ({previous['catalogSequence']})."
-        )
-
+def _compute_raw_diff(previous: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
     prev_map: Dict[int, Dict[str, Any]] = previous["entriesById"]
     curr_map: Dict[int, Dict[str, Any]] = current["entriesById"]
 
@@ -600,6 +644,29 @@ def diff_snapshots(previous: Dict[str, Any], current: Dict[str, Any]) -> Dict[st
         "deactivations": deactivations,
         "relations": relations,
     }
+
+
+def has_meaningful_changes(
+    previous: Dict[str, Any],
+    current: Dict[str, Any],
+) -> Tuple[bool, Dict[str, List[Dict[str, Any]]]]:
+    ops = _compute_raw_diff(previous, current)
+    total_ops = (
+        len(ops["inserts"])
+        + len(ops["patches"])
+        + len(ops["deactivations"])
+        + len(ops["relations"])
+    )
+    return (total_ops > 0, ops)
+
+
+def diff_snapshots(previous: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
+    if current["catalogSequence"] <= previous["catalogSequence"]:
+        raise CatalogPublisherError(
+            f"Target catalogSequence ({current['catalogSequence']}) must be > "
+            f"base catalogSequence ({previous['catalogSequence']})."
+        )
+    return _compute_raw_diff(previous, current)
 
 
 def encode_delta_document(
@@ -961,11 +1028,61 @@ def generate_release_bundle(
     published_at: Optional[str],
     max_package_bytes: int = DEFAULT_MAX_PACKAGE_BYTES,
     allow_empty_diff: bool = False,
+    write_snapshot_state: bool = False,
+    target_sequence_override: Optional[int] = None,
 ) -> Dict[str, Any]:
     if not previous_paths:
         raise CatalogPublisherError("At least one --previous snapshot file is required.")
 
-    current_snap = load_snapshot(current_path)
+    current_snap = load_snapshot(
+        current_path,
+        allow_missing_sequence=target_sequence_override is not None,
+    )
+    if target_sequence_override is not None:
+        current_snap = dict(current_snap, catalogSequence=target_sequence_override)
+    return generate_release_bundle_from_snapshots(
+        previous_snaps=[load_snapshot(p) for p in previous_paths],
+        current_snap=current_snap,
+        output_dir=output_dir,
+        package_id_prefix=package_id_prefix,
+        package_version=package_version,
+        min_app_version_code=min_app_version_code,
+        max_app_version_code=max_app_version_code,
+        release_channel=release_channel,
+        release_tag=release_tag,
+        owner=owner,
+        repository=repository,
+        download_base_url=download_base_url,
+        notes=notes,
+        published_at=published_at,
+        max_package_bytes=max_package_bytes,
+        allow_empty_diff=allow_empty_diff,
+        write_snapshot_state=write_snapshot_state,
+    )
+
+
+def generate_release_bundle_from_snapshots(
+    previous_snaps: Sequence[Dict[str, Any]],
+    current_snap: Dict[str, Any],
+    output_dir: Path,
+    package_id_prefix: str,
+    package_version: int,
+    min_app_version_code: int,
+    max_app_version_code: Optional[int],
+    release_channel: str,
+    release_tag: Optional[str],
+    owner: str,
+    repository: str,
+    download_base_url: Optional[str],
+    notes: str,
+    published_at: Optional[str],
+    max_package_bytes: int = DEFAULT_MAX_PACKAGE_BYTES,
+    allow_empty_diff: bool = False,
+    write_snapshot_state: bool = False,
+) -> Dict[str, Any]:
+    if not previous_snaps:
+        raise CatalogPublisherError("At least one previous snapshot is required.")
+
     target_seq = current_snap["catalogSequence"]
 
     raw_tag = release_tag.strip() if release_tag else ""
@@ -985,8 +1102,7 @@ def generate_release_bundle(
     seen_bases: Set[int] = set()
     delta_files: List[Path] = []
 
-    for prev_path in previous_paths:
-        prev_snap = load_snapshot(prev_path)
+    for prev_snap in previous_snaps:
         base_seq = prev_snap["catalogSequence"]
         if base_seq in seen_bases:
             raise CatalogPublisherError(f"Duplicate base catalogSequence={base_seq} across --previous snapshots.")
@@ -1007,7 +1123,7 @@ def generate_release_bundle(
 
         pkg_id = (
             f"{package_id_prefix}"
-            if len(previous_paths) == 1
+            if len(previous_snaps) == 1
             else f"{package_id_prefix}-{base_seq}-to-{target_seq}"
         )
         asset_name = f"{pkg_id}-v{package_version}-delta.json"
@@ -1075,7 +1191,7 @@ def generate_release_bundle(
         allow_loopback_http=allow_loopback,
     )
 
-    return {
+    result = {
         "releaseTag": resolved_tag,
         "prerelease": release_channel == "test",
         "manifestPath": str(manifest_path),
@@ -1083,6 +1199,56 @@ def generate_release_bundle(
         "deltaFiles": [str(p) for p in delta_files],
         "manifest": manifest,
     }
+    if write_snapshot_state:
+        snap_path, snap_sha_path = write_snapshot_state_files(
+            snapshot=current_snap,
+            target_sequence=target_seq,
+            output_dir=output_dir,
+        )
+        result["snapshotStatePath"] = str(snap_path)
+        result["snapshotStateSha256Path"] = str(snap_sha_path)
+    return result
+
+
+def fetch_url_bytes(
+    url: str,
+    max_bytes: int = DEFAULT_MAX_PACKAGE_BYTES,
+    allow_loopback_http: bool = False,
+) -> bytes:
+    clean = url.strip()
+    if not (clean.startswith("https://") or (allow_loopback_http and clean.startswith("http://127.0.0.1"))):
+        raise CatalogPublisherError(f"Refusing non-HTTPS URL '{clean}'.")
+    headers = {"Accept": "application/octet-stream, application/json", "User-Agent": "AniMend-CatalogPublisher/1.0"}
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token and clean.startswith("https://api.github.com/"):
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(clean, headers=headers)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        data = resp.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise CatalogPublisherError(f"Downloaded asset from '{clean}' exceeded {max_bytes} bytes.")
+    return data
+
+
+def fetch_github_releases(owner: str, repository: str, per_page: int = 30) -> List[Dict[str, Any]]:
+    url = f"https://api.github.com/repos/{owner}/{repository}/releases?per_page={per_page}"
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "AniMend-CatalogPublisher/1.0"}
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+            if not isinstance(payload, list):
+                raise CatalogPublisherError("GitHub Releases API response must be a JSON array.")
+            return payload
+    except urllib.error.HTTPError as http_err:
+        if http_err.code == 404:
+            return []
+        raise CatalogPublisherError(
+            f"GitHub Releases API failed with HTTP {http_err.code}"
+        ) from http_err
 
 
 def check_existing_releases(
@@ -1150,6 +1316,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     gen.add_argument("--published-at", default="", help="Optional ISO-8601 UTC timestamp")
     gen.add_argument("--max-package-bytes", type=int, default=DEFAULT_MAX_PACKAGE_BYTES)
     gen.add_argument("--allow-empty-diff", action="store_true")
+    gen.add_argument("--write-snapshot-state", action="store_true", help="Write canonical snapshot state asset alongside manifest and deltas")
 
     val = sub.add_parser("validate", help="Validate generated manifest and delta package assets on disk")
     val.add_argument("--output-dir", required=True, type=Path)
@@ -1163,10 +1330,57 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     chk.add_argument("--target-sequence", type=int, required=True)
     chk.add_argument("--release-channel", choices=("test", "production"), default="test")
 
+    rec = sub.add_parser("recover-state", help="Recover previous successful catalogue snapshot and sequence from GitHub Releases")
+    rec.add_argument("--releases-json", type=Path, default=None, help="Optional local releases JSON file")
+    rec.add_argument("--owner", default="Realhalimhote")
+    rec.add_argument("--repository", default="Animend-2.0")
+    rec.add_argument("--release-channel", choices=("test", "production"), default="production")
+    rec.add_argument("--baseline-snapshot", type=Path, default=None)
+    rec.add_argument("--max-base-snapshots", type=int, default=4)
+    rec.add_argument("--output-dir", type=Path, required=True)
+
+    pln = sub.add_parser("plan", help="Evaluate provenance gate, recover state, diff snapshots, and plan weekly or manual run")
+    pln.add_argument("--trigger-type", choices=("scheduled", "manual"), required=True)
+    pln.add_argument("--policy-file", type=Path, default=DEFAULT_POLICY_PATH)
+    pln.add_argument("--releases-json", type=Path, default=None)
+    pln.add_argument("--previous", action="append", type=Path, default=[])
+    pln.add_argument("--current", type=Path, default=None)
+    pln.add_argument("--baseline-snapshot", type=Path, default=None)
+    pln.add_argument("--output-dir", type=Path, required=True)
+    pln.add_argument("--report-out", type=Path, required=True)
+    pln.add_argument("--package-id", default="catalog-delta")
+    pln.add_argument("--package-version", type=int, default=1)
+    pln.add_argument("--min-app-version-code", type=int, default=3)
+    pln.add_argument("--max-app-version-code", type=int, default=None)
+    pln.add_argument("--release-channel", choices=("test", "production"), default="production")
+    pln.add_argument("--release-tag", default="")
+    pln.add_argument("--owner", default="Realhalimhote")
+    pln.add_argument("--repository", default="Animend-2.0")
+    pln.add_argument("--download-base-url", default="")
+    pln.add_argument("--notes", default="Automated weekly incremental catalogue update.")
+    pln.add_argument("--published-at", default="")
+    pln.add_argument("--dry-run", action="store_true")
+    pln.add_argument("--no-dry-run", dest="dry_run", action="store_false")
+    pln.set_defaults(dry_run=True)
+    pln.add_argument("--production-approval-var", default="")
+    pln.add_argument("--manual-confirm-phrase", default="")
+    pln.add_argument("--allow-empty-diff", action="store_true")
+    pln.add_argument("--auto-sequence", action="store_true")
+    pln.add_argument("--write-snapshot-state", action="store_true")
+
+    sm = sub.add_parser("render-summary", help="Render Markdown summary from a plan_report.json file")
+    sm.add_argument("--report", type=Path, required=True)
+    sm.add_argument("--outcome-override", default="")
+    sm.add_argument("--reason-override", default="")
+
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    tools_dir = str(Path(__file__).resolve().parent)
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
     try:
@@ -1188,6 +1402,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 published_at=args.published_at or None,
                 max_package_bytes=args.max_package_bytes,
                 allow_empty_diff=args.allow_empty_diff,
+                write_snapshot_state=args.write_snapshot_state,
             )
             print(json.dumps(summary, indent=2))
             return 0
@@ -1212,22 +1427,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if args.releases_json is not None:
                 releases = json.loads(args.releases_json.read_text(encoding="utf-8"))
             else:
-                url = f"https://api.github.com/repos/{args.owner}/{args.repository}/releases?per_page=30"
-                headers = {"Accept": "application/vnd.github+json", "User-Agent": "AniMend-CatalogPublisher/1.0"}
-                token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-                if token:
-                    headers["Authorization"] = f"Bearer {token}"
-                req = urllib.request.Request(url, headers=headers)
-                try:
-                    with urllib.request.urlopen(req, timeout=15) as resp:
-                        releases = json.loads(resp.read().decode("utf-8"))
-                except urllib.error.HTTPError as http_err:
-                    if http_err.code == 404:
-                        releases = []
-                    else:
-                        raise CatalogPublisherError(
-                            f"GitHub Releases API failed with HTTP {http_err.code}"
-                        ) from http_err
+                releases = fetch_github_releases(args.owner, args.repository)
             result = check_existing_releases(
                 releases=releases,
                 target_tag=args.target_tag,
@@ -1235,6 +1435,73 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 channel=args.release_channel,
             )
             print(json.dumps(result, indent=2))
+            return 0
+        if args.command == "recover-state":
+            import catalog_release_planner as planner
+
+            releases = (
+                json.loads(args.releases_json.read_text(encoding="utf-8"))
+                if args.releases_json is not None
+                else fetch_github_releases(args.owner, args.repository)
+            )
+            recovered = planner.recover_previous_state_from_releases(
+                releases=releases,
+                channel=args.release_channel,
+                asset_fetcher=fetch_url_bytes,
+                max_base_snapshots=args.max_base_snapshots,
+                fallback_baseline_path=args.baseline_snapshot,
+                write_dir=args.output_dir,
+            )
+            print(json.dumps({k: v for k, v in recovered.items() if k not in ("latestSnapshot", "baseSnapshots")}, indent=2))
+            return 0 if recovered["status"] != "corrupted" else 1
+        if args.command == "plan":
+            import catalog_release_planner as planner
+
+            releases = (
+                json.loads(args.releases_json.read_text(encoding="utf-8"))
+                if args.releases_json is not None
+                else fetch_github_releases(args.owner, args.repository)
+            )
+            report = planner.run_publisher_plan(
+                trigger_type=args.trigger_type,
+                policy_path=args.policy_file,
+                releases=releases,
+                previous_paths=args.previous,
+                current_path=args.current,
+                baseline_snapshot_path=args.baseline_snapshot,
+                output_dir=args.output_dir,
+                package_id_prefix=args.package_id,
+                package_version=args.package_version,
+                min_app_version_code=args.min_app_version_code,
+                max_app_version_code=args.max_app_version_code,
+                release_channel=args.release_channel,
+                release_tag=args.release_tag or None,
+                owner=args.owner,
+                repository=args.repository,
+                download_base_url=args.download_base_url or None,
+                notes=args.notes,
+                published_at=args.published_at or None,
+                dry_run=args.dry_run,
+                production_approval_var=args.production_approval_var,
+                manual_confirm_phrase=args.manual_confirm_phrase,
+                allow_empty_diff=args.allow_empty_diff,
+                auto_sequence=args.auto_sequence,
+                write_snapshot_state=args.write_snapshot_state,
+                asset_fetcher=fetch_url_bytes,
+            )
+            args.report_out.parent.mkdir(parents=True, exist_ok=True)
+            args.report_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            print(json.dumps(report, indent=2))
+            return 0
+        if args.command == "render-summary":
+            import catalog_release_planner as planner
+
+            report = json.loads(args.report.read_text(encoding="utf-8"))
+            if args.outcome_override:
+                report["publicationOutcome"] = args.outcome_override
+            if args.reason_override:
+                report["outcomeReason"] = args.reason_override
+            print(planner.render_markdown_summary(report))
             return 0
     except CatalogPublisherError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
