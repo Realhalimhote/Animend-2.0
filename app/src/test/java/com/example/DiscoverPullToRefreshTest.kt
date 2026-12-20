@@ -32,8 +32,6 @@ import com.example.data.local.entity.CatalogSyncStateEntity
 import com.example.data.preferences.UserPreferencesManager
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
-import com.example.ui.components.ArtworkConnectivityState
-import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.theme.AniMendTheme
 import com.example.ui.viewmodel.CatalogRefreshStatusKind
@@ -268,27 +266,24 @@ class DiscoverPullToRefreshTest {
 
         composeRule.setContent {
             AniMendTheme {
-                CompositionLocalProvider(LocalArtworkConnectivity provides ArtworkConnectivityState(isOnline = false)) {
-                    val state = vm.uiState.collectAsStateWithLifecycle()
-                    DiscoverScreen(
-                        uiState = state.value,
-                        onQueryChange = vm::updateQuery,
-                        onToggleGenre = vm::toggleGenre,
-                        onToggleTheme = vm::toggleTheme,
-                        onToggleDemographic = vm::toggleDemographic,
-                        onSelectStudio = vm::setStudio,
-                        onSelectType = vm::setType,
-                        onSelectYear = vm::setYear,
-                        onSelectSort = vm::setSortBy,
-                        onClearFilters = vm::clearAllFilters,
-                        onResetEverything = vm::resetEverything,
-                        onLoadNextPage = vm::loadNextPage,
-                        onAnimeClick = {},
-                        onRequestCover = {},
-                        onRefreshCatalog = vm::refreshCatalog,
-                        onDismissRefreshFeedback = vm::dismissRefreshFeedback
-                    )
-                }
+                val state = vm.uiState.collectAsStateWithLifecycle()
+                DiscoverScreen(
+                    uiState = state.value,
+                    onQueryChange = vm::updateQuery,
+                    onToggleGenre = vm::toggleGenre,
+                    onToggleTheme = vm::toggleTheme,
+                    onToggleDemographic = vm::toggleDemographic,
+                    onSelectStudio = vm::setStudio,
+                    onSelectType = vm::setType,
+                    onSelectYear = vm::setYear,
+                    onSelectSort = vm::setSortBy,
+                    onClearFilters = vm::clearAllFilters,
+                    onResetEverything = vm::resetEverything,
+                    onLoadNextPage = vm::loadNextPage,
+                    onAnimeClick = {},
+                    onRefreshCatalog = vm::refreshCatalog,
+                    onDismissRefreshFeedback = vm::dismissRefreshFeedback
+                )
             }
         }
 
@@ -345,27 +340,24 @@ class DiscoverPullToRefreshTest {
 
         composeRule.setContent {
             AniMendTheme {
-                CompositionLocalProvider(LocalArtworkConnectivity provides ArtworkConnectivityState(isOnline = false)) {
-                    val state = vm.uiState.collectAsStateWithLifecycle()
-                    DiscoverScreen(
-                        uiState = state.value,
-                        onQueryChange = vm::updateQuery,
-                        onToggleGenre = vm::toggleGenre,
-                        onToggleTheme = vm::toggleTheme,
-                        onToggleDemographic = vm::toggleDemographic,
-                        onSelectStudio = vm::setStudio,
-                        onSelectType = vm::setType,
-                        onSelectYear = vm::setYear,
-                        onSelectSort = vm::setSortBy,
-                        onClearFilters = vm::clearAllFilters,
-                        onResetEverything = vm::resetEverything,
-                        onLoadNextPage = vm::loadNextPage,
-                        onAnimeClick = {},
-                        onRequestCover = {},
-                        onRefreshCatalog = vm::refreshCatalog,
-                        onDismissRefreshFeedback = vm::dismissRefreshFeedback
-                    )
-                }
+                val state = vm.uiState.collectAsStateWithLifecycle()
+                DiscoverScreen(
+                    uiState = state.value,
+                    onQueryChange = vm::updateQuery,
+                    onToggleGenre = vm::toggleGenre,
+                    onToggleTheme = vm::toggleTheme,
+                    onToggleDemographic = vm::toggleDemographic,
+                    onSelectStudio = vm::setStudio,
+                    onSelectType = vm::setType,
+                    onSelectYear = vm::setYear,
+                    onSelectSort = vm::setSortBy,
+                    onClearFilters = vm::clearAllFilters,
+                    onResetEverything = vm::resetEverything,
+                    onLoadNextPage = vm::loadNextPage,
+                    onAnimeClick = {},
+                    onRefreshCatalog = vm::refreshCatalog,
+                    onDismissRefreshFeedback = vm::dismissRefreshFeedback
+                )
             }
         }
 

@@ -30,8 +30,6 @@ import com.example.data.update.ArchivePackageMetadata
 import com.example.data.update.GitHubAppReleaseClient
 import com.example.data.update.InstalledSigningCertProvider
 import com.example.data.update.PatchNotesParser
-import com.example.ui.components.ArtworkConnectivityState
-import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.components.WhatsNewDialog
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.theme.AniMendTheme
@@ -458,28 +456,26 @@ class AppUpdateAndReleaseTest {
         composeRule.setContent {
             AniMendTheme {
                 val state = coordinator.uiState.collectAsStateWithLifecycle().value
-                CompositionLocalProvider(LocalArtworkConnectivity provides ArtworkConnectivityState(isOnline = false)) {
-                    ProfileScreen(
-                        uiState = ProfileUiState(appUpdate = state),
-                        onToggleExplicitContent = {},
-                        onToggleGenre = {},
-                        onToggleTheme = {},
-                        onAnimeClick = {},
-                        onOpenBackupRestore = {},
-                        onCheckForUpdates = {},
-                        onDownloadUpdate = {},
-                        onInstallUpdate = {},
-                        onCancelDownload = {},
-                        onOpenInstallPermissionSettings = {},
-                        onOpenPatchNotes = { coordinator.openWhatsNew(it) }
+                ProfileScreen(
+                    uiState = ProfileUiState(appUpdate = state),
+                    onToggleExplicitContent = {},
+                    onToggleGenre = {},
+                    onToggleTheme = {},
+                    onAnimeClick = {},
+                    onOpenBackupRestore = {},
+                    onCheckForUpdates = {},
+                    onDownloadUpdate = {},
+                    onInstallUpdate = {},
+                    onCancelDownload = {},
+                    onOpenInstallPermissionSettings = {},
+                    onOpenPatchNotes = { coordinator.openWhatsNew(it) }
+                )
+                val notes = state.whatsNewNotes
+                if (state.showWhatsNewDialog && notes != null) {
+                    WhatsNewDialog(
+                        notes = notes,
+                        onDismiss = { coordinator.dismissWhatsNew() }
                     )
-                    val notes = state.whatsNewNotes
-                    if (state.showWhatsNewDialog && notes != null) {
-                        WhatsNewDialog(
-                            notes = notes,
-                            onDismiss = { coordinator.dismissWhatsNew() }
-                        )
-                    }
                 }
             }
         }

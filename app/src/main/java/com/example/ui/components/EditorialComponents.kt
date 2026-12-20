@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,44 +25,67 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import android.util.Log
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.network.HttpException
-import coil.request.CachePolicy
-import coil.request.ImageRequest
-import com.example.data.remote.CoverUrlUtils
 import com.example.domain.model.AnimeSummary
-import kotlinx.coroutines.delay
 import java.util.Locale
 
-data class ArtworkConnectivityState(
-    val isOnline: Boolean = true,
-    val reconnectEpoch: Int = 0
+data class TitleCardPalette(
+    val topColor: Color,
+    val bottomColor: Color,
+    val accentColor: Color
 )
 
-val LocalArtworkConnectivity = compositionLocalOf { ArtworkConnectivityState() }
-val LocalArtworkFailureHandler = compositionLocalOf<((Int, String, Boolean) -> Unit)?> { null }
+private val FallbackTitleCardPalette = TitleCardPalette(
+    topColor = Color(0xFF28262A),
+    bottomColor = Color(0xFF151416),
+    accentColor = Color(0xFFA8323E)
+)
+
+fun titleCardPaletteForGenre(primaryGenre: String?): TitleCardPalette {
+    val normalized = primaryGenre?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    return when {
+        normalized == "action" -> TitleCardPalette(Color(0xFF4C1D22), Color(0xFF1D1214), Color(0xFFD96470))
+        normalized == "adventure" -> TitleCardPalette(Color(0xFF422C16), Color(0xFF1B1611), Color(0xFFDCA352))
+        normalized == "comedy" -> TitleCardPalette(Color(0xFF3E3717), Color(0xFF1A1811), Color(0xFFD6C35A))
+        normalized == "drama" -> TitleCardPalette(Color(0xFF3B2038), Color(0xFF181218), Color(0xFFC27FB9))
+        normalized == "fantasy" -> TitleCardPalette(Color(0xFF2A244A), Color(0xFF14131E), Color(0xFF9489DF))
+        normalized == "horror" -> TitleCardPalette(Color(0xFF3E151B), Color(0xFF140F10), Color(0xFFCC5460))
+        normalized == "mystery" -> TitleCardPalette(Color(0xFF18343E), Color(0xFF10171A), Color(0xFF63AEC6))
+        normalized == "romance" -> TitleCardPalette(Color(0xFF48202D), Color(0xFF1B1216), Color(0xFFDC7E9C))
+        normalized == "sci-fi" || normalized == "science fiction" ->
+            TitleCardPalette(Color(0xFF163143), Color(0xFF10161C), Color(0xFF60ADDC))
+        normalized == "slice of life" -> TitleCardPalette(Color(0xFF20392A), Color(0xFF121814), Color(0xFF76B88E))
+        normalized == "sports" -> TitleCardPalette(Color(0xFF472517), Color(0xFF1A1311), Color(0xFFDD8559))
+        normalized == "supernatural" -> TitleCardPalette(Color(0xFF302045), Color(0xFF15121B), Color(0xFFA980DC))
+        normalized == "suspense" || normalized == "thriller" ->
+            TitleCardPalette(Color(0xFF262C39), Color(0xFF121418), Color(0xFF8E9DBE))
+        normalized == "award winning" -> TitleCardPalette(Color(0xFF3F301B), Color(0xFF191511), Color(0xFFD2AC72))
+        normalized == "gourmet" -> TitleCardPalette(Color(0xFF45261B), Color(0xFF1A1311), Color(0xFFD88768))
+        normalized == "girls love" || normalized == "boys love" ->
+            TitleCardPalette(Color(0xFF3D2136), Color(0xFF181217), Color(0xFFC684B5))
+        normalized == "avant garde" -> TitleCardPalette(Color(0xFF1A3933), Color(0xFF111816), Color(0xFF63B8A6))
+        normalized == "ecchi" || normalized == "erotica" || normalized == "hentai" ->
+            TitleCardPalette(Color(0xFF401825), Color(0xFF171013), Color(0xFFCA5F81))
+        else -> FallbackTitleCardPalette
+    }
+}
 
 @Composable
 fun HairlineDivider(modifier: Modifier = Modifier) {
@@ -133,206 +157,146 @@ fun EditorialSectionHeader(
 
 @Composable
 fun AnimePosterArtwork(
-    animeId: Int,
     title: String,
-    japaneseTitle: String?,
     type: String?,
     year: Int?,
-    score: Double?,
-    coverUrl: String?,
+    primaryGenre: String? = null,
     modifier: Modifier = Modifier
 ) {
     val shape = MaterialTheme.shapes.small
-    val context = LocalContext.current
-    val connectivity = LocalArtworkConnectivity.current
-    val failureHandler = LocalArtworkFailureHandler.current
-    val normalizedUrl = remember(coverUrl) { CoverUrlUtils.normalizeCoverUrl(coverUrl) }
-    var retryAttempt by remember(normalizedUrl) { mutableIntStateOf(0) }
-    var hasLoadedSuccessfully by remember(normalizedUrl) { mutableStateOf(false) }
-    var shouldRetry by remember(normalizedUrl) { mutableStateOf(false) }
-    var reportedFailureForUrl by remember(normalizedUrl) { mutableStateOf(false) }
-    var lastHandledReconnectEpoch by remember(normalizedUrl) {
-        mutableIntStateOf(connectivity.reconnectEpoch)
+    val palette = remember(primaryGenre) { titleCardPaletteForGenre(primaryGenre) }
+    val gradient = remember(palette) {
+        Brush.verticalGradient(
+            colors = listOf(palette.topColor, palette.bottomColor)
+        )
     }
 
-    if (shouldRetry && retryAttempt < 2 && connectivity.isOnline) {
-        LaunchedEffect(normalizedUrl, retryAttempt) {
-            val delayMs = if (retryAttempt == 0) 1500L else 4000L
-            delay(delayMs)
-            shouldRetry = false
-            retryAttempt++
-        }
-    }
-
-    LaunchedEffect(normalizedUrl, connectivity.reconnectEpoch, connectivity.isOnline) {
-        if (connectivity.isOnline &&
-            connectivity.reconnectEpoch > lastHandledReconnectEpoch &&
-            normalizedUrl != null &&
-            !hasLoadedSuccessfully
-        ) {
-            lastHandledReconnectEpoch = connectivity.reconnectEpoch
-            shouldRetry = false
-            retryAttempt++
-        }
-    }
-
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .aspectRatio(2f / 3f)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-    ) {
-        if (!hasLoadedSuccessfully) {
-            TypographicPosterPlate(
-                animeId = animeId,
-                title = title,
-                japaneseTitle = japaneseTitle,
-                type = type,
-                year = year,
-                score = score
-            )
-        }
-
-        if (normalizedUrl != null) {
-            val request = remember(normalizedUrl, context, retryAttempt) {
-                ImageRequest.Builder(context)
-                    .data(normalizedUrl)
-                    .diskCacheKey(normalizedUrl)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .networkCachePolicy(CachePolicy.ENABLED)
-                    .apply {
-                        if (retryAttempt > 0) {
-                            setParameter("retry_attempt", retryAttempt, memoryCacheKey = null)
-                        }
-                    }
-                    .crossfade(220)
-                    .build()
-            }
-            AsyncImage(
-                model = request,
-                contentDescription = "$title poster artwork",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                onLoading = {
-                    hasLoadedSuccessfully = false
-                },
-                onSuccess = {
-                    hasLoadedSuccessfully = true
-                    shouldRetry = false
-                },
-                onError = { error ->
-                    hasLoadedSuccessfully = false
-                    val throwable = error.result.throwable
-                    val httpCode = (throwable as? HttpException)?.response?.code
-                    val isPermanentFailure = httpCode == 404 || httpCode == 410
-                    runCatching {
-                        Log.w(
-                            "AniMendPoster",
-                            "Failed loading poster animeId=$animeId url=$normalizedUrl attempt=$retryAttempt online=${connectivity.isOnline}: ${throwable.message}"
-                        )
-                    }
-                    if (isPermanentFailure && connectivity.isOnline && !reportedFailureForUrl) {
-                        reportedFailureForUrl = true
-                        failureHandler?.invoke(animeId, normalizedUrl, true)
-                    } else if (!isPermanentFailure && connectivity.isOnline && retryAttempt < 2) {
-                        shouldRetry = true
-                    }
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun TypographicPosterPlate(
-    animeId: Int,
-    title: String,
-    japaneseTitle: String?,
-    type: String?,
-    year: Int?,
-    score: Double?
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(8.dp)
-            .border(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "NO.${animeId}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontFamily = MaterialTheme.typography.headlineSmall.fontFamily
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!japaneseTitle.isNullOrBlank()) {
-                Text(
-                    text = japaneseTitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+            .background(brush = gradient)
+            .border(1.dp, palette.accentColor.copy(alpha = 0.42f), shape)
+            .drawBehind {
+                // Subtle diagonal editorial plate linework using genre accent
+                val lineColor = palette.accentColor.copy(alpha = 0.14f)
+                drawLine(
+                    color = lineColor,
+                    start = Offset(0f, size.height * 0.24f),
+                    end = Offset(size.width, size.height * 0.08f),
+                    strokeWidth = 1.dp.toPx()
+                )
+                drawLine(
+                    color = lineColor,
+                    start = Offset(0f, size.height * 0.80f),
+                    end = Offset(size.width, size.height * 0.68f),
+                    strokeWidth = 1.dp.toPx()
+                )
+                // Crisp left accent bar
+                drawRect(
+                    color = palette.accentColor.copy(alpha = 0.85f),
+                    topLeft = Offset.Zero,
+                    size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)
                 )
             }
+    ) {
+        val isCompact = maxWidth < 96.dp
+        val isLarge = maxWidth >= 190.dp
+        val innerPadding = when {
+            isCompact -> 7.dp
+            isLarge -> 18.dp
+            else -> 11.dp
         }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
+        val titleStyle = when {
+            isCompact -> MaterialTheme.typography.labelMedium.copy(
+                fontFamily = MaterialTheme.typography.headlineSmall.fontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp,
+                lineHeight = 13.5.sp
             )
+            isLarge -> MaterialTheme.typography.headlineSmall.copy(
+                lineHeight = 28.sp
+            )
+            else -> MaterialTheme.typography.titleMedium.copy(
+                fontFamily = MaterialTheme.typography.headlineSmall.fontFamily,
+                fontSize = 14.sp,
+                lineHeight = 18.sp
+            )
+        }
+        val formatLabel = type?.trim()?.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT) ?: "ANIME"
+        val yearLabel = year?.toString()
+        val genreLabel = primaryGenre?.trim()?.takeIf { it.isNotBlank() }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = innerPadding + 3.dp, end = innerPadding, top = innerPadding, bottom = innerPadding),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val leftMeta = listOfNotNull(
-                    type?.takeIf { it.isNotBlank() },
-                    year?.toString()
-                ).joinToString(" · ")
                 Text(
-                    text = leftMeta.ifBlank { "ARCHIVE" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = formatLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (isCompact) 9.sp else 10.sp,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = palette.accentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (score != null && score > 0.0) {
+                Box(
+                    modifier = Modifier
+                        .size(if (isCompact) 4.dp else 6.dp)
+                        .background(palette.accentColor)
+                )
+            }
+
+            Text(
+                text = title,
+                style = titleStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (isCompact) 3 else 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 3.dp else 6.dp)) {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = palette.accentColor.copy(alpha = 0.35f)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = String.format(Locale.US, "%.2f", score),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        text = yearLabel ?: "—",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = if (isCompact) 9.sp else 11.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        maxLines = 1
                     )
+                    if (!isCompact && genreLabel != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = genreLabel.uppercase(Locale.ROOT),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                letterSpacing = 0.4.sp
+                            ),
+                            color = palette.accentColor.copy(alpha = 0.92f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                 }
             }
         }
@@ -356,13 +320,10 @@ fun AnimePosterItem(
             .semantics(mergeDescendants = true) {}
     ) {
         AnimePosterArtwork(
-            animeId = anime.animeId,
             title = anime.displayTitle,
-            japaneseTitle = anime.japaneseTitle,
             type = anime.type,
             year = anime.year,
-            score = anime.score,
-            coverUrl = anime.coverUrl,
+            primaryGenre = anime.genres.firstOrNull(),
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(modifier = Modifier.height(8.dp))

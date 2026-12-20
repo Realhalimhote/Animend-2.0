@@ -144,9 +144,8 @@ class HomeViewModel(
         railsSliceFlow,
         extraRailsFlow,
         refreshState,
-        searchState,
-        repository.coverUpdates
-    ) { rails, extra, refresh, search, coverUpdates ->
+        searchState
+    ) { rails, extra, refresh, search ->
         val hasSignals = extra.prefs.preferredGenres.isNotEmpty() ||
             extra.prefs.preferredThemes.isNotEmpty() ||
             extra.watchlist.isNotEmpty()
@@ -167,15 +166,15 @@ class HomeViewModel(
         }
 
         HomeUiState(
-            featured = featuredAnime?.withCoverUpdate(coverUpdates),
-            recommended = deduplicatedRecommended.withCoverUpdates(coverUpdates),
-            popular = rails.popular.withCoverUpdates(coverUpdates),
-            topRated = rails.topRated.withCoverUpdates(coverUpdates),
-            recent = rails.recent.withCoverUpdates(coverUpdates),
+            featured = featuredAnime,
+            recommended = deduplicatedRecommended,
+            popular = rails.popular,
+            topRated = rails.topRated,
+            recent = rails.recent,
             spotlightGenres = HomeUiState.DEFAULT_SPOTLIGHT_GENRES,
             selectedGenre = rails.selectedGenre,
-            genreSpotlightAnime = extra.genreList.withCoverUpdates(coverUpdates),
-            continueExploring = extra.continueList.withCoverUpdates(coverUpdates),
+            genreSpotlightAnime = extra.genreList,
+            continueExploring = extra.continueList,
             hasTasteSignals = hasSignals,
             isRefreshing = refresh.isRefreshing,
             refreshFeedback = refresh.feedback,
@@ -184,7 +183,7 @@ class HomeViewModel(
             isSearching = search.isSearching,
             isLoadingMoreSearch = search.isLoadingMore,
             hasMoreSearchResults = search.hasMore,
-            searchResults = search.results.withCoverUpdates(coverUpdates)
+            searchResults = search.results
         )
     }.stateIn(
         scope = viewModelScope,
@@ -243,11 +242,6 @@ class HomeViewModel(
         selectedGenre.value = genre
     }
 
-    fun requestCoverIfVisible(animeId: Int) {
-        viewModelScope.launch {
-            repository.fetchCoverIfMissing(animeId)
-        }
-    }
 
     fun refreshCatalog(autoDismissDelayMs: Long = CATALOG_FEEDBACK_AUTO_DISMISS_MS) {
         if (refreshInFlight || refreshState.value.isRefreshing) return
@@ -446,20 +440,6 @@ class HomeViewModel(
         return job
     }
 
-    private fun AnimeSummary.withCoverUpdate(updates: Map<Int, String>): AnimeSummary {
-        if (updates.isEmpty()) return this
-        val updated = updates[animeId]
-        return if (!updated.isNullOrBlank() && coverUrl != updated) {
-            copy(coverUrl = updated)
-        } else {
-            this
-        }
-    }
-
-    private fun List<AnimeSummary>.withCoverUpdates(updates: Map<Int, String>): List<AnimeSummary> {
-        if (updates.isEmpty()) return this
-        return map { it.withCoverUpdate(updates) }
-    }
 
     private data class RefreshSlice(
         val isRefreshing: Boolean = false,

@@ -33,14 +33,8 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -59,10 +53,7 @@ import androidx.navigation.navArgument
 import com.example.R
 import com.example.di.AppContainer
 import com.example.di.RepositoryViewModelFactory
-import com.example.ui.components.ArtworkConnectivityState
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.LocalArtworkConnectivity
-import com.example.ui.components.LocalArtworkFailureHandler
 import com.example.ui.components.WhatsNewDialog
 import com.example.ui.screens.AnimeDetailsScreen
 import com.example.ui.screens.BackupRestoreScreen
@@ -81,7 +72,6 @@ import com.example.ui.viewmodel.HomeViewModel
 import com.example.ui.viewmodel.MainGateViewModel
 import com.example.ui.viewmodel.ProfileViewModel
 import com.example.ui.viewmodel.WatchlistViewModel
-import kotlinx.coroutines.launch
 
 object AniMendRoutes {
     const val HOME = "home"
@@ -236,40 +226,8 @@ private fun MainScaffold(appContainer: AppContainer) {
         }
     }
 
-    val isOnline by appContainer.connectivityMonitor.isOnline.collectAsStateWithLifecycle()
-    var reconnectEpoch by remember { mutableIntStateOf(0) }
-    var wasOnline by remember { mutableStateOf(isOnline) }
-    val appScope = rememberCoroutineScope()
-
-    LaunchedEffect(isOnline) {
-        if (isOnline && !wasOnline) {
-            reconnectEpoch++
-        }
-        wasOnline = isOnline
-    }
-
-    val artworkConnectivity = remember(isOnline, reconnectEpoch) {
-        ArtworkConnectivityState(isOnline = isOnline, reconnectEpoch = reconnectEpoch)
-    }
-
-    val artworkFailureHandler: (Int, String, Boolean) -> Unit = remember(appContainer) {
-        { animeId, failedUrl, isPermanent ->
-            appScope.launch {
-                appContainer.repository.reportCoverLoadFailed(
-                    animeId = animeId,
-                    failedUrl = failedUrl,
-                    isPermanentHttpOrDecodeFailure = isPermanent
-                )
-            }
-        }
-    }
-
-    CompositionLocalProvider(
-        LocalArtworkConnectivity provides artworkConnectivity,
-        LocalArtworkFailureHandler provides artworkFailureHandler
-    ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -382,7 +340,6 @@ private fun MainScaffold(appContainer: AppContainer) {
                                 discoverViewModel.applyPreset(genre = genre, sortBy = sortBy)
                                 navigateToTopLevel(AniMendRoutes.DISCOVER)
                             },
-                            onRequestCover = homeViewModel::requestCoverIfVisible,
                             onActivateSearch = homeViewModel::activateSearch,
                             onSearchQueryChange = homeViewModel::updateSearchQuery,
                             onClearSearchQuery = homeViewModel::clearSearchQuery,
@@ -411,7 +368,6 @@ private fun MainScaffold(appContainer: AppContainer) {
                             onAnimeClick = { animeId ->
                                 navController.navigate(AniMendRoutes.details(animeId))
                             },
-                            onRequestCover = discoverViewModel::requestCoverIfVisible,
                             onRefreshCatalog = discoverViewModel::refreshCatalog,
                             onDismissRefreshFeedback = discoverViewModel::dismissRefreshFeedback
                         )
@@ -428,8 +384,7 @@ private fun MainScaffold(appContainer: AppContainer) {
                             onUpdateStatus = watchlistViewModel::updateStatus,
                             onToggleFavourite = watchlistViewModel::toggleFavourite,
                             onRemove = watchlistViewModel::remove,
-                            onBrowseCatalog = { navigateToTopLevel(AniMendRoutes.DISCOVER) },
-                            onRequestCover = watchlistViewModel::requestCoverIfVisible
+                            onBrowseCatalog = { navigateToTopLevel(AniMendRoutes.DISCOVER) }
                         )
                     }
 
@@ -446,7 +401,6 @@ private fun MainScaffold(appContainer: AppContainer) {
                             onOpenBackupRestore = {
                                 navController.navigate(AniMendRoutes.BACKUP_RESTORE)
                             },
-                            onRequestCover = profileViewModel::requestCoverIfVisible,
                             onCheckForUpdates = profileViewModel::checkForAppUpdates,
                             onDownloadUpdate = profileViewModel::downloadAppUpdate,
                             onInstallUpdate = profileViewModel::installReadyAppUpdate,
@@ -495,8 +449,7 @@ private fun MainScaffold(appContainer: AppContainer) {
                             onSetUserRating = detailsViewModel::setUserRating,
                             onAnimeClick = { nextId ->
                                 navController.navigate(AniMendRoutes.details(nextId))
-                            },
-                            onRequestCover = detailsViewModel::requestCoverIfVisible
+                            }
                         )
                     }
                 }
@@ -509,6 +462,5 @@ private fun MainScaffold(appContainer: AppContainer) {
                 onDismiss = appContainer.appUpdateCoordinator::dismissWhatsNew
             )
         }
-    }
     }
 }

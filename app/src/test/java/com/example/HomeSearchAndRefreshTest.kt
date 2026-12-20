@@ -37,9 +37,7 @@ import com.example.data.preferences.UserPreferencesManager
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
 import com.example.data.local.query.TitleSearchNormalizer
-import com.example.ui.components.ArtworkConnectivityState
 import com.example.ui.components.CatalogRefreshFeedbackBanner
-import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.screens.HomeScreen
 import com.example.ui.theme.AniMendTheme
 import com.example.ui.viewmodel.CatalogRefreshFeedback
@@ -248,23 +246,20 @@ class HomeSearchAndRefreshTest {
 
         composeRule.setContent {
             AniMendTheme {
-                CompositionLocalProvider(LocalArtworkConnectivity provides ArtworkConnectivityState(isOnline = false)) {
-                    val homeState = homeVm.uiState.collectAsStateWithLifecycle()
-                    HomeScreen(
-                        uiState = homeState.value,
-                        onAnimeClick = {},
-                        onSelectGenre = homeVm::selectGenre,
-                        onExploreDiscover = { _, _ -> },
-                        onRequestCover = {},
-                        onActivateSearch = homeVm::activateSearch,
-                        onSearchQueryChange = homeVm::updateSearchQuery,
-                        onClearSearchQuery = homeVm::clearSearchQuery,
-                        onExitSearch = homeVm::exitSearch,
-                        onLoadNextSearchPage = homeVm::loadNextSearchPage,
-                        onRefreshCatalog = homeVm::refreshCatalog,
-                        onDismissRefreshFeedback = homeVm::dismissRefreshFeedback
-                    )
-                }
+                val homeState = homeVm.uiState.collectAsStateWithLifecycle()
+                HomeScreen(
+                    uiState = homeState.value,
+                    onAnimeClick = {},
+                    onSelectGenre = homeVm::selectGenre,
+                    onExploreDiscover = { _, _ -> },
+                    onActivateSearch = homeVm::activateSearch,
+                    onSearchQueryChange = homeVm::updateSearchQuery,
+                    onClearSearchQuery = homeVm::clearSearchQuery,
+                    onExitSearch = homeVm::exitSearch,
+                    onLoadNextSearchPage = homeVm::loadNextSearchPage,
+                    onRefreshCatalog = homeVm::refreshCatalog,
+                    onDismissRefreshFeedback = homeVm::dismissRefreshFeedback
+                )
             }
         }
 
@@ -382,23 +377,20 @@ class HomeSearchAndRefreshTest {
 
         composeRule.setContent {
             AniMendTheme {
-                CompositionLocalProvider(LocalArtworkConnectivity provides ArtworkConnectivityState(isOnline = false)) {
-                    val state = vm.uiState.collectAsStateWithLifecycle()
-                    HomeScreen(
-                        uiState = state.value,
-                        onAnimeClick = {},
-                        onSelectGenre = vm::selectGenre,
-                        onExploreDiscover = { _, _ -> },
-                        onRequestCover = {},
-                        onActivateSearch = vm::activateSearch,
-                        onSearchQueryChange = vm::updateSearchQuery,
-                        onClearSearchQuery = vm::clearSearchQuery,
-                        onExitSearch = vm::exitSearch,
-                        onLoadNextSearchPage = vm::loadNextSearchPage,
-                        onRefreshCatalog = vm::refreshCatalog,
-                        onDismissRefreshFeedback = vm::dismissRefreshFeedback
-                    )
-                }
+                val state = vm.uiState.collectAsStateWithLifecycle()
+                HomeScreen(
+                    uiState = state.value,
+                    onAnimeClick = {},
+                    onSelectGenre = vm::selectGenre,
+                    onExploreDiscover = { _, _ -> },
+                    onActivateSearch = vm::activateSearch,
+                    onSearchQueryChange = vm::updateSearchQuery,
+                    onClearSearchQuery = vm::clearSearchQuery,
+                    onExitSearch = vm::exitSearch,
+                    onLoadNextSearchPage = vm::loadNextSearchPage,
+                    onRefreshCatalog = vm::refreshCatalog,
+                    onDismissRefreshFeedback = vm::dismissRefreshFeedback
+                )
             }
         }
 

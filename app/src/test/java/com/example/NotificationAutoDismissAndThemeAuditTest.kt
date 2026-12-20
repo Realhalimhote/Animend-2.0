@@ -34,10 +34,8 @@ import com.example.data.local.entity.CatalogSyncStateEntity
 import com.example.data.preferences.UserPreferencesManager
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
-import com.example.ui.components.ArtworkConnectivityState
 import com.example.ui.components.CATALOG_FEEDBACK_AUTO_DISMISS_MS
 import com.example.ui.components.CatalogRefreshFeedbackBanner
-import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.screens.DiscoverScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.theme.AniMendTheme
@@ -420,18 +418,15 @@ class NotificationAutoDismissAndThemeAuditTest {
 
             composeRule.setContent {
                 AniMendTheme {
-                    CompositionLocalProvider(LocalArtworkConnectivity provides ArtworkConnectivityState(isOnline = false)) {
-                        val state = homeVm.uiState.collectAsStateWithLifecycle()
-                        HomeScreen(
-                            uiState = state.value,
-                            onAnimeClick = {},
-                            onSelectGenre = homeVm::selectGenre,
-                            onExploreDiscover = { _, _ -> },
-                            onRequestCover = {},
-                            onRefreshCatalog = homeVm::refreshCatalog,
-                            onDismissRefreshFeedback = homeVm::dismissRefreshFeedback
-                        )
-                    }
+                    val state = homeVm.uiState.collectAsStateWithLifecycle()
+                    HomeScreen(
+                        uiState = state.value,
+                        onAnimeClick = {},
+                        onSelectGenre = homeVm::selectGenre,
+                        onExploreDiscover = { _, _ -> },
+                        onRefreshCatalog = homeVm::refreshCatalog,
+                        onDismissRefreshFeedback = homeVm::dismissRefreshFeedback
+                    )
                 }
             }
 
@@ -498,27 +493,24 @@ class NotificationAutoDismissAndThemeAuditTest {
 
             composeRule.setContent {
                 AniMendTheme {
-                    CompositionLocalProvider(LocalArtworkConnectivity provides ArtworkConnectivityState(isOnline = false)) {
-                        val state = discoverVm.uiState.collectAsStateWithLifecycle()
-                        DiscoverScreen(
-                            uiState = state.value,
-                            onQueryChange = discoverVm::updateQuery,
-                            onToggleGenre = discoverVm::toggleGenre,
-                            onToggleTheme = discoverVm::toggleTheme,
-                            onToggleDemographic = discoverVm::toggleDemographic,
-                            onSelectStudio = discoverVm::setStudio,
-                            onSelectType = discoverVm::setType,
-                            onSelectYear = discoverVm::setYear,
-                            onSelectSort = discoverVm::setSortBy,
-                            onClearFilters = discoverVm::clearAllFilters,
-                            onResetEverything = discoverVm::resetEverything,
-                            onLoadNextPage = discoverVm::loadNextPage,
-                            onAnimeClick = {},
-                            onRequestCover = {},
-                            onRefreshCatalog = discoverVm::refreshCatalog,
-                            onDismissRefreshFeedback = discoverVm::dismissRefreshFeedback
-                        )
-                    }
+                    val state = discoverVm.uiState.collectAsStateWithLifecycle()
+                    DiscoverScreen(
+                        uiState = state.value,
+                        onQueryChange = discoverVm::updateQuery,
+                        onToggleGenre = discoverVm::toggleGenre,
+                        onToggleTheme = discoverVm::toggleTheme,
+                        onToggleDemographic = discoverVm::toggleDemographic,
+                        onSelectStudio = discoverVm::setStudio,
+                        onSelectType = discoverVm::setType,
+                        onSelectYear = discoverVm::setYear,
+                        onSelectSort = discoverVm::setSortBy,
+                        onClearFilters = discoverVm::clearAllFilters,
+                        onResetEverything = discoverVm::resetEverything,
+                        onLoadNextPage = discoverVm::loadNextPage,
+                        onAnimeClick = {},
+                        onRefreshCatalog = discoverVm::refreshCatalog,
+                        onDismissRefreshFeedback = discoverVm::dismissRefreshFeedback
+                    )
                 }
             }
 

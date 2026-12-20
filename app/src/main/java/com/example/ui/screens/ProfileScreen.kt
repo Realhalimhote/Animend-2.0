@@ -47,7 +47,6 @@ import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.EditorialSurfaceCard
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.components.PatchNotesBulletGroup
 import com.example.ui.viewmodel.ProfileUiState
 import java.text.DateFormat
@@ -63,7 +62,6 @@ fun ProfileScreen(
     onToggleTheme: (String) -> Unit,
     onAnimeClick: (Int) -> Unit,
     onOpenBackupRestore: () -> Unit,
-    onRequestCover: (Int) -> Unit = {},
     onCheckForUpdates: () -> Unit = {},
     onDownloadUpdate: (RemoteAppRelease) -> Unit = {},
     onInstallUpdate: () -> Unit = {},
@@ -72,7 +70,6 @@ fun ProfileScreen(
     onOpenPatchNotes: (AppReleaseNotes?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val connectivity = LocalArtworkConnectivity.current
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -356,11 +353,6 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(uiState.favouriteAnime, key = { "fav_${it.anime.animeId}" }) { item ->
-                        if (item.anime.coverUrl.isNullOrBlank()) {
-                            LaunchedEffect(item.anime.animeId, connectivity.reconnectEpoch) {
-                                onRequestCover(item.anime.animeId)
-                            }
-                        }
                         AnimePosterItem(
                             anime = item.anime,
                             onClick = { onAnimeClick(item.anime.animeId) }

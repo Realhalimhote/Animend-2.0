@@ -331,8 +331,7 @@ class ScorelessCatalogueBehaviorTest {
                     onSetWatchStatus = {},
                     onToggleFavourite = {},
                     onSetUserRating = {},
-                    onAnimeClick = {},
-                    onRequestCover = {}
+                    onAnimeClick = {}
                 )
             }
         }

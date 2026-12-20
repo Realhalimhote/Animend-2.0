@@ -275,9 +275,8 @@ class DetailsViewModel(
     val uiState: StateFlow<DetailsUiState> = combine(
         sharedDetailFlow,
         recommendationContextFlow,
-        similarFlow,
-        repository.coverUpdates
-    ) { detail, context, similarState, updates ->
+        similarFlow
+    ) { detail, context, similarState ->
         val currentKey = detail?.let {
             SimilarLoadKey(
                 animeId = it.animeId,
@@ -300,28 +299,10 @@ class DetailsViewModel(
         } else {
             similarState.items
         }
-        val updatedSimilar = if (updates.isEmpty()) {
-            baseSimilar
-        } else {
-            baseSimilar.map { rec ->
-                val updated = updates[rec.animeId]
-                if (rec.coverUrl.isNullOrBlank() && !updated.isNullOrBlank()) {
-                    rec.copy(coverUrl = updated)
-                } else {
-                    rec
-                }
-            }
-        }
-        val detailWithCover = if (detail != null && detail.coverUrl.isNullOrBlank()) {
-            val updated = updates[detail.animeId]
-            if (!updated.isNullOrBlank()) detail.copy(coverUrl = updated) else detail
-        } else {
-            detail
-        }
         DetailsUiState(
-            anime = detailWithCover,
-            similarAnime = updatedSimilar,
-            isLoading = detailWithCover == null,
+            anime = detail,
+            similarAnime = baseSimilar,
+            isLoading = detail == null,
             isLoadingSimilar = effectiveLoadingSimilar
         )
     }.stateIn(
@@ -332,12 +313,6 @@ class DetailsViewModel(
         ),
         initialValue = DetailsUiState(isLoading = true, isLoadingSimilar = true)
     )
-
-    init {
-        viewModelScope.launch {
-            repository.fetchCoverIfMissing(animeId, highPriority = true)
-        }
-    }
 
     private fun filterSafeFallbackItems(
         items: List<AnimeSummary>,
@@ -375,12 +350,4 @@ class DetailsViewModel(
         }
     }
 
-    fun requestCoverIfVisible(targetAnimeId: Int) {
-        viewModelScope.launch {
-            repository.fetchCoverIfMissing(
-                animeId = targetAnimeId,
-                highPriority = (targetAnimeId == animeId)
-            )
-        }
-    }
 }

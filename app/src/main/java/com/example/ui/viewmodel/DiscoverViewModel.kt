@@ -42,25 +42,7 @@ class DiscoverViewModel(
 ) : ViewModel() {
 
     private val baseState = MutableStateFlow(DiscoverUiState())
-    val uiState: StateFlow<DiscoverUiState> = combine(
-        baseState,
-        repository.coverUpdates
-    ) { state, updates ->
-        if (updates.isEmpty() || state.results.isEmpty()) {
-            state
-        } else {
-            state.copy(
-                results = state.results.map { item ->
-                    val updated = updates[item.animeId]
-                    if (!updated.isNullOrBlank() && item.coverUrl != updated) {
-                        item.copy(coverUrl = updated)
-                    } else {
-                        item
-                    }
-                }
-            )
-        }
-    }.stateIn(
+    val uiState: StateFlow<DiscoverUiState> = baseState.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = DiscoverUiState()
@@ -295,11 +277,6 @@ class DiscoverViewModel(
         }
     }
 
-    fun requestCoverIfVisible(animeId: Int) {
-        viewModelScope.launch {
-            repository.fetchCoverIfMissing(animeId)
-        }
-    }
 
     private fun updateCriteria(transform: (FilterCriteria) -> FilterCriteria) {
         val currentExplicit = baseState.value.criteria.includeExplicitContent

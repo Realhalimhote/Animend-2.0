@@ -49,7 +49,6 @@ import com.example.ui.components.AnimePosterItem
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.components.MetadataPill
 import com.example.ui.viewmodel.DetailsUiState
 import java.util.Locale
@@ -62,7 +61,6 @@ fun AnimeDetailsScreen(
     onToggleFavourite: () -> Unit,
     onSetUserRating: (Int?) -> Unit,
     onAnimeClick: (Int) -> Unit,
-    onRequestCover: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -112,7 +110,6 @@ fun AnimeDetailsScreen(
         HairlineDivider()
 
         val anime = uiState.anime
-        val connectivity = LocalArtworkConnectivity.current
         if (anime == null) {
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -127,11 +124,6 @@ fun AnimeDetailsScreen(
                 )
             }
         } else {
-            if (anime.coverUrl.isNullOrBlank()) {
-                LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
-                    onRequestCover(anime.animeId)
-                }
-            }
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isWide = maxWidth >= 720.dp
                 if (isWide) {
@@ -166,8 +158,7 @@ fun AnimeDetailsScreen(
                             DetailsBodyContent(
                                 anime = anime,
                                 uiState = uiState,
-                                onAnimeClick = onAnimeClick,
-                                onRequestCover = onRequestCover
+                                onAnimeClick = onAnimeClick
                             )
                         }
                     }
@@ -194,8 +185,7 @@ fun AnimeDetailsScreen(
                         DetailsBodyContent(
                             anime = anime,
                             uiState = uiState,
-                            onAnimeClick = onAnimeClick,
-                            onRequestCover = onRequestCover
+                            onAnimeClick = onAnimeClick
                         )
                     }
                 }
@@ -218,13 +208,10 @@ private fun DetailsCompactHeader(anime: AnimeDetail) {
             verticalAlignment = Alignment.Top
         ) {
             AnimePosterArtwork(
-                animeId = anime.animeId,
                 title = anime.displayTitle,
-                japaneseTitle = anime.japaneseTitle,
                 type = anime.type,
                 year = anime.year,
-                score = anime.score,
-                coverUrl = anime.coverUrl,
+                primaryGenre = anime.genres.firstOrNull(),
                 modifier = Modifier.width(132.dp)
             )
 
@@ -268,13 +255,10 @@ private fun PosterAndLibraryActions(
     onSetUserRating: (Int?) -> Unit
 ) {
     AnimePosterArtwork(
-        animeId = anime.animeId,
         title = anime.displayTitle,
-        japaneseTitle = anime.japaneseTitle,
         type = anime.type,
         year = anime.year,
-        score = anime.score,
-        coverUrl = anime.coverUrl,
+        primaryGenre = anime.genres.firstOrNull(),
         modifier = Modifier.fillMaxWidth()
     )
     MetricsStrip(anime = anime)
@@ -475,8 +459,7 @@ private fun WatchlistControlSection(
 private fun DetailsBodyContent(
     anime: AnimeDetail,
     uiState: DetailsUiState,
-    onAnimeClick: (Int) -> Unit,
-    onRequestCover: (Int) -> Unit
+    onAnimeClick: (Int) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -560,7 +543,6 @@ private fun DetailsBodyContent(
     }
 
     if (uiState.similarAnime.isNotEmpty()) {
-        val connectivity = LocalArtworkConnectivity.current
         HairlineDivider(modifier = Modifier.padding(horizontal = 20.dp))
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EditorialSectionHeader(
@@ -573,11 +555,6 @@ private fun DetailsBodyContent(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(uiState.similarAnime, key = { "sim_${it.animeId}" }) { rec ->
-                    if (rec.coverUrl.isNullOrBlank()) {
-                        LaunchedEffect(rec.animeId, connectivity.reconnectEpoch) {
-                            onRequestCover(rec.animeId)
-                        }
-                    }
                     AnimePosterItem(
                         anime = rec,
                         onClick = { onAnimeClick(rec.animeId) },

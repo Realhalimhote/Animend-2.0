@@ -312,8 +312,7 @@ class HomeDeduplicationTest {
                     onAnimeClick = {},
                     onSearchClick = {},
                     onSelectGenre = {},
-                    onExploreDiscover = { _, _ -> },
-                    onRequestCover = {}
+                    onExploreDiscover = { _, _ -> }
                 )
             }
         }

@@ -65,7 +65,6 @@ import com.example.ui.components.EditorialOutlinedButton
 import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.components.MetadataPill
 import com.example.ui.viewmodel.HomeUiState
 import java.util.Locale
@@ -77,7 +76,6 @@ fun HomeScreen(
     onAnimeClick: (Int) -> Unit,
     onSelectGenre: (String) -> Unit,
     onExploreDiscover: (genre: String?, sortBy: SortOption?) -> Unit,
-    onRequestCover: (Int) -> Unit,
     onSearchClick: () -> Unit = {},
     onActivateSearch: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
@@ -88,7 +86,6 @@ fun HomeScreen(
     onDismissRefreshFeedback: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val connectivity = LocalArtworkConnectivity.current
     val leadAnime = uiState.featured
     val listState = rememberLazyListState()
     val pullRefreshState = rememberPullToRefreshState()
@@ -361,11 +358,6 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 pair.forEach { anime ->
-                                    if (anime.coverUrl.isNullOrBlank()) {
-                                        LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
-                                            onRequestCover(anime.animeId)
-                                        }
-                                    }
                                     AnimePosterItem(
                                         anime = anime,
                                         onClick = { onAnimeClick(anime.animeId) },
@@ -396,11 +388,6 @@ fun HomeScreen(
                 } else {
                     if (leadAnime != null) {
                         item(key = "editorial_lead") {
-                            if (leadAnime.coverUrl.isNullOrBlank()) {
-                                LaunchedEffect(leadAnime.animeId, connectivity.reconnectEpoch) {
-                                    onRequestCover(leadAnime.animeId)
-                                }
-                            }
                             HairlineDivider()
                             Column(
                                 modifier = Modifier
@@ -414,13 +401,10 @@ fun HomeScreen(
                                     verticalAlignment = Alignment.Top
                                 ) {
                                     AnimePosterArtwork(
-                                        animeId = leadAnime.animeId,
                                         title = leadAnime.displayTitle,
-                                        japaneseTitle = leadAnime.japaneseTitle,
                                         type = leadAnime.type,
                                         year = leadAnime.year,
-                                        score = leadAnime.score,
-                                        coverUrl = leadAnime.coverUrl,
+                                        primaryGenre = leadAnime.genres.firstOrNull(),
                                         modifier = Modifier.width(124.dp)
                                     )
                                     Column(
@@ -490,7 +474,6 @@ fun HomeScreen(
                                 actionLabel = "Discover",
                                 onActionClick = { onExploreDiscover(null, null) },
                                 onAnimeClick = onAnimeClick,
-                                onRequestCover = onRequestCover,
                                 showMatchReason = uiState.hasTasteSignals,
                                 modifier = Modifier.testTag("home_recommended_section")
                             )
@@ -505,8 +488,7 @@ fun HomeScreen(
                                 items = uiState.popular,
                                 actionLabel = "See all",
                                 onActionClick = { onExploreDiscover(null, SortOption.POPULARITY) },
-                                onAnimeClick = onAnimeClick,
-                                onRequestCover = onRequestCover
+                                onAnimeClick = onAnimeClick
                             )
                         }
                     }
@@ -519,8 +501,7 @@ fun HomeScreen(
                                 items = uiState.topRated,
                                 actionLabel = "See all",
                                 onActionClick = { onExploreDiscover(null, SortOption.POPULARITY) },
-                                onAnimeClick = onAnimeClick,
-                                onRequestCover = onRequestCover
+                                onAnimeClick = onAnimeClick
                             )
                         }
                     }
@@ -533,8 +514,7 @@ fun HomeScreen(
                                 items = uiState.recent,
                                 actionLabel = null,
                                 onActionClick = null,
-                                onAnimeClick = onAnimeClick,
-                                onRequestCover = onRequestCover
+                                onAnimeClick = onAnimeClick
                             )
                         }
                     }
@@ -569,11 +549,6 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             items(uiState.genreSpotlightAnime, key = { "genre_${it.animeId}" }) { anime ->
-                                if (anime.coverUrl.isNullOrBlank()) {
-                                    LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
-                                        onRequestCover(anime.animeId)
-                                    }
-                                }
                                 AnimePosterItem(
                                     anime = anime,
                                     onClick = { onAnimeClick(anime.animeId) },
@@ -609,11 +584,6 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 pair.forEach { anime ->
-                                    if (anime.coverUrl.isNullOrBlank()) {
-                                        LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
-                                            onRequestCover(anime.animeId)
-                                        }
-                                    }
                                     AnimePosterItem(
                                         anime = anime,
                                         onClick = { onAnimeClick(anime.animeId) },
@@ -653,11 +623,9 @@ private fun PosterRailSection(
     actionLabel: String?,
     onActionClick: (() -> Unit)?,
     onAnimeClick: (Int) -> Unit,
-    onRequestCover: (Int) -> Unit,
     showMatchReason: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val connectivity = LocalArtworkConnectivity.current
     Column(modifier = modifier.fillMaxWidth()) {
         Spacer(modifier = Modifier.height(24.dp))
         EditorialSectionHeader(
@@ -673,11 +641,6 @@ private fun PosterRailSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(items, key = { "${title}_${it.animeId}" }) { anime ->
-                if (anime.coverUrl.isNullOrBlank()) {
-                    LaunchedEffect(anime.animeId, connectivity.reconnectEpoch) {
-                        onRequestCover(anime.animeId)
-                    }
-                }
                 AnimePosterItem(
                     anime = anime,
                     onClick = { onAnimeClick(anime.animeId) },

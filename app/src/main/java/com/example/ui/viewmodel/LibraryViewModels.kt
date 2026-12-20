@@ -46,21 +46,8 @@ class WatchlistViewModel(
 
     val uiState: StateFlow<WatchlistUiState> = combine(
         selectedTab,
-        repository.observeWatchlistItems(),
-        repository.coverUpdates
-    ) { tab, rawItems, updates ->
-        val items = if (updates.isEmpty()) {
-            rawItems
-        } else {
-            rawItems.map { item ->
-                val updated = updates[item.anime.animeId]
-                if (!updated.isNullOrBlank() && item.anime.coverUrl != updated) {
-                    item.copy(anime = item.anime.copy(coverUrl = updated))
-                } else {
-                    item
-                }
-            }
-        }
+        repository.observeWatchlistItems()
+    ) { tab, items ->
         val counts = mapOf(
             WatchlistFilterTab.ALL to items.size,
             WatchlistFilterTab.WATCHING to items.count { it.status == WatchStatus.WATCHING },
@@ -119,11 +106,6 @@ class WatchlistViewModel(
         }
     }
 
-    fun requestCoverIfVisible(animeId: Int) {
-        viewModelScope.launch {
-            repository.fetchCoverIfMissing(animeId)
-        }
-    }
 }
 
 data class ProfileUiState(
@@ -159,21 +141,8 @@ class ProfileViewModel(
         repository.userPreferences,
         repository.observeWatchlistItems(),
         facetsState,
-        repository.coverUpdates,
         appUpdateCoordinator?.uiState ?: fallbackAppUpdateFlow
-    ) { prefs, rawItems, facets, updates, appUpdate ->
-        val items = if (updates.isEmpty()) {
-            rawItems
-        } else {
-            rawItems.map { item ->
-                val updated = updates[item.anime.animeId]
-                if (!updated.isNullOrBlank() && item.anime.coverUrl != updated) {
-                    item.copy(anime = item.anime.copy(coverUrl = updated))
-                } else {
-                    item
-                }
-            }
-        }
+    ) { prefs, items, facets, appUpdate ->
         val watchedCount = items.count { it.status == WatchStatus.WATCHED }
         val watchingCount = items.count { it.status == WatchStatus.WATCHING }
         val plannedCount = items.count { it.status == WatchStatus.PLANNED }
@@ -246,11 +215,6 @@ class ProfileViewModel(
         }
     }
 
-    fun requestCoverIfVisible(animeId: Int) {
-        viewModelScope.launch {
-            repository.fetchCoverIfMissing(animeId)
-        }
-    }
 
     fun checkForAppUpdates() {
         viewModelScope.launch {

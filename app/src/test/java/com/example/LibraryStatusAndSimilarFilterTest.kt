@@ -372,8 +372,7 @@ class LibraryStatusAndSimilarFilterTest {
                     onSetWatchStatus = {},
                     onToggleFavourite = {},
                     onSetUserRating = {},
-                    onAnimeClick = {},
-                    onRequestCover = {}
+                    onAnimeClick = {}
                 )
             }
         }

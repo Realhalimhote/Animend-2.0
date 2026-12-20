@@ -27,7 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -42,7 +41,6 @@ import com.example.ui.components.EditorialEmptyState
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.EditorialSurfaceCard
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.LocalArtworkConnectivity
 import com.example.ui.viewmodel.WatchlistFilterTab
 import com.example.ui.viewmodel.WatchlistUiState
 import java.util.Locale
@@ -56,10 +54,8 @@ fun WatchlistScreen(
     onToggleFavourite: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     onBrowseCatalog: () -> Unit,
-    onRequestCover: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val connectivity = LocalArtworkConnectivity.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -122,11 +118,6 @@ fun WatchlistScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(uiState.filteredItems, key = { it.anime.animeId }) { item ->
-                    if (item.anime.coverUrl.isNullOrBlank()) {
-                        LaunchedEffect(item.anime.animeId, connectivity.reconnectEpoch) {
-                            onRequestCover(item.anime.animeId)
-                        }
-                    }
                     WatchlistRowCard(
                         item = item,
                         onOpenDetails = { onAnimeClick(item.anime.animeId) },
@@ -167,13 +158,10 @@ private fun WatchlistRowCard(
                 verticalAlignment = Alignment.Top
             ) {
                 AnimePosterArtwork(
-                    animeId = item.anime.animeId,
                     title = item.anime.displayTitle,
-                    japaneseTitle = item.anime.japaneseTitle,
                     type = item.anime.type,
                     year = item.anime.year,
-                    score = item.anime.score,
-                    coverUrl = item.anime.coverUrl,
+                    primaryGenre = item.anime.genres.firstOrNull(),
                     modifier = Modifier.width(72.dp)
                 )
 
