@@ -20,7 +20,6 @@ import com.example.data.local.entity.AnimeRelationType
 import com.example.data.local.entity.CatalogSyncStateEntity
 import com.example.data.local.entity.WatchlistEntryEntity
 import com.example.data.preferences.UserPreferencesManager
-import com.example.data.remote.JikanApiService
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.WatchStatus
@@ -157,7 +156,6 @@ class CatalogDeltaEngineTest {
             context = context,
             database = db,
             preferencesManager = prefs,
-            jikanApiService = JikanApiService.create(),
             connectivityMonitor = MutableConnectivityMonitor(false),
             clock = fixedClock
         )

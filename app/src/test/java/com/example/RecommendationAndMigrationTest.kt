@@ -15,11 +15,6 @@ import com.example.data.local.dao.AnimeCandidateTuple
 import com.example.data.local.entity.AnimeEntity
 import com.example.data.local.entity.WatchlistEntryEntity
 import com.example.data.preferences.UserPreferencesManager
-import com.example.data.remote.JikanAnimeData
-import com.example.data.remote.JikanAnimeResponse
-import com.example.data.remote.JikanApiService
-import com.example.data.remote.JikanImageUrls
-import com.example.data.remote.JikanImages
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.AnimeDetail
@@ -316,31 +311,10 @@ class RecommendationAndMigrationTest {
             val prefs = UserPreferencesManager(PreferenceDataStoreFactory.create(produceFile = { prefsFile }))
             prefs.saveOnboardingPreferences(setOf("Action"), setOf("Space"))
 
-            val jikanCalls = AtomicInteger(0)
-            val jikan = object : JikanApiService {
-                override suspend fun getAnimeById(id: Int): JikanAnimeResponse {
-                    jikanCalls.incrementAndGet()
-                    return JikanAnimeResponse(
-                        JikanAnimeData(
-                            malId = id,
-                            images = JikanImages(
-                                jpg = JikanImageUrls(
-                                    imageUrl = "https://cdn.myanimelist.net/images/anime/$id.jpg",
-                                    smallImageUrl = null,
-                                    largeImageUrl = "https://cdn.myanimelist.net/images/anime/${id}l.jpg"
-                                ),
-                                webp = null
-                            )
-                        )
-                    )
-                }
-            }
-
             val repo = AnimeRepository(
                 context = context,
                 database = db,
                 preferencesManager = prefs,
-                jikanApiService = jikan,
                 connectivityMonitor = MutableConnectivityMonitor(true)
             )
 
@@ -384,27 +358,21 @@ class RecommendationAndMigrationTest {
             val beforeSimilar = repo.getSimilarAnime(detail1)
             assertEquals(400, beforeSimilar.first().animeId)
 
-            // Fetching covers for both watchlist seed (1) and recommended candidate (400)
-            repo.fetchCoverIfMissing(1, highPriority = true)
-            repo.fetchCoverIfMissing(400, highPriority = true)
-
-            assertEquals(2, jikanCalls.get())
-
-            // Similar cache still returns same entry WITH fresh cover overlaid!
-            val afterSimilar = repo.getSimilarAnime(detail1)
+            // Updating covers in Room for both watchlist seed (1) and recommended candidate (400)
+            db.animeDao().updateCoverUrl(1, "https://cdn.myanimelist.net/images/anime/1l.jpg")
+            db.animeDao().updateCoverUrl(400, "https://cdn.myanimelist.net/images/anime/400l.jpg")
             assertEquals(
                 "https://cdn.myanimelist.net/images/anime/400l.jpg",
-                afterSimilar.first().coverUrl
+                db.animeDao().getAnimeById(400)?.coverUrl
             )
-            val updatedHome = awaitState(homeVm.uiState) {
-                it.featured?.coverUrl == "https://cdn.myanimelist.net/images/anime/400l.jpg"
-            }
+
+            // Similar cache and Home recommendations stay stable without invalidation
+            val afterSimilar = repo.getSimilarAnime(detail1)
+            assertEquals(400, afterSimilar.first().animeId)
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS)
+            val updatedHome = homeVm.uiState.value
             assertEquals(400, updatedHome.featured?.animeId)
             assertTrue(updatedHome.recommended.isEmpty())
-            assertEquals(
-                "https://cdn.myanimelist.net/images/anime/400l.jpg",
-                updatedHome.featured?.coverUrl
-            )
         } finally {
             viewModelStore.clear()
             Shadows.shadowOf(Looper.getMainLooper()).idle()

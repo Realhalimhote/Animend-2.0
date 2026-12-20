@@ -8,8 +8,6 @@ import com.example.data.local.AniMendDatabase
 import com.example.data.local.entity.AnimeEntity
 import com.example.data.local.query.TitleSearchNormalizer
 import com.example.data.preferences.UserPreferencesManager
-import com.example.data.remote.JikanAnimeResponse
-import com.example.data.remote.JikanApiService
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.FilterCriteria
@@ -38,9 +36,6 @@ class SearchIntelligenceRobolectricTest {
     private lateinit var database: AniMendDatabase
     private lateinit var repository: AnimeRepository
 
-    private val dummyJikan = object : JikanApiService {
-        override suspend fun getAnimeById(id: Int): JikanAnimeResponse = JikanAnimeResponse(null)
-    }
 
     @Before
     fun setUp() = runBlocking {
@@ -54,7 +49,6 @@ class SearchIntelligenceRobolectricTest {
             context = context,
             database = database,
             preferencesManager = prefs,
-            jikanApiService = dummyJikan,
             connectivityMonitor = MutableConnectivityMonitor(false)
         )
 

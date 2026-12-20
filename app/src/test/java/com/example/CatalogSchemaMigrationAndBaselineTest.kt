@@ -19,7 +19,6 @@ import com.example.data.local.entity.AppliedCatalogPackageEntity
 import com.example.data.local.entity.CatalogSyncStateEntity
 import com.example.data.local.entity.WatchlistEntryEntity
 import com.example.data.preferences.UserPreferencesManager
-import com.example.data.remote.JikanApiService
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
 import com.example.data.repository.ImportStatus
@@ -345,7 +344,6 @@ class CatalogSchemaMigrationAndBaselineTest {
             context = context,
             database = db,
             preferencesManager = prefs,
-            jikanApiService = JikanApiService.create(),
             connectivityMonitor = MutableConnectivityMonitor(false),
             clock = fixedClock,
             catalogAssetStreamProvider = {
@@ -380,7 +378,6 @@ class CatalogSchemaMigrationAndBaselineTest {
             context = context,
             database = db,
             preferencesManager = prefs,
-            jikanApiService = JikanApiService.create(),
             connectivityMonitor = MutableConnectivityMonitor(false),
             catalogAssetStreamProvider = { throw IOException("Asset unavailable during check") }
         )
@@ -428,7 +425,6 @@ class CatalogSchemaMigrationAndBaselineTest {
             context = context,
             database = db1,
             preferencesManager = prefs1,
-            jikanApiService = JikanApiService.create(),
             connectivityMonitor = MutableConnectivityMonitor(false),
             clock = mutableClock,
             catalogAssetStreamProvider = { createSyntheticCsvStream(28_050) }
@@ -460,7 +456,6 @@ class CatalogSchemaMigrationAndBaselineTest {
             context = context,
             database = db2,
             preferencesManager = prefs2,
-            jikanApiService = JikanApiService.create(),
             connectivityMonitor = MutableConnectivityMonitor(false),
             clock = mutableClock,
             catalogAssetStreamProvider = {
@@ -521,7 +516,6 @@ class CatalogSchemaMigrationAndBaselineTest {
             context = context,
             database = db,
             preferencesManager = prefs,
-            jikanApiService = JikanApiService.create(),
             connectivityMonitor = MutableConnectivityMonitor(false),
             // Truncated stream with far fewer than 28,000 records simulates interrupted asset read
             catalogAssetStreamProvider = { createSyntheticCsvStream(1_200) }
@@ -558,7 +552,6 @@ class CatalogSchemaMigrationAndBaselineTest {
             context = context,
             database = db1,
             preferencesManager = prefs1,
-            jikanApiService = JikanApiService.create(),
             connectivityMonitor = MutableConnectivityMonitor(false),
             clock = fixedClock,
             catalogAssetStreamProvider = { createSyntheticCsvStream(28_020) },
@@ -588,7 +581,6 @@ class CatalogSchemaMigrationAndBaselineTest {
             context = context,
             database = db2,
             preferencesManager = prefs2,
-            jikanApiService = JikanApiService.create(),
             connectivityMonitor = MutableConnectivityMonitor(false),
             clock = fixedClock,
             catalogAssetStreamProvider = {
@@ -610,7 +602,6 @@ class CatalogSchemaMigrationAndBaselineTest {
             context = context,
             database = db2,
             preferencesManager = prefs2,
-            jikanApiService = JikanApiService.create(),
             connectivityMonitor = MutableConnectivityMonitor(false),
             clock = fixedClock,
             catalogAssetStreamProvider = { throw IOException("Simulated failure") }
@@ -686,7 +677,6 @@ class CatalogSchemaMigrationAndBaselineTest {
             context = context,
             database = db,
             preferencesManager = prefs,
-            jikanApiService = JikanApiService.create(),
             connectivityMonitor = MutableConnectivityMonitor(false)
         )
 

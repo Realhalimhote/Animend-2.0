@@ -24,8 +24,6 @@ import com.example.data.local.AniMendDatabase
 import com.example.data.local.entity.AnimeEntity
 import com.example.data.local.entity.CatalogSyncStateEntity
 import com.example.data.preferences.UserPreferencesManager
-import com.example.data.remote.JikanAnimeResponse
-import com.example.data.remote.JikanApiService
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
 import kotlinx.coroutines.CoroutineScope
@@ -72,9 +70,6 @@ class RemoteCatalogUpdateTest {
     private val openScopes = mutableListOf<CoroutineScope>()
     private val openServers = mutableListOf<LocalHttpTestServer>()
 
-    private val dummyJikan = object : JikanApiService {
-        override suspend fun getAnimeById(animeId: Int): JikanAnimeResponse = JikanAnimeResponse(null)
-    }
 
     @After
     fun tearDown() {
@@ -158,7 +153,6 @@ class RemoteCatalogUpdateTest {
             context = context,
             database = db,
             preferencesManager = prefs,
-            jikanApiService = dummyJikan,
             connectivityMonitor = connectivity,
             clock = Clock.fixed(Instant.ofEpochMilli(nowMs), ZoneOffset.UTC),
             catalogReleaseConfig = config,

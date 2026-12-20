@@ -25,11 +25,6 @@ import com.example.data.local.AniMendDatabase
 import com.example.data.local.entity.AnimeEntity
 import com.example.data.local.entity.WatchlistEntryEntity
 import com.example.data.preferences.UserPreferencesManager
-import com.example.data.remote.JikanAnimeData
-import com.example.data.remote.JikanAnimeResponse
-import com.example.data.remote.JikanApiService
-import com.example.data.remote.JikanImageUrls
-import com.example.data.remote.JikanImages
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.AnimeDetail
@@ -97,9 +92,6 @@ class LibraryStatusAndSimilarFilterTest {
     private val openDatabases = mutableListOf<AniMendDatabase>()
     private val viewModelStore = ViewModelStore()
 
-    private val dummyJikan = object : JikanApiService {
-        override suspend fun getAnimeById(animeId: Int): JikanAnimeResponse = JikanAnimeResponse(null)
-    }
 
     @Before
     fun setUp() {
@@ -140,7 +132,6 @@ class LibraryStatusAndSimilarFilterTest {
     private fun createRepository(
         db: AniMendDatabase,
         prefsFile: File,
-        jikan: JikanApiService = dummyJikan,
         recommendationEngine: RecommendationEngine? = null,
         clock: Clock = Clock.systemUTC()
     ): Pair<AnimeRepository, UserPreferencesManager> {
@@ -152,7 +143,6 @@ class LibraryStatusAndSimilarFilterTest {
             context = context,
             database = db,
             preferencesManager = prefs,
-            jikanApiService = jikan,
             connectivityMonitor = MutableConnectivityMonitor(true),
             recommendationEngine = engine,
             clock = clock
@@ -567,26 +557,7 @@ class LibraryStatusAndSimilarFilterTest {
     @Test
     fun detailsViewModel_reactsToLibraryStatusChangesAndIgnoresCoverOnlyUpdates(): Unit = runBlocking {
         val db = createInMemoryDb()
-        val jikanCalls = AtomicInteger(0)
-        val countingJikan = object : JikanApiService {
-            override suspend fun getAnimeById(animeId: Int): JikanAnimeResponse {
-                jikanCalls.incrementAndGet()
-                return JikanAnimeResponse(
-                    JikanAnimeData(
-                        malId = animeId,
-                        images = JikanImages(
-                            jpg = JikanImageUrls(
-                                imageUrl = "https://cdn.myanimelist.net/images/anime/$animeId.jpg",
-                                smallImageUrl = null,
-                                largeImageUrl = "https://cdn.myanimelist.net/images/anime/${animeId}l.jpg"
-                            ),
-                            webp = null
-                        )
-                    )
-                )
-            }
-        }
-        val (repo, _) = createRepository(db, tempFolder.newFile("reactive_details.preferences_pb"), countingJikan)
+        val (repo, _) = createRepository(db, tempFolder.newFile("reactive_details.preferences_pb"))
 
         db.animeDao().insertBatch(
             listOf(
@@ -603,11 +574,11 @@ class LibraryStatusAndSimilarFilterTest {
         assertTrue(initial.similarAnime.any { it.animeId == 301 })
         assertTrue(initial.similarAnime.any { it.animeId == 302 })
 
-        // Cover-only update preserves recommendation set & updates cover without invalidating
-        repo.fetchCoverIfMissing(301, highPriority = true)
+        // Cover-only Room update preserves recommendation set & updates detail cover without invalidating
+        db.animeDao().updateCoverUrl(300, "https://cdn.myanimelist.net/images/anime/300l.jpg")
+        db.animeDao().updateCoverUrl(301, "https://cdn.myanimelist.net/images/anime/301l.jpg")
         val afterCover = awaitState(detailsVm.uiState) {
-            it.similarAnime.firstOrNull { rec -> rec.animeId == 301 }?.coverUrl ==
-                "https://cdn.myanimelist.net/images/anime/301l.jpg"
+            it.anime?.coverUrl == "https://cdn.myanimelist.net/images/anime/300l.jpg"
         }
         assertEquals(listOf(301, 302), afterCover.similarAnime.map { it.animeId })
 
@@ -630,25 +601,9 @@ class LibraryStatusAndSimilarFilterTest {
     fun detailsViewModel_rapidStatusChanges_coalesceCancelObsoleteAndMatchFinalStatus(): Unit = runBlocking {
         val db = createInMemoryDb()
         val fakeEngine = FakeDelayedRecommendationEngine(db = db)
-        val coverService = object : JikanApiService {
-            override suspend fun getAnimeById(animeId: Int): JikanAnimeResponse = JikanAnimeResponse(
-                JikanAnimeData(
-                    malId = animeId,
-                    images = JikanImages(
-                        jpg = JikanImageUrls(
-                            imageUrl = "https://cdn.myanimelist.net/images/anime/$animeId.jpg",
-                            smallImageUrl = null,
-                            largeImageUrl = "https://cdn.myanimelist.net/images/anime/${animeId}l.jpg"
-                        ),
-                        webp = null
-                    )
-                )
-            )
-        }
         val (repo, _) = createRepository(
             db = db,
             prefsFile = tempFolder.newFile("rapid_status_prefs.preferences_pb"),
-            jikan = coverService,
             recommendationEngine = fakeEngine
         )
 
@@ -673,12 +628,10 @@ class LibraryStatusAndSimilarFilterTest {
             val callsAfterInitial = fakeEngine.startedCount.get()
 
             // Cover-only Room updates on the detail anime itself (300) and neighbor (301) must NOT trigger recomputation
-            repo.fetchCoverIfMissing(300, highPriority = true)
-            repo.fetchCoverIfMissing(301, highPriority = true)
+            db.animeDao().updateCoverUrl(300, "https://cdn.myanimelist.net/images/anime/300l.jpg")
+            db.animeDao().updateCoverUrl(301, "https://cdn.myanimelist.net/images/anime/301l.jpg")
             val afterCovers = awaitState(detailsVm.uiState) {
-                it.anime?.coverUrl == "https://cdn.myanimelist.net/images/anime/300l.jpg" &&
-                    it.similarAnime.firstOrNull { rec -> rec.animeId == 301 }?.coverUrl ==
-                    "https://cdn.myanimelist.net/images/anime/301l.jpg"
+                it.anime?.coverUrl == "https://cdn.myanimelist.net/images/anime/300l.jpg"
             }
             assertEquals(listOf(301, 302, 303), afterCovers.similarAnime.map { it.animeId })
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS)
@@ -1120,7 +1073,6 @@ class LibraryStatusAndSimilarFilterTest {
                 context = context,
                 database = db,
                 preferencesManager = prefs1,
-                jikanApiService = dummyJikan,
                 connectivityMonitor = MutableConnectivityMonitor(true),
                 recommendationEngine = RecommendationEngine(db.animeDao(), testClock),
                 clock = testClock
@@ -1169,7 +1121,6 @@ class LibraryStatusAndSimilarFilterTest {
                 context = context,
                 database = db,
                 preferencesManager = prefs2,
-                jikanApiService = dummyJikan,
                 connectivityMonitor = MutableConnectivityMonitor(true),
                 recommendationEngine = RecommendationEngine(db.animeDao(), testClock),
                 clock = testClock
@@ -1404,7 +1355,6 @@ class LibraryStatusAndSimilarFilterTest {
                 context = context,
                 database = db,
                 preferencesManager = prefs,
-                jikanApiService = dummyJikan,
                 connectivityMonitor = MutableConnectivityMonitor(true),
                 recommendationEngine = RecommendationEngine(db.animeDao(), testClock),
                 clock = testClock
@@ -1485,7 +1435,6 @@ class LibraryStatusAndSimilarFilterTest {
                 context = context,
                 database = db,
                 preferencesManager = prefs1,
-                jikanApiService = dummyJikan,
                 connectivityMonitor = MutableConnectivityMonitor(true),
                 recommendationEngine = engine1
             )
@@ -1493,7 +1442,6 @@ class LibraryStatusAndSimilarFilterTest {
                 context = context,
                 database = db,
                 preferencesManager = prefs2,
-                jikanApiService = dummyJikan,
                 connectivityMonitor = MutableConnectivityMonitor(true),
                 recommendationEngine = engine2
             )

@@ -90,7 +90,7 @@ class AnimeRepository(
     private val context: Context,
     private val database: AniMendDatabase,
     private val preferencesManager: UserPreferencesManager,
-    private val jikanApiService: JikanApiService,
+    private val jikanApiService: JikanApiService? = null,
     private val connectivityMonitor: ConnectivityMonitor = AndroidConnectivityMonitor(context),
     private val artworkBatchService: ArtworkBatchService? = null,
     val recommendationEngine: RecommendationEngine = RecommendationEngine(database.animeDao()),
@@ -847,17 +847,19 @@ class AnimeRepository(
                     null
                 }
 
-                val replacement = aniListCandidate ?: jikanFetchMutex.withLock {
-                    val waitMs = nextAllowedJikanRequestAtMs - System.currentTimeMillis()
-                    if (waitMs > 0L) delay(waitMs)
-                    if (!connectivityMonitor.isCurrentlyOnline()) return@withLock null
-                    val response = runCatching {
-                        jikanApiService.getAnimeById(animeId).also {
-                            nextAllowedJikanRequestAtMs = System.currentTimeMillis() + JIKAN_COOLDOWN_MS
-                        }
-                    }.getOrNull()
-                    CoverUrlUtils.selectCoverCandidates(response)
-                        .firstOrNull { it != normalizedFailed }
+                val replacement = aniListCandidate ?: jikanApiService?.let { service ->
+                    jikanFetchMutex.withLock {
+                        val waitMs = nextAllowedJikanRequestAtMs - System.currentTimeMillis()
+                        if (waitMs > 0L) delay(waitMs)
+                        if (!connectivityMonitor.isCurrentlyOnline()) return@withLock null
+                        val response = runCatching {
+                            service.getAnimeById(animeId).also {
+                                nextAllowedJikanRequestAtMs = System.currentTimeMillis() + JIKAN_COOLDOWN_MS
+                            }
+                        }.getOrNull()
+                        CoverUrlUtils.selectCoverCandidates(response)
+                            .firstOrNull { it != normalizedFailed }
+                    }
                 }
 
                 if (replacement != null) {
@@ -1013,7 +1015,8 @@ class AnimeRepository(
             }
 
             try {
-                val response = jikanApiService.getAnimeById(animeId)
+                val service = jikanApiService ?: return
+                val response = service.getAnimeById(animeId)
                 nextAllowedJikanRequestAtMs = System.currentTimeMillis() + JIKAN_COOLDOWN_MS
                 val url = CoverUrlUtils.selectBestCoverUrl(response)
                 if (url != null) {

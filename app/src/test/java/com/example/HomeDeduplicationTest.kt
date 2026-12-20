@@ -26,8 +26,6 @@ import com.example.data.local.AniMendDatabase
 import com.example.data.local.entity.AnimeEntity
 import com.example.data.local.entity.WatchlistEntryEntity
 import com.example.data.preferences.UserPreferencesManager
-import com.example.data.remote.JikanAnimeResponse
-import com.example.data.remote.JikanApiService
 import com.example.data.remote.MutableConnectivityMonitor
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.AnimeSummary
@@ -73,9 +71,6 @@ class HomeDeduplicationTest {
     private val openDatabases = mutableListOf<AniMendDatabase>()
     private val viewModelStore = ViewModelStore()
 
-    private val dummyJikan = object : JikanApiService {
-        override suspend fun getAnimeById(animeId: Int): JikanAnimeResponse = JikanAnimeResponse(null)
-    }
 
     @Before
     fun setUp() {
@@ -119,7 +114,6 @@ class HomeDeduplicationTest {
             context = context,
             database = db,
             preferencesManager = prefs,
-            jikanApiService = dummyJikan,
             connectivityMonitor = MutableConnectivityMonitor(false)
         )
         return repo to prefs
