@@ -21,44 +21,44 @@ Provenance counts for included Wikidata titles before any manual override.
 
 | Field | Own data | Source work | Magazine | Franchise | Still empty |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `genres` | 1288 | 493 | 0 | 161 | 6306 |
-| `themes` | 1078 | 243 | 0 | 114 | 6813 |
-| `demographics` | 40 | 26 | 1420 | 8 | 6754 |
+| `genres` | 4184 | 704 | 0 | 470 | 2890 |
+| `themes` | 1662 | 381 | 0 | 213 | 5992 |
+| `demographics` | 60 | 5 | 1420 | 26 | 6737 |
 
 ## Top 30 Unmapped Labels
 
 | Rank | Label | Count |
 | ---: | --- | ---: |
-| 1 | `comedy anime and manga` | 1864 |
-| 2 | `fantasy anime and manga` | 1846 |
-| 3 | `action anime and manga` | 1184 |
-| 4 | `adventure anime and manga` | 1128 |
-| 5 | `science fiction anime and manga` | 1027 |
-| 6 | `drama anime and manga` | 645 |
-| 7 | `school anime and manga` | 634 |
-| 8 | `romance anime and manga` | 625 |
-| 9 | `romantic comedy anime and manga` | 595 |
-| 10 | `slice of life anime and manga` | 556 |
-| 11 | `supernatural anime and manga` | 425 |
-| 12 | `magical girl anime and manga` | 423 |
-| 13 | `horror anime and manga` | 244 |
-| 14 | `mystery anime and manga` | 197 |
-| 15 | `comedy drama anime and manga` | 193 |
-| 16 | `visual novel` | 181 |
-| 17 | `coming-of-age anime and manga` | 157 |
-| 18 | `lgbt-related television series` | 124 |
-| 19 | `historical anime and manga` | 123 |
-| 20 | `spokon` | 115 |
-| 21 | `post-apocalyptic anime and manga` | 111 |
-| 22 | `role-playing video game` | 108 |
-| 23 | `eroge` | 104 |
-| 24 | `thriller anime and manga` | 84 |
-| 25 | `vampire anime and manga` | 84 |
-| 26 | `anime` | 81 |
-| 27 | `cute girls doing cute things` | 63 |
-| 28 | `family film` | 63 |
-| 29 | `time-travel anime and manga` | 55 |
-| 30 | `children's television series` | 48 |
+| 1 | `biopunk` | 42 |
+| 2 | `love triangle romance` | 41 |
+| 3 | `animated film` | 40 |
+| 4 | `anti-war fiction` | 39 |
+| 5 | `light novel` | 38 |
+| 6 | `comedy television series` | 37 |
+| 7 | `science fiction video game` | 36 |
+| 8 | `idol anime and manga` | 34 |
+| 9 | `romance adventure game` | 29 |
+| 10 | `children's fiction` | 28 |
+| 11 | `action game` | 24 |
+| 12 | `action role-playing game` | 24 |
+| 13 | `band anime and manga` | 24 |
+| 14 | `j-pop` | 24 |
+| 15 | `video game magazine` | 24 |
+| 16 | `bishōjo game` | 23 |
+| 17 | `pirate fiction` | 23 |
+| 18 | `crossover fiction` | 22 |
+| 19 | `manga` | 22 |
+| 20 | `gacha game` | 21 |
+| 21 | `xianxia` | 21 |
+| 22 | `fairy tale` | 19 |
+| 23 | `adventure television series` | 18 |
+| 24 | `romantic fiction` | 18 |
+| 25 | `action television series` | 17 |
+| 26 | `fantasy television series` | 17 |
+| 27 | `adventure video game` | 16 |
+| 28 | `drama television series` | 16 |
+| 29 | `dating sim` | 15 |
+| 30 | `science fiction television series` | 15 |
 
 ## Field Fill Rates
 
@@ -83,10 +83,10 @@ Provenance counts for included Wikidata titles before any manual override.
 | `favorites` | 0 | 0.0% |
 | `rank` | 0 | 0.0% |
 | `popularity` | 8248 | 100.0% |
-| `genres` | 1942 | 23.5% |
+| `genres` | 5358 | 65.0% |
 | `explicit_genres` | 0 | 0.0% |
-| `themes` | 1435 | 17.4% |
-| `demographics` | 1494 | 18.1% |
+| `themes` | 2256 | 27.4% |
+| `demographics` | 1511 | 18.3% |
 | `studios` | 5153 | 62.5% |
 
 ## Items per Wikidata Class / Discovery Signal
