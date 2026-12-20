@@ -191,7 +191,7 @@ private fun WatchlistRowCard(
                     val meta = buildList {
                         item.anime.type?.let { add(it) }
                         item.anime.year?.let { add(it.toString()) }
-                        item.anime.score?.let { add(String.format(Locale.US, "Catalog %.2f", it)) }
+                        item.anime.score?.takeIf { it > 0.0 }?.let { add(String.format(Locale.US, "Catalog %.2f", it)) }
                     }.joinToString(" · ")
                     if (meta.isNotEmpty()) {
                         Text(

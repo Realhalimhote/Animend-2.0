@@ -466,14 +466,16 @@ class AnimeRepository(
         preferences: UserPreferences,
         watchlist: List<WatchlistItem>
     ): List<AnimeSummary> = withContext(Dispatchers.IO) {
-        val positiveSeeds = watchlist
-            .filter {
-                it.isFavourite ||
-                    (it.userRating ?: 0) >= 7 ||
-                    it.status == WatchStatus.WATCHED ||
-                    it.status == WatchStatus.WATCHING
-            }
-            .map { it.anime }
+        val positiveItems = watchlist.filter {
+            it.isFavourite ||
+                (it.userRating ?: 0) >= 7 ||
+                it.status == WatchStatus.WATCHED ||
+                it.status == WatchStatus.WATCHING
+        }
+        val positiveSeeds = positiveItems.map { it.anime }
+        val positiveSeedRatings = positiveItems
+            .mapNotNull { item -> item.userRating?.let { item.anime.animeId to it } }
+            .toMap()
         val excluded = watchlist.map { it.anime.animeId }.toSet()
 
         val base = recommendationEngine.getPersonalizedRecommendations(
@@ -482,7 +484,8 @@ class AnimeRepository(
             positiveSeedAnime = positiveSeeds,
             excludedAnimeIds = excluded,
             limit = 18,
-            includeExplicit = preferences.includeExplicitContent == true
+            includeExplicit = preferences.includeExplicitContent == true,
+            positiveSeedRatings = positiveSeedRatings
         )
         applyCachedCoverUpdates(base)
     }
@@ -646,12 +649,22 @@ class AnimeRepository(
                 SortOption.RATING -> {
                     val sa = ca.score ?: -1.0
                     val sb = cb.score ?: -1.0
-                    sb.compareTo(sa)
+                    val scoreCmp = sb.compareTo(sa)
+                    if (scoreCmp != 0) scoreCmp else {
+                        val pa = ca.popularity?.takeIf { it > 0 } ?: Int.MAX_VALUE
+                        val pb = cb.popularity?.takeIf { it > 0 } ?: Int.MAX_VALUE
+                        pa.compareTo(pb)
+                    }
                 }
                 SortOption.RANKING -> {
                     val ra = ca.rank?.takeIf { it > 0 } ?: Int.MAX_VALUE
                     val rb = cb.rank?.takeIf { it > 0 } ?: Int.MAX_VALUE
-                    ra.compareTo(rb)
+                    val rankCmp = ra.compareTo(rb)
+                    if (rankCmp != 0) rankCmp else {
+                        val pa = ca.popularity?.takeIf { it > 0 } ?: Int.MAX_VALUE
+                        val pb = cb.popularity?.takeIf { it > 0 } ?: Int.MAX_VALUE
+                        pa.compareTo(pb)
+                    }
                 }
             }
             if (secondaryCmp != 0) return@Comparator secondaryCmp

@@ -107,7 +107,7 @@ class AnimeCatalogUnitTest {
         assertTrue(built.sql.contains("studiosToken LIKE ?"))
         assertTrue(built.sql.contains("type = ?"))
         assertTrue(built.sql.contains("year = ?"))
-        assertTrue(built.sql.contains("ORDER BY CASE WHEN score IS NULL THEN 0 ELSE score END DESC"))
+        assertTrue(built.sql.contains("ORDER BY CASE WHEN score IS NULL THEN 1 ELSE 0 END ASC, score DESC, CASE WHEN scoredBy IS NULL THEN 0 ELSE scoredBy END DESC, CASE WHEN popularity IS NULL OR popularity <= 0 THEN 999999 ELSE popularity END ASC, animeId ASC"))
         assertTrue(built.sql.endsWith("LIMIT ? OFFSET ?"))
         assertEquals(listOf("%Bebop%", "%Bebop%", "%Bebop%", "%|Action|%", "%|Sci-Fi|%", "%|Space|%", "%|Seinen|%", "%|Sunrise|%", "TV", 1998, 40, 80), built.args)
         assertEquals(7, criteria.activeFilterCount)

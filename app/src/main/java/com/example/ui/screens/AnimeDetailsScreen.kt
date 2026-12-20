@@ -525,7 +525,7 @@ private fun DetailsBodyContent(
             if (release.isNotBlank()) add("Release" to release)
             anime.source?.let { add("Source" to it) }
             anime.rating?.let { add("Classification" to it) }
-            anime.scoredBy?.let { add("Scored By" to String.format(Locale.US, "%,d", it)) }
+            anime.scoredBy?.takeIf { it > 0 }?.let { add("Scored By" to String.format(Locale.US, "%,d", it)) }
         }
 
         if (infoRows.isNotEmpty()) {

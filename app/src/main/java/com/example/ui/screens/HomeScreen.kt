@@ -451,7 +451,7 @@ fun HomeScreen(
                                         val metrics = buildList {
                                             leadAnime.type?.let { add(it) }
                                             leadAnime.year?.let { add(it.toString()) }
-                                            leadAnime.score?.let { add(String.format(Locale.US, "★ %.2f", it)) }
+                                            leadAnime.score?.takeIf { it > 0.0 }?.let { add(String.format(Locale.US, "★ %.2f", it)) }
                                         }.joinToString(" · ")
                                         if (metrics.isNotEmpty()) {
                                             Text(
@@ -514,11 +514,11 @@ fun HomeScreen(
                     if (uiState.topRated.isNotEmpty()) {
                         item(key = "top_rated_section") {
                             PosterRailSection(
-                                kicker = "ARCHIVE SCORE",
+                                kicker = "POPULARITY",
                                 title = stringResource(R.string.section_top_rated),
                                 items = uiState.topRated,
                                 actionLabel = "See all",
-                                onActionClick = { onExploreDiscover(null, SortOption.RATING) },
+                                onActionClick = { onExploreDiscover(null, SortOption.POPULARITY) },
                                 onAnimeClick = onAnimeClick,
                                 onRequestCover = onRequestCover
                             )
@@ -539,10 +539,11 @@ fun HomeScreen(
                         }
                     }
 
-                    item(key = "genre_spotlight_section") {
-                        Spacer(modifier = Modifier.height(24.dp))
-                        EditorialSectionHeader(
-                            kicker = "BY GENRE",
+                    if (uiState.genreSpotlightAnime.isNotEmpty()) {
+                        item(key = "genre_spotlight_section") {
+                            Spacer(modifier = Modifier.height(24.dp))
+                            EditorialSectionHeader(
+                                kicker = "BY GENRE",
                             title = stringResource(R.string.section_genre_spotlight),
                             actionLabel = "Browse ${uiState.selectedGenre}",
                             onActionClick = { onExploreDiscover(uiState.selectedGenre, SortOption.POPULARITY) },
@@ -581,6 +582,7 @@ fun HomeScreen(
                             }
                         }
                     }
+                    }
 
                     if (uiState.continueExploring.isNotEmpty()) {
                         item(key = "continue_exploring_header") {
@@ -591,7 +593,7 @@ fun HomeScreen(
                                 kicker = "DEEP CATALOG",
                                 title = stringResource(R.string.section_continue),
                                 actionLabel = "Open Index",
-                                onActionClick = { onExploreDiscover(null, SortOption.RANKING) },
+                                onActionClick = { onExploreDiscover(null, SortOption.POPULARITY) },
                                 modifier = Modifier.padding(horizontal = 20.dp)
                             )
                             Spacer(modifier = Modifier.height(14.dp))

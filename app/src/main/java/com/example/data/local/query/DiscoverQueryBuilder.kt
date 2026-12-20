@@ -224,8 +224,8 @@ object DiscoverQueryBuilder {
         SortOption.POPULARITY ->
             "CASE WHEN ${tableAlias}popularity IS NULL OR ${tableAlias}popularity <= 0 THEN 999999 ELSE ${tableAlias}popularity END ASC, ${tableAlias}animeId ASC"
         SortOption.RATING ->
-            "CASE WHEN ${tableAlias}score IS NULL THEN 0 ELSE ${tableAlias}score END DESC, CASE WHEN ${tableAlias}scoredBy IS NULL THEN 0 ELSE ${tableAlias}scoredBy END DESC, ${tableAlias}animeId ASC"
+            "CASE WHEN ${tableAlias}score IS NULL THEN 1 ELSE 0 END ASC, ${tableAlias}score DESC, CASE WHEN ${tableAlias}scoredBy IS NULL THEN 0 ELSE ${tableAlias}scoredBy END DESC, CASE WHEN ${tableAlias}popularity IS NULL OR ${tableAlias}popularity <= 0 THEN 999999 ELSE ${tableAlias}popularity END ASC, ${tableAlias}animeId ASC"
         SortOption.RANKING ->
-            "CASE WHEN ${tableAlias}rank IS NULL OR ${tableAlias}rank <= 0 THEN 999999 ELSE ${tableAlias}rank END ASC, ${tableAlias}animeId ASC"
+            "CASE WHEN ${tableAlias}rank IS NULL OR ${tableAlias}rank <= 0 THEN 999999 ELSE ${tableAlias}rank END ASC, CASE WHEN ${tableAlias}popularity IS NULL OR ${tableAlias}popularity <= 0 THEN 999999 ELSE ${tableAlias}popularity END ASC, ${tableAlias}animeId ASC"
     }
 }

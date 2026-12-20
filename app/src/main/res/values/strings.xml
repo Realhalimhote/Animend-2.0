@@ -25,7 +25,7 @@
     <string name="home_search_hint">Search titles, studios, Japanese names…</string>
     <string name="section_recommended">Recommended For You</string>
     <string name="section_popular">Widely Popular</string>
-    <string name="section_top_rated">Critically Acclaimed</string>
+    <string name="section_top_rated">Most Popular</string>
     <string name="section_recent">Recent Releases</string>
     <string name="section_genre_spotlight">Genre Spotlight</string>
     <string name="section_continue">Continue Exploring</string>

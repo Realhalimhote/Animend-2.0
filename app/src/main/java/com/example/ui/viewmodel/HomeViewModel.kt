@@ -151,15 +151,18 @@ class HomeViewModel(
             extra.prefs.preferredThemes.isNotEmpty() ||
             extra.watchlist.isNotEmpty()
 
-        val featuredAnime = rails.recommended.firstOrNull() ?: rails.topRated.firstOrNull()
+        val fallbackRail = rails.topRated
+            .ifEmpty { rails.popular }
+            .ifEmpty { rails.recent }
+        val featuredAnime = rails.recommended.firstOrNull() ?: fallbackRail.firstOrNull()
         val featuredId = featuredAnime?.animeId
         val deduplicatedRecommended = if (rails.recommended.isNotEmpty()) {
             if (featuredId != null) rails.recommended.filterNot { it.animeId == featuredId } else rails.recommended
         } else {
             if (featuredId != null) {
-                rails.topRated.filterNot { it.animeId == featuredId }.take(12)
+                fallbackRail.filterNot { it.animeId == featuredId }.take(12)
             } else {
-                rails.topRated.take(12)
+                fallbackRail.take(12)
             }
         }
 
