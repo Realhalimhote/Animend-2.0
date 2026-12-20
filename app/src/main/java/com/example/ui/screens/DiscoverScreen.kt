@@ -233,7 +233,7 @@ fun DiscoverScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items(SortOption.entries) { option ->
+                items(uiState.facets.availableSortOptions) { option ->
                     EditorialSelectableTag(
                         label = option.label,
                         selected = uiState.criteria.sortBy == option,

@@ -661,6 +661,8 @@ class AnimeRepository(
 
         val types = animeDao.getDistinctTypes()
         val years = animeDao.getDistinctYears(maxYear = currentMaxCatalogYear())
+        val hasScores = animeDao.hasAnyScoredAnime(includeExplicit = includeExplicit)
+        val hasRanks = animeDao.hasAnyRankedAnime(includeExplicit = includeExplicit)
 
         CatalogFacets(
             genres = genres,
@@ -668,7 +670,9 @@ class AnimeRepository(
             demographics = demographics,
             studios = topStudios,
             types = types,
-            years = years
+            years = years,
+            hasScores = hasScores,
+            hasRanks = hasRanks
         ).also { cachedFacetsByExplicit[includeExplicit] = it }
     }
 

@@ -35,5 +35,7 @@ object UnusedAnimeDaoStub : AnimeDao {
     override suspend fun getAllStudiosCsv(): List<String> = emptyList()
     override suspend fun getDistinctTypes(): List<String> = emptyList()
     override suspend fun getDistinctYears(maxYear: Int): List<Int> = emptyList()
+    override suspend fun hasAnyScoredAnime(includeExplicit: Boolean): Boolean = false
+    override suspend fun hasAnyRankedAnime(includeExplicit: Boolean): Boolean = false
     override suspend fun getExistingAnimeIds(ids: List<Int>): List<Int> = emptyList()
 }

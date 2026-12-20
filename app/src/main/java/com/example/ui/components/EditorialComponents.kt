@@ -270,6 +270,19 @@ fun AnimePosterArtwork(
                     thickness = 1.dp,
                     color = palette.accentColor.copy(alpha = 0.35f)
                 )
+                if (isCompact && genreLabel != null) {
+                    Text(
+                        text = genreLabel.uppercase(Locale.ROOT),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.sp,
+                            letterSpacing = 0.3.sp,
+                            lineHeight = 9.5.sp
+                        ),
+                        color = palette.accentColor.copy(alpha = 0.92f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

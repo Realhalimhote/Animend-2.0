@@ -41,6 +41,7 @@
     <string name="discover_refresh_dismiss_cd">Dismiss update status</string>
 
     <string name="details_synopsis">Synopsis</string>
+    <string name="details_facts_summary">At a Glance</string>
     <string name="details_information">Catalog Information</string>
     <string name="details_similar">Similar Anime</string>
     <string name="details_your_rating">Your Rating</string>

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.AnimeDetail
+import com.example.domain.model.SynopsisClassifier
 import com.example.domain.model.WatchStatus
 import com.example.ui.components.AnimePosterArtwork
 import com.example.ui.components.AnimePosterItem
@@ -50,6 +53,7 @@ import com.example.ui.components.EditorialSectionHeader
 import com.example.ui.components.EditorialSelectableTag
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.MetadataPill
+import com.example.ui.components.titleCardPaletteForGenre
 import com.example.ui.viewmodel.DetailsUiState
 import java.util.Locale
 
@@ -467,7 +471,9 @@ private fun DetailsBodyContent(
             .padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        if (!anime.synopsis.isNullOrBlank()) {
+        val hasEditorialSynopsis = !anime.synopsis.isNullOrBlank() &&
+            !SynopsisClassifier.isGeneratedSynopsis(anime.synopsis)
+        if (hasEditorialSynopsis) {
             HairlineDivider()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -476,11 +482,13 @@ private fun DetailsBodyContent(
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = anime.synopsis,
+                    text = anime.synopsis.orEmpty(),
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.9f)
                 )
             }
+        } else {
+            CompactFactsSummarySection(anime = anime)
         }
 
         if (anime.genres.isNotEmpty() || anime.themes.isNotEmpty() || anime.demographics.isNotEmpty()) {
@@ -590,3 +598,73 @@ private fun TagSection(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CompactFactsSummarySection(anime: AnimeDetail) {
+    val facts = buildList {
+        anime.type?.takeIf { it.isNotBlank() }?.let { add("Format" to it) }
+        val release = listOfNotNull(anime.season, anime.year?.toString()).joinToString(" ")
+        if (release.isNotBlank()) add("Release" to release)
+        anime.episodes?.takeIf { it > 0 }?.let { count ->
+            add("Episodes" to if (count == 1) "1 ep" else "$count eps")
+        }
+        anime.duration?.takeIf { it.isNotBlank() }?.let { add("Duration" to it) }
+        anime.status?.takeIf { it.isNotBlank() }?.let { add("Status" to it) }
+        anime.studios.firstOrNull()?.takeIf { it.isNotBlank() }?.let { add("Studio" to it) }
+        anime.genres.firstOrNull()?.takeIf { it.isNotBlank() }?.let { add("Genre" to it) }
+    }
+    if (facts.isEmpty()) return
+
+    val palette = titleCardPaletteForGenre(anime.genres.firstOrNull())
+
+    HairlineDivider()
+    Column(
+        modifier = Modifier.testTag("details_facts_summary"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.details_facts_summary),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraSmall,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .fillMaxHeight()
+                        .background(palette.accentColor)
+                )
+                FlowRow(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    facts.forEach { (label, value) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = label.uppercase(Locale.ROOT),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

@@ -280,6 +280,30 @@ interface AnimeDao {
     @Query("SELECT DISTINCT year FROM anime WHERE isActive = 1 AND year IS NOT NULL AND year BETWEEN 1960 AND :maxYear ORDER BY year DESC")
     suspend fun getDistinctYears(maxYear: Int): List<Int>
 
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM anime
+            WHERE isActive = 1 AND score IS NOT NULL AND score > 0
+              AND (:includeExplicit = 1 OR ((rating IS NULL OR (LOWER(TRIM(rating)) != 'rx - hentai' AND LOWER(TRIM(rating)) != 'rx' AND LOWER(TRIM(rating)) NOT LIKE 'rx - %'))
+                AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
+        )
+        """
+    )
+    suspend fun hasAnyScoredAnime(includeExplicit: Boolean = false): Boolean
+
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM anime
+            WHERE isActive = 1 AND rank IS NOT NULL AND rank > 0
+              AND (:includeExplicit = 1 OR ((rating IS NULL OR (LOWER(TRIM(rating)) != 'rx - hentai' AND LOWER(TRIM(rating)) != 'rx' AND LOWER(TRIM(rating)) NOT LIKE 'rx - %'))
+                AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
+        )
+        """
+    )
+    suspend fun hasAnyRankedAnime(includeExplicit: Boolean = false): Boolean
+
     @Query("SELECT animeId FROM anime WHERE animeId IN (:ids)")
     suspend fun getExistingAnimeIds(ids: List<Int>): List<Int>
 }

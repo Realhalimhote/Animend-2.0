@@ -130,8 +130,17 @@ data class CatalogFacets(
     val demographics: List<String> = emptyList(),
     val studios: List<String> = emptyList(),
     val types: List<String> = emptyList(),
-    val years: List<Int> = emptyList()
-)
+    val years: List<Int> = emptyList(),
+    val hasScores: Boolean = false,
+    val hasRanks: Boolean = false
+) {
+    val availableSortOptions: List<SortOption>
+        get() = buildList {
+            add(SortOption.POPULARITY)
+            if (hasScores) add(SortOption.RATING)
+            if (hasRanks) add(SortOption.RANKING)
+        }
+}
 
 data class UserPreferences(
     val importCompletedVersion: Int = 0,

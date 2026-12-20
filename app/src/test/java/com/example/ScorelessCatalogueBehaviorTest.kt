@@ -3,8 +3,15 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -22,8 +29,10 @@ import com.example.domain.model.SortOption
 import com.example.domain.model.WatchStatus
 import com.example.domain.recommendation.RecommendationEngine
 import com.example.ui.screens.AnimeDetailsScreen
+import com.example.ui.screens.DiscoverScreen
 import com.example.ui.theme.AniMendTheme
 import com.example.ui.viewmodel.DetailsUiState
+import com.example.ui.viewmodel.DiscoverUiState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -338,7 +347,7 @@ class ScorelessCatalogueBehaviorTest {
 
         composeRule.onNodeWithText("POPULARITY").assertIsDisplayed()
         composeRule.onNodeWithText("#7").assertIsDisplayed()
-        composeRule.onNodeWithText("EPISODES").assertIsDisplayed()
+        composeRule.onAllNodesWithText("EPISODES").onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("SCORE").assertDoesNotExist()
         composeRule.onNodeWithText("RANK").assertDoesNotExist()
         composeRule.onNodeWithText("Scored By").assertDoesNotExist()
@@ -397,5 +406,100 @@ class ScorelessCatalogueBehaviorTest {
         assertTrue(genreYes.any { it.animeId == rxId } && genreYes.any { it.animeId == hentaiGenreId })
         assertTrue(continueYes.any { it.animeId == rxId } && continueYes.any { it.animeId == hentaiGenreId })
         assertTrue(recommendedYes.any { it.animeId == rxId } && recommendedYes.any { it.animeId == hentaiGenreId })
+    }
+
+    @Test
+    fun discover_hidesScoreAndRankSortChips_whenCatalogueIsScoreless() = runBlocking {
+        val (repo, db) = createEnv()
+        db.animeDao().insertBatch(
+            listOf(
+                scorelessEntity(1000061, "Signal Drift", year = 2024, popularity = 1, genres = listOf("Sci-Fi")),
+                scorelessEntity(1000062, "Harbor Lines", year = 2023, popularity = 2, genres = listOf("Drama"))
+            )
+        )
+
+        val facets = repo.getCatalogFacets(includeExplicit = false)
+        assertFalse(facets.hasScores)
+        assertFalse(facets.hasRanks)
+        assertEquals(listOf(SortOption.POPULARITY), facets.availableSortOptions)
+
+        composeRule.setContent {
+            AniMendTheme {
+                DiscoverScreen(
+                    uiState = DiscoverUiState(facets = facets, isLoading = false),
+                    onQueryChange = {},
+                    onToggleGenre = {},
+                    onToggleTheme = {},
+                    onToggleDemographic = {},
+                    onSelectStudio = {},
+                    onSelectType = {},
+                    onSelectYear = {},
+                    onSelectSort = {},
+                    onClearFilters = {},
+                    onResetEverything = {},
+                    onLoadNextPage = {},
+                    onAnimeClick = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("discover_sort_popularity").assertIsDisplayed()
+        composeRule.onNodeWithTag("discover_sort_rating").assertDoesNotExist()
+        composeRule.onNodeWithTag("discover_sort_ranking").assertDoesNotExist()
+    }
+
+    @Test
+    fun detailsScreen_replacesGeneratedSynopsisWithCompactFactsSummary() {
+        val generatedLine = "A 2024 sci-fi TV anime from Studio Beta, 12 episodes."
+        val detail = AnimeDetail(
+            animeId = 1000063,
+            title = "Orbital Lantern",
+            englishTitle = null,
+            japaneseTitle = null,
+            synopsis = generatedLine,
+            type = "TV",
+            source = null,
+            episodes = 12,
+            status = "Finished Airing",
+            duration = "24 min",
+            rating = null,
+            year = 2024,
+            season = "Spring",
+            score = null,
+            scoredBy = null,
+            members = null,
+            favorites = null,
+            rank = null,
+            popularity = 9,
+            genres = listOf("Sci-Fi"),
+            themes = emptyList(),
+            demographics = emptyList(),
+            studios = listOf("Studio Beta"),
+            coverUrl = null
+        )
+
+        composeRule.setContent {
+            AniMendTheme {
+                AnimeDetailsScreen(
+                    uiState = DetailsUiState(anime = detail, isLoading = false, isLoadingSimilar = false),
+                    onBack = {},
+                    onSetWatchStatus = {},
+                    onToggleFavourite = {},
+                    onSetUserRating = {},
+                    onAnimeClick = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("details_facts_summary").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("At a Glance").assertIsDisplayed()
+        composeRule.onNodeWithText("Synopsis").assertDoesNotExist()
+        composeRule.onNodeWithText(generatedLine).assertDoesNotExist()
+        composeRule.onNode(
+            hasText("12 eps") and hasAnyAncestor(hasTestTag("details_facts_summary"))
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            hasText("Studio Beta") and hasAnyAncestor(hasTestTag("details_facts_summary"))
+        ).performScrollTo().assertIsDisplayed()
     }
 }

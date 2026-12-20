@@ -5,6 +5,7 @@ import com.example.data.local.dao.AnimeCandidateTuple
 import com.example.data.local.dao.AnimeDao
 import com.example.domain.model.AnimeDetail
 import com.example.domain.model.AnimeSummary
+import com.example.domain.model.SynopsisClassifier
 import java.time.Clock
 import java.util.Collections
 import java.util.Locale
@@ -734,11 +735,8 @@ open class RecommendationEngine(
         return if (union == 0) 0.0 else intersection.toDouble() / union.toDouble()
     }
 
-    internal fun isGeneratedSynopsis(synopsis: String?): Boolean {
-        val text = synopsis?.trim() ?: return false
-        if (text.isEmpty() || '\n' in text) return false
-        return GENERATED_SYNOPSIS_REGEX.matches(text)
-    }
+    internal fun isGeneratedSynopsis(synopsis: String?): Boolean =
+        SynopsisClassifier.isGeneratedSynopsis(synopsis)
 
     internal fun popularityBoost(popularity: Int?): Double {
         if (popularity == null || popularity <= 0) return 0.35
@@ -979,9 +977,6 @@ open class RecommendationEngine(
         private const val DROPPED_SCORE_TIE_EPSILON = 1e-6
 
         private val NON_NARRATIVE_GENRES = setOf("award winning")
-        private val GENERATED_SYNOPSIS_REGEX = Regex(
-            """^(?:A|An)\s+(?:\d{4}\s+)?(?:[a-z][a-z\s-]{0,40}\s+)?(?:TV anime|anime film|OVA|ONA|TV special|anime)(?:\s+from\s+.+?)?(?:,\s*\d+\s+episodes?|,\s*\d+\s*(?:hr\s+\d+\s*min|hr|min))?\.$"""
-        )
         private val NON_WORD_REGEX = Regex("[^a-z0-9]+")
         private val WHITESPACE_REGEX = Regex("\\s+")
         private val PAREN_BRACKET_REGEX = Regex("\\([^)]*\\)|\\[[^\\]]*\\]")

@@ -66,6 +66,10 @@ class DiscoverViewModel(
             }.collect { includeExplicit ->
                 val facets = repository.getCatalogFacets(includeExplicit = includeExplicit)
                 baseState.update { it.copy(facets = facets) }
+                val allowed = facets.availableSortOptions
+                if (criteriaFlow.value.sortBy !in allowed) {
+                    updateCriteria { it.copy(sortBy = SortOption.POPULARITY) }
+                }
             }
         }
         viewModelScope.launch {
@@ -110,16 +114,25 @@ class DiscoverViewModel(
                         val refreshedFacets = repository.getCatalogFacets(
                             includeExplicit = currentCriteria.includeExplicitContent
                         )
+                        val effectiveCriteria = if (currentCriteria.sortBy in refreshedFacets.availableSortOptions) {
+                            currentCriteria
+                        } else {
+                            currentCriteria.copy(sortBy = SortOption.POPULARITY)
+                        }
+                        if (effectiveCriteria != currentCriteria) {
+                            criteriaFlow.value = effectiveCriteria
+                        }
                         val refreshedFirstPage = repository.discoverAnimePaged(
-                            criteria = currentCriteria,
+                            criteria = effectiveCriteria,
                             page = 0,
                             pageSize = PAGE_SIZE
                         )
-                        lastLoadedSignature = currentCriteria to targetRevision
+                        lastLoadedSignature = effectiveCriteria to targetRevision
                         searchJob?.cancel()
                         val newFeedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
                         baseState.update { current ->
                             current.copy(
+                                criteria = effectiveCriteria,
                                 facets = refreshedFacets,
                                 results = refreshedFirstPage,
                                 isLoading = false,
