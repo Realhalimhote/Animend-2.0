@@ -7,6 +7,7 @@ import csv
 import datetime as dt
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -44,11 +45,28 @@ class FakeWikidata:
         class_members: Optional[List[Tuple[str, str]]] = None,
         p4086_qids: Optional[List[str]] = None,
         details: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+        source_works: Optional[Dict[str, List[str]]] = None,
+        source_details: Optional[Dict[str, Dict[str, List[str]]]] = None,
+        magazine_details: Optional[Dict[str, Dict[str, List[str]]]] = None,
+        franchise_links: Optional[Dict[str, List[str]]] = None,
+        entity_genres: Optional[Dict[str, List[str]]] = None,
     ) -> None:
         self.class_members = class_members or []
         self.p4086_qids = p4086_qids or []
         self.details = details or {}
+        self.source_works = source_works or {}
+        self.source_details = source_details or {}
+        self.magazine_details = magazine_details or {}
+        self.franchise_links = franchise_links or {}
+        self.entity_genres = entity_genres or {}
         self.queries: List[str] = []
+
+    @staticmethod
+    def _query_qids(query: str) -> List[str]:
+        match = re.search(r"VALUES\s+\?item\s*\{([^}]*)\}", query)
+        if not match:
+            return []
+        return re.findall(r"wd:(Q\d+)", match.group(1))
 
     def __call__(self, query: str) -> Dict[str, Any]:
         self.queries.append(query)
@@ -69,12 +87,75 @@ class FakeWikidata:
                     for qid in self.p4086_qids
                 ]
             )
-        if "VALUES ?item" in query:
+        qids = self._query_qids(query)
+        if 'BIND("label" AS ?prop)' in query:
             bindings: List[Dict[str, Any]] = []
-            for qid, item_rows in self.details.items():
-                if f"wd:{qid} " in query or f"wd:{qid}}}" in query or query.endswith(f"wd:{qid}"):
-                    bindings.extend(item_rows)
+            for qid in qids:
+                bindings.extend(self.details.get(qid, []))
             return _sparql_response(bindings)
+        if "wdt:P144 ?src" in query:
+            return _sparql_response(
+                [
+                    {
+                        "item": _uri(f"http://www.wikidata.org/entity/{qid}"),
+                        "src": _uri(f"http://www.wikidata.org/entity/{src}"),
+                    }
+                    for qid in qids
+                    for src in self.source_works.get(qid, [])
+                ]
+            )
+        if "wdt:P1433 ?mag" in query:
+            bindings = []
+            for qid in qids:
+                info = self.source_details.get(qid, {})
+                item_uri = _uri(f"http://www.wikidata.org/entity/{qid}")
+                for g in info.get("genres", []):
+                    bindings.append({"item": item_uri, "prop": _b("genre"), "val": _b(g)})
+                for mag in info.get("magazines", []):
+                    bindings.append(
+                        {
+                            "item": item_uri,
+                            "prop": _b("magazine"),
+                            "val": _b(f"http://www.wikidata.org/entity/{mag}"),
+                        }
+                    )
+                for cls_lbl in info.get("instance_of", []):
+                    bindings.append(
+                        {"item": item_uri, "prop": _b("instance_of"), "val": _b(cls_lbl)}
+                    )
+            return _sparql_response(bindings)
+        if "wdt:P2360 ?aud" in query:
+            bindings = []
+            for qid in qids:
+                info = self.magazine_details.get(qid, {})
+                item_uri = _uri(f"http://www.wikidata.org/entity/{qid}")
+                for g in info.get("genres", []):
+                    bindings.append({"item": item_uri, "prop": _b("genre"), "val": _b(g)})
+                for aud in info.get("audiences", []):
+                    bindings.append({"item": item_uri, "prop": _b("audience"), "val": _b(aud)})
+            return _sparql_response(bindings)
+        if "wdt:P179|wdt:P361|wdt:P155" in query:
+            return _sparql_response(
+                [
+                    {
+                        "item": _uri(f"http://www.wikidata.org/entity/{qid}"),
+                        "rel": _uri(f"http://www.wikidata.org/entity/{rel}"),
+                    }
+                    for qid in qids
+                    for rel in self.franchise_links.get(qid, [])
+                ]
+            )
+        if "wdt:P136 ?gn" in query:
+            return _sparql_response(
+                [
+                    {
+                        "item": _uri(f"http://www.wikidata.org/entity/{qid}"),
+                        "val": _b(g),
+                    }
+                    for qid in qids
+                    for g in self.entity_genres.get(qid, [])
+                ]
+            )
         raise AssertionError(f"Unexpected SPARQL query:\n{query}")
 
 
@@ -723,6 +804,323 @@ class CollateCatalogueTests(unittest.TestCase):
         self.assertEqual(result, {"results": {"bindings": []}})
         self.assertEqual(calls["n"], 3)
         self.assertEqual(sleeps, [3.0, 2.0])
+
+    def test_enrichment_four_routes_and_empty_title(self) -> None:
+        fake = FakeWikidata(
+            class_members=[
+                ("Q10", "Q63952888"), # Route 1: own data fills all three
+                ("Q20", "Q63952888"), # Route 2: source work P144 -> P136 fills all three
+                ("Q30", "Q63952888"), # Route 3: magazine P1433 -> P2360/P136 fills demographic
+                ("Q40", "Q63952888"), # Route 4: 2-hop franchise fills all three, no year/status/ep copy
+                ("Q50", "Q63952888"), # Empty: no data anywhere
+                ("Q60", "Q63952888"), # Source work P31 fallback for demographic
+            ],
+            details={
+                "Q10": _make_item_bindings(
+                    "Q10",
+                    en="Own Data Show",
+                    classes=[("Q63952888", "anime television series")],
+                    genres=["action", "mecha", "seinen"],
+                    sitelinks=50,
+                ),
+                "Q20": _make_item_bindings(
+                    "Q20",
+                    en="Adapted From Manga",
+                    classes=[("Q63952888", "anime television series")],
+                    sitelinks=40,
+                ),
+                "Q30": _make_item_bindings(
+                    "Q30",
+                    en="Magazine Demographic Show",
+                    classes=[("Q63952888", "anime television series")],
+                    genres=["mystery"],  # own genre only
+                    sitelinks=30,
+                ),
+                "Q40": _make_item_bindings(
+                    "Q40",
+                    en="Franchise Spin-off",
+                    classes=[("Q63952888", "anime television series")],
+                    # Deliberately omit year, status, episodes to confirm franchise never copies them
+                    sitelinks=20,
+                ),
+                "Q50": _make_item_bindings(
+                    "Q50",
+                    en="Completely Bare Title",
+                    classes=[("Q63952888", "anime television series")],
+                    sitelinks=10,
+                ),
+                "Q60": _make_item_bindings(
+                    "Q60",
+                    en="Source P31 Fallback",
+                    classes=[("Q63952888", "anime television series")],
+                    genres=["comedy"],
+                    sitelinks=5,
+                ),
+            },
+            source_works={
+                "Q20": ["Q2000"],
+                "Q30": ["Q3000"],
+                "Q60": ["Q6000"],
+            },
+            source_details={
+                "Q2000": {
+                    "genres": ["fantasy", "isekai", "shounen manga"],
+                    "magazines": [],
+                },
+                "Q3000": {
+                    "genres": ["school"],  # fills theme only; no demographic
+                    "magazines": ["Q3001"],
+                },
+                "Q6000": {
+                    "genres": [],
+                    "magazines": ["Q6001"],  # magazine has no allowed demographic
+                    "instance_of": ["manga", "josei manga"],
+                },
+            },
+            magazine_details={
+                "Q3001": {
+                    # Non-demographic label "action" and non-allowed "kids" must be ignored.
+                    "genres": ["action"],
+                    "audiences": ["shojo", "kids"],
+                },
+                "Q6001": {
+                    "genres": ["action"],
+                    "audiences": ["kids"],
+                },
+            },
+            franchise_links={
+                "Q40": ["Q4001"],    # hop 1 (no genres itself)
+                "Q4001": ["Q4002"],  # hop 2 (has genres)
+                "Q4002": ["Q4003"],  # hop 3 (must NOT be followed)
+            },
+            entity_genres={
+                "Q4001": [],
+                "Q4002": ["science fiction", "military", "shonen"],
+                "Q4003": ["horror", "vampire", "seinen"],
+            },
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+
+            header, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            # Ensure provenance is never written into the output CSV.
+            self.assertEqual(header, cc.OUTPUT_COLUMNS)
+            self.assertEqual(len(header), 24)
+            by_title = {r["title"]: r for r in rows}
+
+            # Route 1: own data
+            q10 = by_title["Own Data Show"]
+            self.assertEqual(json.loads(q10["genres"]), ["Action"])
+            self.assertEqual(json.loads(q10["themes"]), ["Mecha"])
+            self.assertEqual(json.loads(q10["demographics"]), ["Seinen"])
+
+            # Route 2: source work P144 -> P136
+            q20 = by_title["Adapted From Manga"]
+            self.assertEqual(json.loads(q20["genres"]), ["Fantasy"])
+            self.assertEqual(json.loads(q20["themes"]), ["Isekai"])
+            self.assertEqual(json.loads(q20["demographics"]), ["Shounen"])
+
+            # Route 3: own genre + source work theme + magazine demographic (ignoring "kids"/"action")
+            q30 = by_title["Magazine Demographic Show"]
+            self.assertEqual(json.loads(q30["genres"]), ["Mystery"])
+            self.assertEqual(json.loads(q30["themes"]), ["School"])
+            self.assertEqual(json.loads(q30["demographics"]), ["Shoujo"])
+
+            # Route 4: 2-hop franchise fills all three, hop 3 ignored, year/status/episodes untouched
+            q40 = by_title["Franchise Spin-off"]
+            self.assertEqual(json.loads(q40["genres"]), ["Sci-Fi"])
+            self.assertEqual(json.loads(q40["themes"]), ["Military"])
+            self.assertEqual(json.loads(q40["demographics"]), ["Shounen"])
+            self.assertEqual(q40["year"], "")
+            self.assertEqual(q40["status"], "")
+            self.assertEqual(q40["episodes"], "")
+
+            # Empty title stays empty
+            q50 = by_title["Completely Bare Title"]
+            self.assertEqual(json.loads(q50["genres"]), [])
+            self.assertEqual(json.loads(q50["themes"]), [])
+            self.assertEqual(json.loads(q50["demographics"]), [])
+
+            # Source work P31 fallback for demographic when magazine had no allowed demo
+            q60 = by_title["Source P31 Fallback"]
+            self.assertEqual(json.loads(q60["genres"]), ["Comedy"])
+            self.assertEqual(json.loads(q60["demographics"]), ["Josei"])
+
+            # Verify Classification Fill Sources table in report.md
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("## Classification Fill Sources", report)
+            self.assertIn("| `genres` | 3 | 1 | 0 | 1 | 1 |", report)
+            self.assertIn("| `themes` | 1 | 2 | 0 | 1 | 2 |", report)
+            self.assertIn("| `demographics` | 1 | 2 | 1 | 1 | 1 |", report)
+
+    def test_inherited_adult_label_holds_back_title(self) -> None:
+        fake = FakeWikidata(
+            class_members=[
+                ("Q101", "Q63952888"), # adult via source work P136
+                ("Q102", "Q63952888"), # adult via magazine P2360
+                ("Q103", "Q63952888"), # adult via franchise P136
+            ],
+            details={
+                "Q101": _make_item_bindings(
+                    "Q101", en="Clean Title Source Adult", classes=[("Q63952888", "anime television series")]
+                ),
+                "Q102": _make_item_bindings(
+                    "Q102", en="Clean Title Mag Adult", classes=[("Q63952888", "anime television series")], genres=["drama"]
+                ),
+                "Q103": _make_item_bindings(
+                    "Q103", en="Clean Title Franchise Adult", classes=[("Q63952888", "anime television series")]
+                ),
+            },
+            source_works={"Q101": ["Q1101"], "Q102": ["Q1102"]},
+            source_details={
+                "Q1101": {"genres": ["hentai", "romance"], "magazines": []},
+                "Q1102": {"genres": [], "magazines": ["Q2102"]},
+            },
+            magazine_details={
+                "Q2102": {"genres": ["pornographic fiction"], "audiences": []},
+            },
+            franchise_links={"Q103": ["Q3103"]},
+            entity_genres={"Q3103": ["erotic"]},
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            _, cat_rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            self.assertEqual(cat_rows, [])
+            self.assertEqual(len(todo_rows), 3)
+            self.assertTrue(all(r["reason"] == "adult_content" for r in todo_rows))
+
+            # Releasing Q101 with a manual rating includes it.
+            rel = {col: "" for col in cc.MANUAL_COLUMNS}
+            rel["wikidata_qid"] = "Q101"
+            rel["rating"] = "Rx - Hentai"
+            _write_manual(cat_dir / "manual.csv", cc.MANUAL_COLUMNS, [[rel[c] for c in cc.MANUAL_COLUMNS]])
+
+            cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            _, cat_rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            self.assertEqual([r["title"] for r in cat_rows], ["Clean Title Source Adult"])
+            self.assertEqual(len(todo_rows), 2)
+
+    def test_manual_values_win_over_inherited_values(self) -> None:
+        fake = FakeWikidata(
+            class_members=[("Q501", "Q63952888")],
+            details={
+                "Q501": _make_item_bindings(
+                    "Q501",
+                    en="Manual Beats All",
+                    classes=[("Q63952888", "anime television series")],
+                )
+            },
+            source_works={"Q501": ["Q5501"]},
+            source_details={
+                "Q5501": {"genres": ["fantasy", "isekai"], "magazines": ["Q6501"]},
+            },
+            magazine_details={
+                "Q6501": {"genres": [], "audiences": ["shounen"]},
+            },
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            override = {col: "" for col in cc.MANUAL_COLUMNS}
+            override["wikidata_qid"] = "Q501"
+            override["genres"] = '["Drama"]'
+            override["themes"] = '["Historical"]'
+            override["demographics"] = '["Josei"]'
+            _write_manual(
+                cat_dir / "manual.csv",
+                cc.MANUAL_COLUMNS,
+                [[override[c] for c in cc.MANUAL_COLUMNS]],
+            )
+
+            cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            _, cat_rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            self.assertEqual(len(cat_rows), 1)
+            row = cat_rows[0]
+            self.assertEqual(json.loads(row["genres"]), ["Drama"])
+            self.assertEqual(json.loads(row["themes"]), ["Historical"])
+            self.assertEqual(json.loads(row["demographics"]), ["Josei"])
+
+    def test_report_lists_top_30_unmapped_labels_and_batches_enrichment(self) -> None:
+        # 35 distinct unmapped labels; verify only top 30 appear and ordering is descending.
+        labels = [f"obscure_genre_{i:02d}" for i in range(1, 36)]
+        fake = FakeWikidata(
+            class_members=[("Q1", "Q63952888"), ("Q2", "Q63952888")],
+            details={
+                "Q1": _make_item_bindings(
+                    "Q1",
+                    en="Show One",
+                    classes=[("Q63952888", "anime television series")],
+                    genres=labels,
+                ),
+                "Q2": _make_item_bindings(
+                    "Q2",
+                    en="Show Two",
+                    classes=[("Q63952888", "anime television series")],
+                    genres=["obscure_genre_35", "obscure_genre_35"],
+                ),
+            },
+            source_works={"Q1": ["Q901"], "Q2": ["Q902"]},
+            source_details={"Q901": {"genres": [], "magazines": []}, "Q902": {"genres": [], "magazines": []}},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            cc.run_collate(cat_dir, sparql_fn=fake, batch_size=1, today=FIXED_TODAY)
+
+            # With batch_size=1 and 2 items needing enrichment, P144 must issue 2 batched queries.
+            p144_queries = [q for q in fake.queries if "wdt:P144 ?src" in q]
+            self.assertEqual(len(p144_queries), 2)
+
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("## Top 30 Unmapped Labels", report)
+            section = report.split("## Top 30 Unmapped Labels", 1)[1].split("## Field Fill Rates", 1)[0]
+            rank_rows = [line for line in section.splitlines() if line.startswith("| ") and line[2].isdigit()]
+            self.assertEqual(len(rank_rows), 30)
+            self.assertIn("`obscure_genre_35` | 2 |", rank_rows[0])
+
+    def test_franchise_reuses_existing_item_genres_and_skips_when_complete(self) -> None:
+        fake = FakeWikidata(
+            class_members=[("Q1", "Q63952888"), ("Q2", "Q63952888")],
+            details={
+                "Q1": _make_item_bindings(
+                    "Q1",
+                    en="Complete Item",
+                    classes=[("Q63952888", "anime television series")],
+                    genres=["action", "mecha", "seinen"],
+                ),
+                "Q2": _make_item_bindings(
+                    "Q2",
+                    en="Sequel Missing Genres",
+                    classes=[("Q63952888", "anime television series")],
+                ),
+            },
+            franchise_links={"Q2": ["Q1"]},  # Q1 is already in items!
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+
+            # No separate entity-genres query needed because Q1 is already in items.
+            entity_genre_queries = [
+                q
+                for q in fake.queries
+                if "wdt:P136 ?gn" in q
+                and 'BIND("label" AS ?prop)' not in q
+                and "wdt:P1433 ?mag" not in q
+                and "wdt:P2360 ?aud" not in q
+            ]
+            self.assertEqual(entity_genre_queries, [])
+
+            _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            by_title = {r["title"]: r for r in rows}
+            q2 = by_title["Sequel Missing Genres"]
+            self.assertEqual(json.loads(q2["genres"]), ["Action"])
+            self.assertEqual(json.loads(q2["themes"]), ["Mecha"])
+            self.assertEqual(json.loads(q2["demographics"]), ["Seinen"])
 
 
 if __name__ == "__main__":

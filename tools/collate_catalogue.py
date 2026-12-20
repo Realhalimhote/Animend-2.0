@@ -232,7 +232,135 @@ GENRE_MAP: Dict[str, Tuple[List[str], List[str], List[str]]] = {
     "josei manga": ([], [], ["Josei"]),
     "kodomomuke": ([], [], ["Kids"]),
     "kids": ([], [], ["Kids"]),
+    # Additional common Wikidata anime / manga / film labels
+    "action fiction": (["Action"], [], []),
+    "adventure fiction": (["Adventure"], [], []),
+    "comedy fiction": (["Comedy"], [], []),
+    "drama fiction": (["Drama"], [], []),
+    "fantasy fiction": (["Fantasy"], [], []),
+    "horror fiction": (["Horror"], [], []),
+    "mystery fiction": (["Mystery"], [], []),
+    "romance fiction": (["Romance"], [], []),
+    "slice-of-life": (["Slice of Life"], [], []),
+    "slice of life fiction": (["Slice of Life"], [], []),
+    "sport fiction": (["Sports"], [], []),
+    "sports fiction": (["Sports"], [], []),
+    "supernatural fiction": (["Supernatural"], [], []),
+    "suspense fiction": (["Suspense"], [], []),
+    "thriller fiction": (["Suspense"], [], []),
+    "historical drama": (["Drama"], ["Historical"], []),
+    "military fiction": ([], ["Military"], []),
+    "psychological fiction": ([], ["Psychological"], []),
+    "psychological horror": (["Horror"], ["Psychological"], []),
+    "crime": (["Mystery"], ["Detective"], []),
+    "crime fiction": (["Mystery"], ["Detective"], []),
+    "detective fiction": (["Mystery"], ["Detective"], []),
+    "noir": (["Mystery"], [], []),
+    "neo-noir": (["Mystery"], [], []),
+    "spy": (["Suspense"], [], []),
+    "spy fiction": (["Suspense"], [], []),
+    "espionage": (["Suspense"], [], []),
+    "dystopian": (["Sci-Fi"], [], []),
+    "dystopian fiction": (["Sci-Fi"], [], []),
+    "dystopia": (["Sci-Fi"], [], []),
+    "post-apocalyptic": (["Sci-Fi"], ["Survival"], []),
+    "post-apocalyptic fiction": (["Sci-Fi"], ["Survival"], []),
+    "apocalyptic": (["Sci-Fi"], ["Survival"], []),
+    "apocalyptic and post-apocalyptic fiction": (["Sci-Fi"], ["Survival"], []),
+    "coming-of-age": (["Drama"], [], []),
+    "coming of age": (["Drama"], [], []),
+    "coming-of-age story": (["Drama"], [], []),
+    "coming-of-age fiction": (["Drama"], [], []),
+    "teen drama": (["Drama"], ["School"], []),
+    "teen romance": (["Romance"], ["School"], []),
+    "school drama": (["Drama"], ["School"], []),
+    "school comedy": (["Comedy"], ["School"], []),
+    "romantic drama": (["Drama", "Romance"], [], []),
+    "romance drama": (["Drama", "Romance"], [], []),
+    "tragedy": (["Drama"], [], []),
+    "tragicomedy": (["Comedy", "Drama"], [], []),
+    "slapstick": (["Comedy"], ["Gag Humor"], []),
+    "gag": (["Comedy"], ["Gag Humor"], []),
+    "gag comedy": (["Comedy"], ["Gag Humor"], []),
+    "gag humor": (["Comedy"], ["Gag Humor"], []),
+    "satire": (["Comedy"], ["Parody"], []),
+    "spoof": (["Comedy"], ["Parody"], []),
+    "magical realism": (["Fantasy"], [], []),
+    "sword and sorcery": (["Fantasy"], [], []),
+    "sword-and-sorcery": (["Fantasy"], [], []),
+    "yokai": (["Supernatural"], ["Mythology"], []),
+    "youkai": (["Supernatural"], ["Mythology"], []),
+    "zombie": (["Horror"], ["Survival"], []),
+    "zombie fiction": (["Horror"], ["Survival"], []),
+    "superhero fiction": (["Action"], ["Super Power"], []),
+    "space western": (["Sci-Fi"], ["Space"], []),
+    "time-travel": ([], ["Time Travel"], []),
+    "virtual reality": (["Sci-Fi"], ["Video Game"], []),
+    "video game fiction": ([], ["Video Game"], []),
+    "workplace": ([], ["Workplace"], []),
+    "workplace drama": (["Drama"], ["Workplace"], []),
+    "medical": ([], ["Medical"], []),
+    "medical drama": (["Drama"], ["Medical"], []),
+    "childcare": ([], ["Childcare"], []),
+    "pets": ([], ["Pets"], []),
+    "combat sports": (["Sports"], ["Combat Sports"], []),
+    "team sports": (["Sports"], ["Team Sports"], []),
+    "organized crime": ([], ["Organized Crime"], []),
+    "mafia": ([], ["Organized Crime"], []),
+    "yakuza": ([], ["Organized Crime"], []),
+    "shōnen-ai": (["Boys Love"], [], []),
+    "shōjo-ai": (["Girls Love"], [], []),
+    "iyashikei": (["Slice of Life"], ["Iyashikei"], []),
+    "cgdct": ([], ["CGDCT"], []),
+    "delinquent": ([], ["Delinquents"], []),
+    "delinquents": ([], ["Delinquents"], []),
+    "otaku": ([], ["Otaku Culture"], []),
+    "otaku culture": ([], ["Otaku Culture"], []),
+    "performing arts": ([], ["Performing Arts"], []),
+    "visual arts": ([], ["Visual Arts"], []),
+    "showbiz": ([], ["Showbiz"], []),
+    "anthropomorphic": ([], ["Anthropomorphic"], []),
+    "cross-dressing": ([], ["Crossdressing"], []),
+    "crossdressing": ([], ["Crossdressing"], []),
+    "gender bender": ([], ["Magical Sex Shift"], []),
+    "magical sex shift": ([], ["Magical Sex Shift"], []),
+    "love polygon": ([], ["Love Polygon"], []),
+    "villainess": ([], ["Villainess"], []),
+    "strategy game": ([], ["Strategy Game"], []),
+    "high stakes game": ([], ["High Stakes Game"], []),
+    "educational": ([], ["Educational"], []),
+    "adult cast": ([], ["Adult Cast"], []),
+    "kodomo": ([], [], ["Kids"]),
+    "children": ([], [], ["Kids"]),
+    "children's": ([], [], ["Kids"]),
+    "romantic fantasy": (["Fantasy", "Romance"], [], []),
+    "science fiction film": (["Sci-Fi"], [], []),
+    "action film": (["Action"], [], []),
+    "adventure film": (["Adventure"], [], []),
+    "comedy film": (["Comedy"], [], []),
+    "drama film": (["Drama"], [], []),
+    "fantasy film": (["Fantasy"], [], []),
+    "horror film": (["Horror"], [], []),
+    "mystery film": (["Mystery"], [], []),
+    "romance film": (["Romance"], [], []),
+    "thriller film": (["Suspense"], [], []),
+    "war film": ([], ["Military"], []),
+    "parody film": (["Comedy"], ["Parody"], []),
+    "erotic anime": (["Erotica"], [], []),
+    "erotic manga": (["Erotica"], [], []),
+    "pornography": (["Hentai"], [], []),
+    "pornographic": (["Hentai"], [], []),
 }
+
+ALLOWED_MAGAZINE_DEMOGRAPHICS: Set[str] = {"Shounen", "Shoujo", "Seinen", "Josei"}
+CLASSIFICATION_FIELDS: Tuple[str, ...] = ("genres", "themes", "demographics")
+PROVENANCE_SOURCES: Tuple[str, ...] = (
+    "own",
+    "source_work",
+    "magazine",
+    "franchise",
+    "empty",
+)
 
 VALID_TYPES: Set[str] = {"TV", "Movie", "OVA", "ONA", "Special"}
 QID_RE = re.compile(r"^Q\d+$")
@@ -267,6 +395,21 @@ class WikidataItem:
     start_dates: List[WikidataDate] = field(default_factory=list)
     pub_dates: List[WikidataDate] = field(default_factory=list)
     end_dates: List[WikidataDate] = field(default_factory=list)
+
+
+@dataclass
+class EnrichmentData:
+    """Supplemental Wikidata links/labels for automatic classification inheritance."""
+
+    source_works: Dict[str, List[str]] = field(default_factory=dict)
+    source_genres: Dict[str, List[str]] = field(default_factory=dict)
+    source_instance_of: Dict[str, List[str]] = field(default_factory=dict)
+    source_magazines: Dict[str, List[str]] = field(default_factory=dict)
+    magazine_genres: Dict[str, List[str]] = field(default_factory=dict)
+    magazine_audiences: Dict[str, List[str]] = field(default_factory=dict)
+    franchise_hop1: Dict[str, List[str]] = field(default_factory=dict)
+    franchise_hop2: Dict[str, List[str]] = field(default_factory=dict)
+    related_genres: Dict[str, List[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -573,11 +716,281 @@ def _binding_value(binding: Dict[str, Any], key: str) -> str:
     return ""
 
 
+def build_source_links_query(qids: Sequence[str]) -> str:
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    return (
+        "SELECT DISTINCT ?item ?src WHERE {\n"
+        f"  VALUES ?item {{ {values} }}\n"
+        "  ?item wdt:P144 ?src .\n"
+        "}"
+    )
+
+
+def build_source_details_query(qids: Sequence[str]) -> str:
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    return (
+        "SELECT DISTINCT ?item ?prop ?val WHERE {\n"
+        f"  VALUES ?item {{ {values} }}\n"
+        "  {\n"
+        "    ?item wdt:P136 ?gn .\n"
+        '    OPTIONAL { ?gn rdfs:label ?gnEn . FILTER(LANG(?gnEn) = "en") }\n'
+        '    OPTIONAL { ?gn rdfs:label ?gnMul . FILTER(LANG(?gnMul) = "mul") }\n'
+        '    BIND("genre" AS ?prop)\n'
+        "    BIND(COALESCE(?gnEn, ?gnMul) AS ?val)\n"
+        "    FILTER(BOUND(?val))\n"
+        "  }\n"
+        "  UNION {\n"
+        "    ?item wdt:P1433 ?mag .\n"
+        '    BIND("magazine" AS ?prop)\n'
+        "    BIND(STR(?mag) AS ?val)\n"
+        "  }\n"
+        "  UNION {\n"
+        "    ?item wdt:P31 ?cls .\n"
+        '    OPTIONAL { ?cls rdfs:label ?clsEn . FILTER(LANG(?clsEn) = "en") }\n'
+        '    OPTIONAL { ?cls rdfs:label ?clsMul . FILTER(LANG(?clsMul) = "mul") }\n'
+        '    BIND("instance_of" AS ?prop)\n'
+        "    BIND(COALESCE(?clsEn, ?clsMul) AS ?val)\n"
+        "    FILTER(BOUND(?val))\n"
+        "  }\n"
+        "}"
+    )
+
+
+def build_magazine_details_query(qids: Sequence[str]) -> str:
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    return (
+        "SELECT DISTINCT ?item ?prop ?val WHERE {\n"
+        f"  VALUES ?item {{ {values} }}\n"
+        "  {\n"
+        "    ?item wdt:P136 ?gn .\n"
+        '    OPTIONAL { ?gn rdfs:label ?gnEn . FILTER(LANG(?gnEn) = "en") }\n'
+        '    OPTIONAL { ?gn rdfs:label ?gnMul . FILTER(LANG(?gnMul) = "mul") }\n'
+        '    BIND("genre" AS ?prop)\n'
+        "    BIND(COALESCE(?gnEn, ?gnMul) AS ?val)\n"
+        "    FILTER(BOUND(?val))\n"
+        "  }\n"
+        "  UNION {\n"
+        "    ?item wdt:P2360 ?aud .\n"
+        '    OPTIONAL { ?aud rdfs:label ?audEn . FILTER(LANG(?audEn) = "en") }\n'
+        '    OPTIONAL { ?aud rdfs:label ?audMul . FILTER(LANG(?audMul) = "mul") }\n'
+        '    BIND("audience" AS ?prop)\n'
+        "    BIND(COALESCE(?audEn, ?audMul) AS ?val)\n"
+        "    FILTER(BOUND(?val))\n"
+        "  }\n"
+        "}"
+    )
+
+
+def build_franchise_links_query(qids: Sequence[str]) -> str:
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    return (
+        "SELECT DISTINCT ?item ?rel WHERE {\n"
+        f"  VALUES ?item {{ {values} }}\n"
+        "  ?item (wdt:P179|wdt:P361|wdt:P155) ?rel .\n"
+        "}"
+    )
+
+
+def build_entity_genres_query(qids: Sequence[str]) -> str:
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    return (
+        "SELECT DISTINCT ?item ?val WHERE {\n"
+        f"  VALUES ?item {{ {values} }}\n"
+        "  ?item wdt:P136 ?gn .\n"
+        '  OPTIONAL { ?gn rdfs:label ?gnEn . FILTER(LANG(?gnEn) = "en") }\n'
+        '  OPTIONAL { ?gn rdfs:label ?gnMul . FILTER(LANG(?gnMul) = "mul") }\n'
+        "  BIND(COALESCE(?gnEn, ?gnMul) AS ?val)\n"
+        "  FILTER(BOUND(?val))\n"
+        "}"
+    )
+
+
+def _append_unique(mapping: Dict[str, List[str]], key: str, value: str) -> None:
+    if not key or not value:
+        return
+    bucket = mapping.setdefault(key, [])
+    if value not in bucket:
+        bucket.append(value)
+
+
+def _sorted_qids(qids: Iterable[str]) -> List[str]:
+    return sorted({q for q in qids if QID_RE.match(q)}, key=lambda q: int(q[1:]))
+
+
+def fetch_enrichment_data(
+    items: Dict[str, WikidataItem],
+    sparql_fn: Callable[[str], Dict[str, Any]],
+    batch_size: int = BATCH_SIZE,
+) -> EnrichmentData:
+    """Fetch P144 source works, P1433 magazines, and 2-hop franchise links."""
+    enrichment = EnrichmentData()
+    if not items:
+        return enrichment
+
+    # Only query titles missing at least one of genres, themes, or demographics.
+    missing_any: List[str] = []
+    for qid in _sorted_qids(items.keys()):
+        g, t, d = map_genres_themes_demographics(items[qid].genres)
+        if not (g and t and d):
+            missing_any.append(qid)
+
+    if not missing_any:
+        return enrichment
+
+    # Route 2: "based on" (P144) links from anime titles to source works.
+    for start in range(0, len(missing_any), batch_size):
+        batch = missing_any[start : start + batch_size]
+        data = sparql_fn(build_source_links_query(batch))
+        for row in data.get("results", {}).get("bindings", []):
+            item_qid = _extract_qid(_binding_value(row, "item"))
+            src_qid = _extract_qid(_binding_value(row, "src"))
+            if item_qid in items and src_qid:
+                _append_unique(enrichment.source_works, item_qid, src_qid)
+
+    all_src_qids = _sorted_qids(
+        sq for qid in missing_any for sq in enrichment.source_works.get(qid, [])
+    )
+    for start in range(0, len(all_src_qids), batch_size):
+        batch = all_src_qids[start : start + batch_size]
+        data = sparql_fn(build_source_details_query(batch))
+        for row in data.get("results", {}).get("bindings", []):
+            src_qid = _extract_qid(_binding_value(row, "item"))
+            prop = _binding_value(row, "prop")
+            val = _binding_value(row, "val").strip()
+            if not src_qid or not val:
+                continue
+            if prop == "genre":
+                _append_unique(enrichment.source_genres, src_qid, val)
+            elif prop == "magazine":
+                mag_qid = _extract_qid(val)
+                if mag_qid:
+                    _append_unique(enrichment.source_magazines, src_qid, mag_qid)
+            elif prop == "instance_of":
+                _append_unique(enrichment.source_instance_of, src_qid, val)
+
+    # Route 3: Magazines (P1433) for titles still missing demographics.
+    mag_qids_needed: Set[str] = set()
+    after_source_missing_any: List[str] = []
+    for qid in missing_any:
+        g, t, d = map_genres_themes_demographics(items[qid].genres)
+        src_qids = enrichment.source_works.get(qid, [])
+        src_labels = [
+            lbl for sq in src_qids for lbl in enrichment.source_genres.get(sq, [])
+        ]
+        sg, st, sd = map_genres_themes_demographics(src_labels)
+        g = g or sg
+        t = t or st
+        d = d or sd
+        if not d:
+            for sq in src_qids:
+                for mq in enrichment.source_magazines.get(sq, []):
+                    mag_qids_needed.add(mq)
+        if not (g and t and d):
+            after_source_missing_any.append(qid)
+
+    sorted_mag_qids = _sorted_qids(mag_qids_needed)
+    for start in range(0, len(sorted_mag_qids), batch_size):
+        batch = sorted_mag_qids[start : start + batch_size]
+        data = sparql_fn(build_magazine_details_query(batch))
+        for row in data.get("results", {}).get("bindings", []):
+            mag_qid = _extract_qid(_binding_value(row, "item"))
+            prop = _binding_value(row, "prop")
+            val = _binding_value(row, "val").strip()
+            if not mag_qid or not val:
+                continue
+            if prop == "genre":
+                _append_unique(enrichment.magazine_genres, mag_qid, val)
+            elif prop == "audience":
+                _append_unique(enrichment.magazine_audiences, mag_qid, val)
+
+    # Filter down to items still missing any field after own + source + magazine.
+    still_missing_any: List[str] = []
+    for qid in after_source_missing_any:
+        g, t, d = map_genres_themes_demographics(items[qid].genres)
+        src_qids = enrichment.source_works.get(qid, [])
+        src_labels = [
+            lbl for sq in src_qids for lbl in enrichment.source_genres.get(sq, [])
+        ]
+        sg, st, sd = map_genres_themes_demographics(src_labels)
+        g = g or sg
+        t = t or st
+        d = d or sd
+        if not d:
+            mag_labels = [
+                lbl
+                for sq in src_qids
+                for mq in enrichment.source_magazines.get(sq, [])
+                for lbl in (
+                    enrichment.magazine_genres.get(mq, [])
+                    + enrichment.magazine_audiences.get(mq, [])
+                )
+            ]
+            _, _, md = map_genres_themes_demographics(mag_labels)
+            d = [x for x in md if x in ALLOWED_MAGAZINE_DEMOGRAPHICS]
+        if not d:
+            p31_labels = [
+                lbl
+                for sq in src_qids
+                for lbl in enrichment.source_instance_of.get(sq, [])
+            ]
+            _, _, p31_d = map_genres_themes_demographics(p31_labels)
+            d = p31_d
+        if not (g and t and d):
+            still_missing_any.append(qid)
+
+    if not still_missing_any:
+        return enrichment
+
+    # Route 4: Franchise links (P179, P361, P155), up to 2 steps.
+    hop1_all: Set[str] = set()
+    for start in range(0, len(still_missing_any), batch_size):
+        batch = still_missing_any[start : start + batch_size]
+        data = sparql_fn(build_franchise_links_query(batch))
+        for row in data.get("results", {}).get("bindings", []):
+            item_qid = _extract_qid(_binding_value(row, "item"))
+            rel_qid = _extract_qid(_binding_value(row, "rel"))
+            if item_qid and rel_qid and rel_qid != item_qid:
+                _append_unique(enrichment.franchise_hop1, item_qid, rel_qid)
+                hop1_all.add(rel_qid)
+
+    sorted_hop1 = _sorted_qids(hop1_all)
+    hop2_all: Set[str] = set()
+    for start in range(0, len(sorted_hop1), batch_size):
+        batch = sorted_hop1[start : start + batch_size]
+        data = sparql_fn(build_franchise_links_query(batch))
+        for row in data.get("results", {}).get("bindings", []):
+            from_qid = _extract_qid(_binding_value(row, "item"))
+            rel2_qid = _extract_qid(_binding_value(row, "rel"))
+            if from_qid and rel2_qid and rel2_qid != from_qid:
+                _append_unique(enrichment.franchise_hop2, from_qid, rel2_qid)
+                hop2_all.add(rel2_qid)
+
+    # Reuse P136 labels already fetched for anime items; query only unknown relatives.
+    rel_to_fetch: List[str] = []
+    for rq in _sorted_qids(hop1_all | hop2_all):
+        if rq in items:
+            if items[rq].genres:
+                enrichment.related_genres[rq] = list(items[rq].genres)
+        else:
+            rel_to_fetch.append(rq)
+
+    for start in range(0, len(rel_to_fetch), batch_size):
+        batch = rel_to_fetch[start : start + batch_size]
+        data = sparql_fn(build_entity_genres_query(batch))
+        for row in data.get("results", {}).get("bindings", []):
+            rel_qid = _extract_qid(_binding_value(row, "item"))
+            val = _binding_value(row, "val").strip()
+            if rel_qid and val:
+                _append_unique(enrichment.related_genres, rel_qid, val)
+
+    return enrichment
+
+
 def fetch_wikidata_items(
     sparql_fn: Callable[[str], Dict[str, Any]],
     batch_size: int = BATCH_SIZE,
-) -> Tuple[Dict[str, WikidataItem], Counter]:
-    """Fetch all anime QIDs and their details from Wikidata before any write."""
+) -> Tuple[Dict[str, WikidataItem], Counter, EnrichmentData]:
+    """Fetch all anime QIDs, details, and enrichment links before any write."""
     class_counts: Counter = Counter()
     discovered_qids: Set[str] = set()
 
@@ -666,7 +1079,10 @@ def fetch_wikidata_items(
                     else:
                         item.end_dates.append(parsed)
 
-    return items, class_counts
+    # 4. Fetch supplemental source-work, magazine, and franchise data.
+    enrichment = fetch_enrichment_data(items, sparql_fn, batch_size=batch_size)
+
+    return items, class_counts, enrichment
 
 
 def map_type(instance_of: Sequence[Tuple[str, str]]) -> str:
@@ -841,6 +1257,7 @@ def map_duration(durations_min: Sequence[float], anime_type: str) -> str:
 
 def map_genres_themes_demographics(
     raw_labels: Sequence[str],
+    unmapped_counter: Optional[Counter] = None,
 ) -> Tuple[List[str], List[str], List[str]]:
     """Map Wikidata genre labels into AniMend (genres, themes, demographics)."""
     genres: Set[str] = set()
@@ -848,7 +1265,8 @@ def map_genres_themes_demographics(
     demographics: Set[str] = set()
 
     for label in raw_labels:
-        low = re.sub(r"\s+", " ", label.strip().lower())
+        normalized = label.replace("\u2019", "'").replace("\u2018", "'")
+        low = re.sub(r"\s+", " ", normalized.strip().lower())
         if not low:
             continue
         entry = GENRE_MAP.get(low)
@@ -862,8 +1280,147 @@ def map_genres_themes_demographics(
             genres.update(g_list)
             themes.update(t_list)
             demographics.update(d_list)
+        elif unmapped_counter is not None:
+            unmapped_counter[low] += 1
 
     return sorted(genres), sorted(themes), sorted(demographics)
+
+
+def resolve_classification(
+    item: WikidataItem,
+    enrichment: Optional[EnrichmentData] = None,
+    unmapped_counter: Optional[Counter] = None,
+) -> Tuple[List[str], List[str], List[str], Dict[str, str], bool]:
+    """Fill genres, themes, and demographics in strict fallback order.
+
+    Order per field:
+      1. own          (title P136)
+      2. source_work  (P144 -> P136)
+      3. magazine     (demographics only: P144 -> P1433 -> P136/P2360 when
+                       shonen/shojo/seinen/josei; then source work P31 fallback)
+      4. franchise    (P179/P361/P155 up to 2 steps -> P136)
+
+    Returns ``(genres, themes, demographics, sources_by_field, inherited_adult)``.
+    """
+    sources: Dict[str, str] = {
+        "genres": "empty",
+        "themes": "empty",
+        "demographics": "empty",
+    }
+    inherited_adult = False
+
+    # 1. Title's own genre (P136).
+    genres, themes, demographics = map_genres_themes_demographics(
+        item.genres, unmapped_counter=unmapped_counter
+    )
+    if genres:
+        sources["genres"] = "own"
+    if themes:
+        sources["themes"] = "own"
+    if demographics:
+        sources["demographics"] = "own"
+
+    if enrichment is None or (genres and themes and demographics):
+        return genres, themes, demographics, sources, inherited_adult
+
+    # 2. Source work via "based on" (P144) -> P136.
+    src_qids = enrichment.source_works.get(item.qid, [])
+    if src_qids:
+        src_labels = [
+            lbl for sq in src_qids for lbl in enrichment.source_genres.get(sq, [])
+        ]
+        if is_adult_content(src_labels):
+            inherited_adult = True
+        sg, st, sd = map_genres_themes_demographics(
+            src_labels, unmapped_counter=unmapped_counter
+        )
+        if not genres and sg:
+            genres = sg
+            sources["genres"] = "source_work"
+        if not themes and st:
+            themes = st
+            sources["themes"] = "source_work"
+        if not demographics and sd:
+            demographics = sd
+            sources["demographics"] = "source_work"
+
+    # 3. Demographic from source work's magazine (P1433 -> P136 / P2360),
+    #    then source work's own instance-of demographic label fallback.
+    if not demographics and src_qids:
+        mag_labels = [
+            lbl
+            for sq in src_qids
+            for mq in enrichment.source_magazines.get(sq, [])
+            for lbl in (
+                enrichment.magazine_genres.get(mq, [])
+                + enrichment.magazine_audiences.get(mq, [])
+            )
+        ]
+        if is_adult_content(mag_labels):
+            inherited_adult = True
+        _, _, md = map_genres_themes_demographics(
+            mag_labels, unmapped_counter=unmapped_counter
+        )
+        mag_demo = [d for d in md if d in ALLOWED_MAGAZINE_DEMOGRAPHICS]
+        if mag_demo:
+            demographics = mag_demo
+            sources["demographics"] = "magazine"
+        else:
+            src_p31_labels = [
+                lbl
+                for sq in src_qids
+                for lbl in enrichment.source_instance_of.get(sq, [])
+            ]
+            if is_adult_content(src_p31_labels):
+                inherited_adult = True
+            # Do not pollute unmapped genre report with class labels like "manga".
+            _, _, p31_d = map_genres_themes_demographics(
+                src_p31_labels, unmapped_counter=None
+            )
+            if p31_d:
+                demographics = p31_d
+                sources["demographics"] = "source_work"
+
+    # 4. Franchise relatives via P179 / P361 / P155, up to 2 steps.
+    if not (genres and themes and demographics):
+        hop1_qids = [
+            q for q in enrichment.franchise_hop1.get(item.qid, []) if q != item.qid
+        ]
+        hop1_set = set(hop1_qids)
+        hop2_qids: List[str] = []
+        seen_hop2: Set[str] = set()
+        for q1 in hop1_qids:
+            for q2 in enrichment.franchise_hop2.get(q1, []):
+                if q2 != item.qid and q2 not in hop1_set and q2 not in seen_hop2:
+                    seen_hop2.add(q2)
+                    hop2_qids.append(q2)
+
+        for hop_qids in (hop1_qids, hop2_qids):
+            if genres and themes and demographics:
+                break
+            if not hop_qids:
+                continue
+            rel_labels = [
+                lbl
+                for rq in hop_qids
+                for lbl in enrichment.related_genres.get(rq, [])
+            ]
+            if is_adult_content(rel_labels):
+                inherited_adult = True
+            fg, ft, fd = map_genres_themes_demographics(
+                rel_labels, unmapped_counter=unmapped_counter
+            )
+            if not genres and fg:
+                genres = fg
+                sources["genres"] = "franchise"
+            if not themes and ft:
+                themes = ft
+                sources["themes"] = "franchise"
+            if not demographics and fd:
+                demographics = fd
+                sources["demographics"] = "franchise"
+
+    return genres, themes, demographics, sources, inherited_adult
 
 
 def is_adult_content(labels: Iterable[str]) -> bool:
@@ -1171,9 +1728,12 @@ def apply_manual_overrides(base: Dict[str, str], manual: ManualRow) -> Dict[str,
 
 
 def _build_base_row_from_wikidata(
-    item: WikidataItem, today: dt.date
-) -> Tuple[Dict[str, str], str, bool]:
-    """Convert a WikidataItem into a base row, mapped type, and adult flag."""
+    item: WikidataItem,
+    today: dt.date,
+    enrichment: Optional[EnrichmentData] = None,
+    unmapped_counter: Optional[Counter] = None,
+) -> Tuple[Dict[str, str], str, bool, Dict[str, str]]:
+    """Convert a WikidataItem into a base row, type, adult flag, and field sources."""
     title = item.en_label or item.mul_label
     anime_type = map_type(item.instance_of)
     earliest_start = _pick_earliest_start(item)
@@ -1189,13 +1749,19 @@ def _build_base_row_from_wikidata(
     status = derive_status(item, anime_type, earliest_start, today)
     episodes = map_episodes(item.episodes)
     duration = map_duration(item.durations_min, anime_type)
-    genres, themes, demographics = map_genres_themes_demographics(item.genres)
+    genres, themes, demographics, class_sources, inherited_adult = (
+        resolve_classification(
+            item,
+            enrichment=enrichment,
+            unmapped_counter=unmapped_counter,
+        )
+    )
     studios = sorted({s.strip() for s in item.studios if s.strip()})
 
     all_labels: List[str] = [item.en_label, item.mul_label, item.ja_label]
     all_labels.extend(item.genres)
     all_labels.extend(lbl for _, lbl in item.instance_of)
-    adult = is_adult_content(all_labels)
+    adult = is_adult_content(all_labels) or inherited_adult
 
     row = empty_catalogue_row()
     row.update(
@@ -1217,7 +1783,7 @@ def _build_base_row_from_wikidata(
         }
     )
     row["synopsis"] = generate_synopsis(row)
-    return row, anime_type, adult
+    return row, anime_type, adult, class_sources
 
 
 def collate(
@@ -1226,6 +1792,7 @@ def collate(
     registry: IdRegistry,
     manual_rows: List[ManualRow],
     *,
+    enrichment: Optional[EnrichmentData] = None,
     today: Optional[dt.date] = None,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]], str, bool]:
     """Assemble final catalogue rows, todo rows, report markdown, and manual_dirty."""
@@ -1264,6 +1831,10 @@ def collate(
     held_back_counts: Counter = Counter()
 
     source_counts: Counter = Counter()
+    unmapped_labels: Counter = Counter()
+    classification_source_counts: Dict[str, Counter] = {
+        field_name: Counter() for field_name in CLASSIFICATION_FIELDS
+    }
 
     # Process Wikidata items deterministically.
     for qid in sorted(items.keys(), key=lambda q: int(q[1:])):
@@ -1272,7 +1843,13 @@ def collate(
         if manual is None and qid in registry.by_qid:
             manual = manual_by_id.get(registry.by_qid[qid].animend_id)
 
-        base_row, mapped_type, is_adult = _build_base_row_from_wikidata(item, ref_today)
+        item_unmapped: Counter = Counter()
+        base_row, mapped_type, is_adult, class_sources = _build_base_row_from_wikidata(
+            item,
+            ref_today,
+            enrichment=enrichment,
+            unmapped_counter=item_unmapped,
+        )
         working_title = item.en_label or item.mul_label or item.ja_label
         wiki_pages = item.sitelinks if item.sitelinks is not None else 0
         link = f"https://www.wikidata.org/wiki/{qid}"
@@ -1353,6 +1930,9 @@ def collate(
         included_ids.add(entry.animend_id)
         included_qids.add(qid)
         source_counts["wikidata_with_manual" if manual else "wikidata"] += 1
+        unmapped_labels.update(item_unmapped)
+        for field_name in CLASSIFICATION_FIELDS:
+            classification_source_counts[field_name][class_sources[field_name]] += 1
 
     # Handle manual rows whose wikidata_qid was not returned by discovery.
     for qid, manual in manual_by_qid.items():
@@ -1484,6 +2064,8 @@ def collate(
         held_back_counts=held_back_counts,
         class_counts=class_counts,
         source_counts=source_counts,
+        classification_source_counts=classification_source_counts,
+        unmapped_labels=unmapped_labels,
         today=ref_today,
     )
     return final_rows, todo_rows, report, manual_dirty
@@ -1496,6 +2078,8 @@ def build_report(
     class_counts: Counter,
     source_counts: Counter,
     today: dt.date,
+    classification_source_counts: Optional[Dict[str, Counter]] = None,
+    unmapped_labels: Optional[Counter] = None,
 ) -> str:
     total = len(final_rows)
     lines: List[str] = [
@@ -1520,6 +2104,49 @@ def build_report(
         lines.append("| --- | ---: |")
         for reason, count in sorted(held_back_counts.items(), key=lambda kv: (-kv[1], kv[0])):
             lines.append(f"| `{reason}` | {count} |")
+    else:
+        lines.append("None.")
+
+    lines.extend(
+        [
+            "",
+            "## Classification Fill Sources",
+            "",
+            "Provenance counts for included Wikidata titles before any manual override.",
+            "",
+            "| Field | Own data | Source work | Magazine | Franchise | Still empty |",
+            "| --- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+    src_map = classification_source_counts or {}
+    for field_name in CLASSIFICATION_FIELDS:
+        counts = src_map.get(field_name, Counter())
+        lines.append(
+            f"| `{field_name}` | "
+            f"{counts.get('own', 0)} | "
+            f"{counts.get('source_work', 0)} | "
+            f"{counts.get('magazine', 0)} | "
+            f"{counts.get('franchise', 0)} | "
+            f"{counts.get('empty', 0)} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Top 30 Unmapped Labels",
+            "",
+        ]
+    )
+    top_unmapped = (
+        sorted(unmapped_labels.items(), key=lambda kv: (-kv[1], kv[0]))[:30]
+        if unmapped_labels
+        else []
+    )
+    if top_unmapped:
+        lines.append("| Rank | Label | Count |")
+        lines.append("| ---: | --- | ---: |")
+        for idx, (label, count) in enumerate(top_unmapped, start=1):
+            lines.append(f"| {idx} | `{label}` | {count} |")
     else:
         lines.append("None.")
 
@@ -1645,7 +2272,9 @@ def run_collate(
 
     # 2. Fetch everything from Wikidata before touching any file.
     active_sparql = sparql_fn or sparql
-    items, class_counts = fetch_wikidata_items(active_sparql, batch_size=batch_size)
+    items, class_counts, enrichment = fetch_wikidata_items(
+        active_sparql, batch_size=batch_size
+    )
 
     # 3. Collate in memory.
     final_rows, todo_rows, report_md, manual_dirty = collate(
@@ -1653,6 +2282,7 @@ def run_collate(
         class_counts,
         registry,
         manual_rows,
+        enrichment=enrichment,
         today=today,
     )
 
