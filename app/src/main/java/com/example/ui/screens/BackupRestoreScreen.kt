@@ -206,7 +206,7 @@ fun BackupRestoreScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Offline-first protection: the 28,820-title bundled catalog and cached artwork links are never modified during export or restore.",
+                                text = "Offline-first protection: the bundled offline catalog is never modified during export or restore.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

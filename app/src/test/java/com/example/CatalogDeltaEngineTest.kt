@@ -65,7 +65,7 @@ class CatalogDeltaEngineTest {
     }
 
     private suspend fun createInitializedEnv(
-        seedExtraCount: Int = 28_000,
+        seedExtraCount: Int = 5_000,
         appVersionCode: Int = BuildConfig.VERSION_CODE,
         nowMs: Long = 1_770_100_000_000L,
         onBeforeCommitInTransaction: (suspend () -> Unit)? = null
@@ -85,7 +85,7 @@ class CatalogDeltaEngineTest {
             PreferenceDataStoreFactory.create(scope = scope, produceFile = { prefsFile })
         )
 
-        // Seed realistic baseline entities + remaining filler rows up to >= 28,000
+        // Seed realistic baseline entities + remaining filler rows up to >= 5,000
         val seedRows = mutableListOf(
             sampleEntity(
                 id = 1,

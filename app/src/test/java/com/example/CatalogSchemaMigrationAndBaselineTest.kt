@@ -326,7 +326,7 @@ class CatalogSchemaMigrationAndBaselineTest {
     @Test
     fun existingVerifiedCompleteV2Baseline_promotesToV3WithoutReimportingCsv() = runBlocking {
         val dbFile = tempFolder.newFile("verified_v2_upgrade.db")
-        seedExactV2Database(dbFile, rowsToInsert = 28_010)
+        seedExactV2Database(dbFile, rowsToInsert = 5_010)
         SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { v2 ->
             v2.execSQL("INSERT INTO watchlist_entries VALUES (1, 'WATCHED', 1, 10, 1764880000000)")
         }
@@ -370,7 +370,7 @@ class CatalogSchemaMigrationAndBaselineTest {
         seedExactV2Database(dbFile, rowsToInsert = 150)
         val db = openMigratedDb(dbFile)
 
-        // Even if stale DataStore marker claims version 1, < 28,000 rows must NOT promote baseline.
+        // Even if stale DataStore marker claims current import version, < 5,000 rows must NOT promote baseline.
         val prefs = createPrefsManager("incomplete_v2_prefs").apply {
             setImportCompleted(AnimeRepository.CURRENT_IMPORT_VERSION)
         }
@@ -427,7 +427,7 @@ class CatalogSchemaMigrationAndBaselineTest {
             preferencesManager = prefs1,
             connectivityMonitor = MutableConnectivityMonitor(false),
             clock = mutableClock,
-            catalogAssetStreamProvider = { createSyntheticCsvStream(28_050) }
+            catalogAssetStreamProvider = { createSyntheticCsvStream(5_050) }
         )
 
         assertFalse(repo1.isBaselineVerifiedComplete())
@@ -440,7 +440,7 @@ class CatalogSchemaMigrationAndBaselineTest {
         assertEquals(1, afterImportState.currentCatalogVersion)
         assertTrue(afterImportState.baselineInitialized)
         assertEquals(1_770_001_000_000L, afterImportState.baselineInitializedAtMs)
-        assertEquals(28_050, db1.animeDao().getAnimeCount())
+        assertEquals(5_050, db1.animeDao().getAnimeCount())
         db1.close()
         prefsScope1.cancel()
         prefsScope1.coroutineContext[Job]?.join()
@@ -517,7 +517,7 @@ class CatalogSchemaMigrationAndBaselineTest {
             database = db,
             preferencesManager = prefs,
             connectivityMonitor = MutableConnectivityMonitor(false),
-            // Truncated stream with far fewer than 28,000 records simulates interrupted asset read
+            // Truncated stream with far fewer than 5,000 records simulates interrupted asset read
             catalogAssetStreamProvider = { createSyntheticCsvStream(1_200) }
         )
 
@@ -554,7 +554,7 @@ class CatalogSchemaMigrationAndBaselineTest {
             preferencesManager = prefs1,
             connectivityMonitor = MutableConnectivityMonitor(false),
             clock = fixedClock,
-            catalogAssetStreamProvider = { createSyntheticCsvStream(28_020) },
+            catalogAssetStreamProvider = { createSyntheticCsvStream(5_020) },
             onAfterDataStoreImportMarkerBeforeRoomBaseline = {
                 throw IllegalStateException("Simulated process death between DataStore and Room")
             }
@@ -562,16 +562,16 @@ class CatalogSchemaMigrationAndBaselineTest {
 
         crashingRepo.ensureCatalogImported()
 
-        // Immediately after crash: DataStore is 1, Room baselineInitialized is still false -> NOT verified complete.
+        // Immediately after crash: DataStore is CURRENT_IMPORT_VERSION, Room baselineInitialized is still false -> NOT verified complete.
         assertTrue(crashingRepo.importStatus.value is ImportStatus.Error)
-        assertEquals(1, prefs1.preferencesFlow.first().importCompletedVersion)
+        assertEquals(AnimeRepository.CURRENT_IMPORT_VERSION, prefs1.preferencesFlow.first().importCompletedVersion)
         assertFalse(crashingRepo.getCatalogSyncState().baselineInitialized)
         assertFalse(crashingRepo.isBaselineVerifiedComplete())
         db1.close()
         prefsScope1.cancel()
         prefsScope1.coroutineContext[Job]?.join()
 
-        // Restart recovery sees DataStore=1 + verified 28,020 rows and promotes Room without CSV re-import.
+        // Restart recovery sees DataStore=CURRENT_IMPORT_VERSION + verified 5,020 rows and promotes Room without CSV re-import.
         val db2 = openMigratedDb(dbFile)
         val prefsScope2 = CoroutineScope(Dispatchers.IO + SupervisorJob())
         val prefs2 = UserPreferencesManager(

@@ -224,15 +224,18 @@ class RecommendationAndMigrationTest {
             .allowMainThreadQueries()
             .build()
         try {
+            val idByTitle = HashMap<String, Int>(10_000)
             csvFile!!.inputStream().use { stream ->
                 AnimeCsvParser.parseStream(stream, batchSize = 4000) { batch, _ ->
+                    batch.forEach { entity -> idByTitle.putIfAbsent(entity.title, entity.animeId) }
                     runBlocking { db.animeDao().insertBatchRaw(batch) }
                 }
             }
             val dao = db.animeDao()
             val engine = RecommendationEngine(dao)
 
-            suspend fun loadDetail(id: Int): AnimeDetail {
+            suspend fun loadDetailByTitle(title: String): AnimeDetail {
+                val id = idByTitle[title] ?: error("Expected title '$title' in bundled catalogue")
                 val e = dao.getAnimeById(id)!!
                 return AnimeDetail(
                     animeId = e.animeId,
@@ -262,36 +265,37 @@ class RecommendationAndMigrationTest {
                 )
             }
 
-            // 1. Gintama (918): must cap own franchise to <= 1 in primary 14 slots
-            val gintama = loadDetail(918)
+            // 1. Gintama: must cap own franchise to <= 1 in primary 14 slots
+            val gintama = loadDetailByTitle("Gintama")
             val gintamaRecs = engine.getSimilarAnime(gintama, limit = 14)
             assertEquals(14, gintamaRecs.size)
             val gintamaSelfCount = gintamaRecs.count { it.title.contains("Gintama", ignoreCase = true) }
             assertTrue("Expected <= 1 Gintama in top 14, was $gintamaSelfCount", gintamaSelfCount <= 1)
             assertTrue(gintamaRecs.all { !it.matchReason.isNullOrBlank() })
 
-            // 2. Attack on Titan (16498): controlled diversity (<= 1 AoT entry)
-            val aot = loadDetail(16498)
+            // 2. Attack on Titan: controlled diversity (<= 1 AoT entry)
+            val aot = loadDetailByTitle("Attack on Titan")
             val aotRecs = engine.getSimilarAnime(aot, limit = 14)
             assertEquals(14, aotRecs.size)
             val aotSelfCount = aotRecs.count {
                 it.title.contains("Shingeki no Kyojin", ignoreCase = true) ||
+                    it.title.contains("Attack on Titan", ignoreCase = true) ||
                     it.englishTitle?.contains("Attack on Titan", ignoreCase = true) == true
             }
             assertTrue("Expected <= 1 AoT in top 14, was $aotSelfCount", aotSelfCount <= 1)
 
-            // 3. One Piece (21): One Piece Fan Letter / specials grouped under One Piece franchise (<= 1 combined)
-            val onePiece = loadDetail(21)
+            // 3. One Piece Film: Strong World: One Piece franchise entries capped to <= 1 combined
+            val onePiece = loadDetailByTitle("One Piece Film: Strong World")
             val opRecs = engine.getSimilarAnime(onePiece, limit = 14)
             assertEquals(14, opRecs.size)
             val opSelfCount = opRecs.count { it.title.contains("One Piece", ignoreCase = true) }
             assertTrue("Expected <= 1 One Piece entry in top 14, was $opSelfCount", opSelfCount <= 1)
 
-            // 4. Kimi no Na wa. (32281): empty themes & demographics, "Award Winning" excluded from genre similarity
-            val yourName = loadDetail(32281)
+            // 4. Your Name: Drama/Fantasy/Romance match with Award Winning excluded
+            val yourName = loadDetailByTitle("Your Name")
             val ynRecs = engine.getSimilarAnime(yourName, limit = 14)
             assertEquals(14, ynRecs.size)
-            assertTrue(ynRecs.any { rec -> rec.genres.any { it == "Drama" || it == "Supernatural" } })
+            assertTrue(ynRecs.any { rec -> rec.genres.any { it == "Drama" || it == "Fantasy" || it == "Romance" } })
             assertTrue(ynRecs.all { !it.matchReason.isNullOrBlank() })
             assertFalse(ynRecs.any { it.matchReason?.contains("Award Winning", ignoreCase = true) == true })
         } finally {

@@ -80,11 +80,11 @@ class CatalogScopeAndDeltaVisibilityTest {
             PreferenceDataStoreFactory.create(scope = scope, produceFile = { prefsFile })
         )
 
-        val rows = ArrayList<AnimeEntity>(28_005)
+        val rows = ArrayList<AnimeEntity>(5_005)
         rows.addAll(extraRows)
         val existingIds = rows.mapTo(HashSet()) { it.animeId }
         var fillerId = 50_000
-        while (rows.size < 28_005) {
+        while (rows.size < 5_005) {
             if (fillerId !in existingIds) {
                 rows.add(
                     sampleEntity(

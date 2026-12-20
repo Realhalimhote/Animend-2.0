@@ -109,10 +109,10 @@ class RemoteCatalogUpdateTest {
             PreferenceDataStoreFactory.create(scope = scope, produceFile = { prefsFile })
         )
 
-        val rows = ArrayList<AnimeEntity>(28_002)
+        val rows = ArrayList<AnimeEntity>(5_002)
         rows.add(sampleEntity(id = 4001, title = "Promo Entry 4001", type = "Music", year = 2021))
         var id = 50_000
-        while (rows.size < 28_002) {
+        while (rows.size < 5_002) {
             rows.add(sampleEntity(id = id, title = "Archive Entry $id"))
             id++
         }
@@ -448,7 +448,7 @@ class RemoteCatalogUpdateTest {
         env.connectivity.setOnline(false)
         val offlineRes = env.repository.checkForCatalogUpdate()
         assertTrue((offlineRes as CatalogUpdateCheckResult.Failed).failure is CatalogUpdateFailure.NetworkUnavailable)
-        assertTrue(env.db.animeDao().getAnimeCount() >= 28_002)
+        assertTrue(env.db.animeDao().getAnimeCount() >= 5_002)
     }
 
     @Test

@@ -147,11 +147,11 @@ class CatalogUpdateOrchestrationTest {
             PreferenceDataStoreFactory.create(scope = scope, produceFile = { prefsFile })
         )
 
-        val rows = ArrayList<AnimeEntity>(28_010 + extraEntities.size)
+        val rows = ArrayList<AnimeEntity>(5_010 + extraEntities.size)
         rows.addAll(extraEntities)
         val existingIds = extraEntities.map { it.animeId }.toHashSet()
         var id = 50_000
-        while (rows.size < 28_002 + extraEntities.size) {
+        while (rows.size < 5_002 + extraEntities.size) {
             if (id !in existingIds) {
                 rows.add(sampleEntity(id = id, title = "Archive Entry $id"))
             }

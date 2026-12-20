@@ -51,6 +51,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.R
+import com.example.data.csv.AnimeCsvParser
 import com.example.di.AppContainer
 import com.example.di.RepositoryViewModelFactory
 import com.example.ui.components.HairlineDivider
@@ -137,7 +138,7 @@ fun AniMendApp(appContainer: AppContainer) {
         AppGateUiState.Loading -> {
             ImportProgressScreen(
                 importedCount = 0,
-                totalEstimated = 28820,
+                totalEstimated = AnimeCsvParser.ESTIMATED_TOTAL_RECORDS,
                 errorMessage = null,
                 onRetry = {}
             )
@@ -155,7 +156,7 @@ fun AniMendApp(appContainer: AppContainer) {
         is AppGateUiState.ImportError -> {
             ImportProgressScreen(
                 importedCount = 0,
-                totalEstimated = 28820,
+                totalEstimated = AnimeCsvParser.ESTIMATED_TOTAL_RECORDS,
                 errorMessage = state.message,
                 onRetry = gateViewModel::startImport
             )

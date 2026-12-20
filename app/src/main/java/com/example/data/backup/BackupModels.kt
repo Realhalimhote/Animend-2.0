@@ -37,7 +37,7 @@ data class BackupPreferences(
 enum class RestoreMode(val label: String, val description: String) {
     REPLACE(
         label = "Replace Current Data",
-        description = "Clears your current watchlist, favourites, ratings, and taste tags, then restores the exact backup state. Bundled 28,820-title catalog is never modified."
+        description = "Clears your current watchlist, favourites, ratings, and taste tags, then restores the exact backup state. The bundled catalog is never modified."
     ),
     MERGE(
         label = "Merge with Existing",

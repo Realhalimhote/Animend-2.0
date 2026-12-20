@@ -199,8 +199,8 @@ jobs:
                       valid_ids.add(aid)
 
           print(f"Verified dataset asset: {len(valid_ids)} unique valid anime records")
-          if len(valid_ids) < 28820:
-              sys.exit(f"ERROR: Expected at least 28820 valid records, found {len(valid_ids)}")
+          if len(valid_ids) < 5000:
+              sys.exit(f"ERROR: Expected at least 5000 valid records, found {len(valid_ids)}")
           EOF
 
       - name: Run unit tests
@@ -323,6 +323,19 @@ jobs:
           apk_cert_sha = normalized_digests[0]
           print(f"Verified APK signing certificate matches decoded keystore SHA-256: {apk_cert_sha}")
 
+          bundled_path = "app/src/main/assets/anime_full_dataset.csv"
+          bundled_ids = set()
+          with open(bundled_path, "r", encoding="utf-8") as bf:
+              for row in csv.DictReader(bf):
+                  raw_id = (row.get("anime_id") or "").strip()
+                  title = (row.get("title") or "").strip()
+                  try:
+                      aid = int(float(raw_id))
+                  except ValueError:
+                      continue
+                  if aid > 0 and title:
+                      bundled_ids.add(aid)
+
           asset_entry = "assets/anime_full_dataset.csv"
           with zipfile.ZipFile(apk_path, "r") as zf:
               if asset_entry not in zf.namelist():
@@ -339,9 +352,11 @@ jobs:
                       if aid > 0 and title:
                           valid_ids.add(aid)
 
-          print(f"Verified packaged release APK dataset records: {len(valid_ids)}")
-          if len(valid_ids) < 28820:
-              sys.exit(f"ERROR: Expected at least 28820 records in APK asset, found {len(valid_ids)}")
+          print(f"Verified packaged release APK dataset records: {len(valid_ids)} (bundled asset count: {len(bundled_ids)})")
+          if len(valid_ids) < 5000:
+              sys.exit(f"ERROR: Expected at least 5000 records in APK asset, found {len(valid_ids)}")
+          if len(valid_ids) != len(bundled_ids):
+              sys.exit(f"ERROR: Packaged APK asset record count ({len(valid_ids)}) does not match bundled CSV count ({len(bundled_ids)})")
 
           hasher = hashlib.sha256()
           with open(apk_path, "rb") as af:

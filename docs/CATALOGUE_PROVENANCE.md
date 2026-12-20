@@ -1,9 +1,9 @@
 # AniMend Catalogue Provenance & Licensing Status
 
 ## 1. Bundled Baseline Dataset (`app/src/main/assets/anime_full_dataset.csv`)
-- **Role:** Ships inside the APK as the offline baseline database imported into Room (`catalog_sync_state` sequence `1`, `28,820` valid records out of `28,822` CSV data rows; `2` malformed CSV rows skipped by `AnimeCsvParser`).
+- **Role:** Ships inside the APK as the offline baseline database imported into Room (`8,248` valid records synced from `catalogue/animend_catalogue.csv`, IDs starting at `1000001`).
+- **Origin & License:** Generated from **Wikidata (CC0 1.0 Public Domain Dedication)** via `tools/collate_catalogue.py`.
 - **Record Scope:** Contains anime metadata entries; non-anime promotional/music entries (`Music`, `PV`, `CM`) are excluded from active incremental ingestion and remediation policies.
-- **Preservation & Redistribution Boundary:** Preserved intact in-app for offline baseline initialization and user watchlist integrity. Because its Kaggle-derived origin has not been cleared for bulk redistribution as a standalone release archive, it is **not** republished wholesale as a GitHub Release asset.
 
 ## 2. Upstream Source Inspection: `cedya77/anime-offline-database`
 - **Repository:** `https://github.com/cedya77/anime-offline-database` (derived from `manami-project/anime-offline-database`).
@@ -27,5 +27,5 @@
 - `.github/workflows/publish-catalogue.yml` runs automated `cedya77` acquisition, schema validation, reconciliation, and dry-run delta validation on the weekly schedule (Sunday 03:00 UTC), while blocking live production release creation and surfacing the exact `blocked` reason in `$GITHUB_STEP_SUMMARY`.
 - Synthetic fixtures (`tools/fixtures/snapshot_seq*.json`) are strictly prohibited from production releases by `tools/catalog_release_planner.py`.
 
-## 4. Artwork Lookup Services (Online Only)
-- Cover posters are resolved on demand client-side via public **AniList GraphQL** (`graphql.anilist.co`) and **Jikan** (`api.jikan.moe`) APIs when the user has connectivity, and are cached locally by Coil and Room (`coverUrl`). Cover URLs are never bulk-redistributed in bundled assets, upstream snapshots, or delta packages.
+## 4. Local Editorial Title Cards
+- Titles are rendered directly in Jetpack Compose with genre-tinted editorial title cards displaying title, format, primary genre, and release year; no external artwork lookup services are queried.

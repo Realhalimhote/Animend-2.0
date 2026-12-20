@@ -942,9 +942,9 @@ class AnimeRepository(
     )
 
     companion object {
-        const val CURRENT_IMPORT_VERSION = 1
+        const val CURRENT_IMPORT_VERSION = 2
         const val BASELINE_CATALOG_VERSION = 1
-        private const val MIN_EXPECTED_CATALOG_RECORDS = 28000
+        private const val MIN_EXPECTED_CATALOG_RECORDS = 5000
         private const val DATASET_ASSET_NAME = "anime_full_dataset.csv"
         private const val SEARCH_CANDIDATE_FLOOR = 320
         private const val MIN_FTS_SUPPLEMENT_THRESHOLD = 40

@@ -78,9 +78,9 @@ AniMend integrates with [`cedya77/anime-offline-database`](https://github.com/ce
   - Excludes `UNKNOWN` types as well as non-anime `Music` / `PV` / `CM` / `Promotional` / `Advertisement` entries folded under cedya77 `SPECIAL` (or `pv`/`cm`/`commercial` tags), while keeping genuine `TV`/`Movie`/`OVA`/`ONA`/`Special` anime (including music-themed TV/Movie series).
   - Sets `coverUrl = null` on all ingested records so third-party artwork CDN URLs are never redistributed.
 - **Initial CSV Reconciliation (`reconcile-initial`):**
-  - Parses `app/src/main/assets/anime_full_dataset.csv` identically to `AnimeCsvParser` (`28,820` valid baseline entries).
-  - Preserves all bundled CSV records intact (never removes CSV-only records and never overwrites curated CSV metadata on overlap, logging status/type/title conflicts cleanly in the report) while adding eligible missing single-MAL entries (`1,906` entries in `2026-49`, bringing the reconciled baseline to `30,726` active + archived entries).
-  - Because Android APK v2.1.1+ and v2.2 installs initialize Room from the bundled CSV at `catalogSequence = 1`, the planner publishes initial enrichment as `seq 1 (CSV baseline) -> seq 2 (reconciled CSV + cedya77)`, and subsequent weekly runs recover `seq 2+` (plus `seq 1`) to emit cumulative multi-base deltas.
+  - Parses `app/src/main/assets/anime_full_dataset.csv` identically to `AnimeCsvParser` (`8,248` valid Wikidata CC0 baseline entries).
+  - Preserves all bundled CSV records intact (never removes CSV-only records and never overwrites curated CSV metadata on overlap, logging status/type/title conflicts cleanly in the report) while adding eligible missing entries.
+  - Because Android APK installs initialize Room from the bundled CSV at `catalogSequence = 1`, the planner publishes initial enrichment from sequence `1` onward, and subsequent weekly runs recover prior sequences to emit cumulative multi-base deltas.
 
 ### Local Publisher CLI (`tools/catalog_publisher.py`)
 Python 3.9+ standard library only (zero external dependencies).

@@ -1,11 +1,11 @@
 # AniMend Notices & Data Provenance
 
 ## Application
-AniMend (`com.drxgon.animend`) is an offline-first Android anime companion built with Kotlin, Jetpack Compose, Room, DataStore, WorkManager, OkHttp, Retrofit, Moshi, and Coil.
+AniMend (`com.drxgon.animend`) is an offline-first Android anime companion built with Kotlin, Jetpack Compose, Room, DataStore, WorkManager, OkHttp, and Moshi.
 
 ## Catalogue Data & Redistribution Notice
-- **Bundled Baseline (`app/src/main/assets/anime_full_dataset.csv`):** Provides offline local catalogue initialization inside the application (`catalog_sync_state` sequence `1`, `28,820` valid records). Preserved locally in-app and not republished wholesale as a third-party release asset.
-- **Online Poster Artwork:** Poster artwork lookups query public endpoints of **AniList** (`graphql.anilist.co`) and **Jikan** (`api.jikan.moe`) directly from the user's device when online. Cover URLs are never redistributed in upstream catalogue delta packages (`coverUrl: null`).
+- **Bundled Baseline (`app/src/main/assets/anime_full_dataset.csv`):** Provides offline local catalogue initialization inside the application (`8,248` Wikidata CC0 records, IDs starting at `1000001`, synced from `catalogue/animend_catalogue.csv`).
+- **Title Cards:** Anime cards are rendered locally in Jetpack Compose using title, year, format, and primary genre metadata without third-party poster image lookups.
 - **Incremental Upstream Source (`cedya77/anime-offline-database`, Acquisition & Validation Wired — Production Publication Gated):**
   - Source repository: `https://github.com/cedya77/anime-offline-database` (derived from `manami-project/anime-offline-database`).
   - Upstream database license: **Open Data Commons Open Database License (ODbL) v1.0**; individual contents license: **Database Contents License (DbCL) v1.0**.

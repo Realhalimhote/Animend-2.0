@@ -198,7 +198,7 @@ class ExplicitContentPreferenceTest {
 
         val gateVm = managedViewModel("fresh_1") { MainGateViewModel(repo) }
 
-        // Wait until the real bundled catalog finishes importing (>= 28,000) and genre onboarding appears.
+        // Wait until the real bundled catalog finishes importing (>= 5,000) and genre onboarding appears.
         val onboardingState = awaitUiState(gateVm.uiState, timeoutMs = 45_000L) {
             it is AppGateUiState.Onboarding
         } as AppGateUiState.Onboarding
@@ -207,7 +207,7 @@ class ExplicitContentPreferenceTest {
         assertEquals(ImportStatus.Ready, repo.importStatus.value)
         assertFalse("Explicit Hentai genre must not appear in onboarding facets", "Hentai" in onboardingState.availableGenres)
         assertFalse("Explicit Erotica genre must not appear in onboarding facets", "Erotica" in onboardingState.availableGenres)
-        assertTrue(db.animeDao().getAnimeCount() >= 28000)
+        assertTrue(db.animeDao().getAnimeCount() >= 5000)
 
         // Complete genre/theme onboarding -> explicit-content prompt appears immediately
         gateVm.toggleGenre("Action")
@@ -230,8 +230,8 @@ class ExplicitContentPreferenceTest {
     @Test
     fun existingUpgradeUser_promptsOnceAfterDbLoads_withoutWipingWatchlistOrCachedCovers() = runBlocking {
         val db = createInMemoryDb()
-        // Seed 28,005 catalog rows + user watchlist + cached coverUrl simulating an existing 2.1.1 install
-        val seededCatalog = buildCatalogBatch(28_005)
+        // Seed 5,005 catalog rows + user watchlist + cached coverUrl simulating an existing install
+        val seededCatalog = buildCatalogBatch(5_005)
         seededCatalog.chunked(2000).forEach { chunk ->
             db.animeDao().insertBatchRaw(chunk)
         }
@@ -262,7 +262,7 @@ class ExplicitContentPreferenceTest {
         awaitUiState(gateVm.uiState) { it == AppGateUiState.Ready }
         assertEquals(true, prefs.getSnapshot().includeExplicitContent)
         assertTrue(prefs.getSnapshot().onboardingCompleted)
-        assertEquals(28_005, db.animeDao().getAnimeCount())
+        assertEquals(5_005, db.animeDao().getAnimeCount())
         val savedEntry = db.watchlistDao().getAllEntriesSnapshot().single()
         assertEquals(1, savedEntry.animeId)
         assertEquals(WatchStatus.WATCHED.name, savedEntry.status)
@@ -286,7 +286,7 @@ class ExplicitContentPreferenceTest {
 
         val prefsFile = tempFolder.newFile("filtering_prefs.preferences_pb")
         val (repo, prefs) = createRepository(db, prefsFile)
-        prefs.setImportCompleted(1)
+        prefs.setImportCompleted(AnimeRepository.CURRENT_IMPORT_VERSION)
         prefs.saveOnboardingPreferences(setOf("Sports", "Action"), emptySet())
         prefs.setIncludeExplicitContent(false)
 
@@ -378,7 +378,7 @@ class ExplicitContentPreferenceTest {
 
         val prefsFile = tempFolder.newFile("reactive_vms.preferences_pb")
         val (repo, prefs) = createRepository(db, prefsFile)
-        prefs.setImportCompleted(1)
+        prefs.setImportCompleted(AnimeRepository.CURRENT_IMPORT_VERSION)
         prefs.saveOnboardingPreferences(setOf("Sports"), emptySet())
         prefs.setIncludeExplicitContent(false)
 

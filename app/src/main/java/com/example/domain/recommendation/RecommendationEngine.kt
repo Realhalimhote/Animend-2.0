@@ -753,9 +753,7 @@ open class RecommendationEngine(
 
     internal fun extractKeywords(synopsis: String?): Set<String> {
         if (synopsis.isNullOrBlank() || isGeneratedSynopsis(synopsis)) return emptySet()
-        val cleaned = synopsis
-            .replace("[Written by MAL Rewrite]", "", ignoreCase = true)
-            .lowercase(Locale.ROOT)
+        val cleaned = synopsis.lowercase(Locale.ROOT)
         val tokens = cleaned.split(NON_WORD_REGEX)
         val result = HashSet<String>(24)
         for (token in tokens) {

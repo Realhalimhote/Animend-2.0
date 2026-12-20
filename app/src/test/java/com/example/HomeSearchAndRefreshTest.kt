@@ -140,7 +140,7 @@ class HomeSearchAndRefreshTest {
             PreferenceDataStoreFactory.create(scope = scope, produceFile = { prefsFile })
         )
 
-        val rows = ArrayList<AnimeEntity>(28_005)
+        val rows = ArrayList<AnimeEntity>(5_005)
         rows.add(
             sampleEntity(
                 id = 51367,
@@ -183,7 +183,7 @@ class HomeSearchAndRefreshTest {
             )
         )
         var id = 60_000
-        while (rows.size < 28_005) {
+        while (rows.size < 5_005) {
             rows.add(sampleEntity(id = id, title = "Archive Entry $id", popularity = id))
             id++
         }

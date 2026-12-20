@@ -16,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.security.MessageDigest
 
 class AnimeCatalogUnitTest {
 
@@ -48,7 +49,7 @@ class AnimeCatalogUnitTest {
     }
 
     @Test
-    fun realDatasetCsv_parsesAll28820ValidUniqueRecordsCleanly() {
+    fun realDatasetCsv_parsesScorelessWikidataRecordsCleanly() {
         val csvFile = listOf(
             File("src/main/assets/anime_full_dataset.csv"),
             File("app/src/main/assets/anime_full_dataset.csv")
@@ -56,33 +57,72 @@ class AnimeCatalogUnitTest {
 
         assertNotNull("anime_full_dataset.csv must exist in assets", csvFile)
 
-        val seenIds = HashSet<Int>(30000)
+        val seenIds = HashSet<Int>(10_000)
+        var neonGenesisEvangelion: AnimeEntity? = null
+        var yourName: AnimeEntity? = null
         var cowboyBebop: AnimeEntity? = null
-        var kokoroConnect: AnimeEntity? = null
-        var afterMalformedRecord: AnimeEntity? = null
 
         val total = csvFile!!.inputStream().use { stream ->
             AnimeCsvParser.parseStream(stream, batchSize = 2000) { batch, _ ->
                 batch.forEach { entity ->
-                    seenIds.add(entity.animeId)
+                    assertTrue("Every row must have a non-blank title (id=${entity.animeId})", entity.title.isNotBlank())
+                    assertEquals("Wikidata baseline must have null score (id=${entity.animeId})", null, entity.score)
+                    assertEquals("Wikidata baseline must have null rank (id=${entity.animeId})", null, entity.rank)
+                    assertEquals("Wikidata baseline must have null rating (id=${entity.animeId})", null, entity.rating)
+                    assertTrue("Duplicate anime_id ${entity.animeId}", seenIds.add(entity.animeId))
                     when (entity.animeId) {
-                        1 -> cowboyBebop = entity
-                        11887 -> kokoroConnect = entity
-                        57666 -> afterMalformedRecord = entity
+                        1000001 -> neonGenesisEvangelion = entity
+                        1002609 -> yourName = entity
+                        1003911 -> cowboyBebop = entity
                     }
                 }
             }
         }
 
-        assertEquals(28820, total)
-        assertEquals(28820, seenIds.size)
+        assertTrue("Expected at least 5000 records, got $total", total >= 5000)
+        assertEquals(AnimeCsvParser.ESTIMATED_TOTAL_RECORDS, total)
+        assertEquals(total, seenIds.size)
+        assertFalse(seenIds.contains(0))
+        assertNotNull(neonGenesisEvangelion)
+        assertEquals("Neon Genesis Evangelion", neonGenesisEvangelion?.title)
+        assertNotNull(yourName)
+        assertEquals("Your Name", yourName?.title)
         assertNotNull(cowboyBebop)
         assertEquals("Cowboy Bebop", cowboyBebop?.title)
-        assertNotNull(kokoroConnect)
-        assertEquals("Kokoro Connect", kokoroConnect?.title)
-        assertNotNull("Records after malformed line 62793 must be preserved", afterMalformedRecord)
-        assertEquals("Sonna Omoide ga", afterMalformedRecord?.title)
-        assertFalse(seenIds.contains(0))
+    }
+
+    @Test
+    fun bundledDatasetAsset_matchesSourceCatalogueExactly() {
+        val bundledFile = listOf(
+            File("src/main/assets/anime_full_dataset.csv"),
+            File("app/src/main/assets/anime_full_dataset.csv")
+        ).firstOrNull { it.exists() }
+        val sourceCatalogueFile = listOf(
+            File("../catalogue/animend_catalogue.csv"),
+            File("catalogue/animend_catalogue.csv")
+        ).firstOrNull { it.exists() }
+
+        assertNotNull("app/src/main/assets/anime_full_dataset.csv must exist", bundledFile)
+        assertNotNull("catalogue/animend_catalogue.csv must exist", sourceCatalogueFile)
+
+        fun sha256(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        assertEquals(
+            "Bundled anime_full_dataset.csv drifted from catalogue/animend_catalogue.csv",
+            sha256(sourceCatalogueFile!!),
+            sha256(bundledFile!!)
+        )
     }
 
     @Test

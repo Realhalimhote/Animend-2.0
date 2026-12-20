@@ -168,10 +168,10 @@ class NotificationAutoDismissAndThemeAuditTest {
             PreferenceDataStoreFactory.create(scope = scope, produceFile = { prefsFile })
         )
 
-        val rows = ArrayList<AnimeEntity>(28_002)
+        val rows = ArrayList<AnimeEntity>(5_002)
         rows.add(sampleEntity(id = 101, title = "Alpha Chronicle"))
         var id = 50_000
-        while (rows.size < 28_002) {
+        while (rows.size < 5_002) {
             rows.add(sampleEntity(id = id, title = "Archive Entry $id"))
             id++
         }
