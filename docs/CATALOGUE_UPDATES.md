@@ -64,14 +64,42 @@ Implemented by `RemoteCatalogManifestParser` and `RemoteCatalogManifestCodec`:
 
 ---
 
-## 4. Generating, Validating, and Publishing Catalogue Updates
+## 4. Generating, Acquiring, Reconciling, and Publishing Catalogue Updates
+
+### Upstream Acquisition & Initial CSV Reconciliation (`tools/cedya77_source.py`)
+AniMend integrates with [`cedya77/anime-offline-database`](https://github.com/cedya77/anime-offline-database) via standard-library-only Python modules (`tools/cedya77_source.py`, `tools/catalog_publisher.py`, `tools/catalog_release_planner.py`):
+- **Upstream Release Retrieval (`fetch-cedya77`):**
+  - Queries GitHub Release metadata (`releases/tags/latest`) to inspect asset digest (`sha256`), size, release tag, and JSONL line-1 metadata (`$schema` revision tag e.g. `2026-49`, `lastUpdate`, `repository`, `license`).
+  - Compares the remote asset SHA-256 against `sourceMetadata.upstreamAssetSha256` from the latest recovered GitHub Release snapshot and skips downloading the full `anime-offline-database.jsonl` asset (`~61.5 MB`) whenever unchanged.
+  - Downloads via bounded HTTPS streaming to a temp file, verifies byte size and SHA-256, validates every entry against `schemas/anime-offline-database.jsonl.schema.json`, and cleans temporary files on any failure without disturbing previously valid snapshots.
+- **Identifier, Scope & Status Normalization:**
+  - Matches records strictly via `myanimelist.net/anime/<id>` in `sources`; entries lacking a MAL ID (`7,572` in `2026-49`) or listing multiple distinct MAL IDs (`16` ambiguous entries) are tracked in the reconciliation report and skipped safely rather than invented or merged arbitrarily.
+  - Preserves exact airing statuses (`FINISHED -> "Finished Airing"`, `ONGOING -> "Currently Airing"`, `UPCOMING -> "Not yet aired"`, `UNKNOWN -> null`) and seasons (`UNDEFINED -> null`), without fabricating missing premiere years or episode counts (`episodes == 0 -> null`).
+  - Excludes `UNKNOWN` types as well as non-anime `Music` / `PV` / `CM` / `Promotional` / `Advertisement` entries folded under cedya77 `SPECIAL` (or `pv`/`cm`/`commercial` tags), while keeping genuine `TV`/`Movie`/`OVA`/`ONA`/`Special` anime (including music-themed TV/Movie series).
+  - Sets `coverUrl = null` on all ingested records so third-party artwork CDN URLs are never redistributed.
+- **Initial CSV Reconciliation (`reconcile-initial`):**
+  - Parses `app/src/main/assets/anime_full_dataset.csv` identically to `AnimeCsvParser` (`28,820` valid baseline entries).
+  - Preserves all bundled CSV records intact (never removes CSV-only records and never overwrites curated CSV metadata on overlap, logging status/type/title conflicts cleanly in the report) while adding eligible missing single-MAL entries (`1,906` entries in `2026-49`, bringing the reconciled baseline to `30,726` active + archived entries).
+  - Because Android APK v2.1.1+ and v2.2 installs initialize Room from the bundled CSV at `catalogSequence = 1`, the planner publishes initial enrichment as `seq 1 (CSV baseline) -> seq 2 (reconciled CSV + cedya77)`, and subsequent weekly runs recover `seq 2+` (plus `seq 1`) to emit cumulative multi-base deltas.
 
 ### Local Publisher CLI (`tools/catalog_publisher.py`)
 Python 3.9+ standard library only (zero external dependencies).
 
 ```bash
-# Run publisher unit tests
+# Run all publisher, weekly planner, and cedya77 acquisition/reconciliation unit tests
 python3 -m unittest discover -s tools -p "test_*.py" -v
+
+# Fetch & verify latest cedya77 JSONL release locally
+python3 tools/catalog_publisher.py fetch-cedya77 \
+  --dest build/cedya77_cache/anime-offline-database.jsonl
+
+# Run initial CSV reconciliation against a downloaded cedya77 JSONL snapshot
+python3 tools/catalog_publisher.py reconcile-initial \
+  --csv app/src/main/assets/anime_full_dataset.csv \
+  --jsonl build/cedya77_cache/anime-offline-database.jsonl \
+  --snapshot-out build/tmp_reconcile/reconciled_baseline_seq1.json \
+  --report-out build/tmp_reconcile/reconciliation_report.json \
+  --markdown-out build/tmp_reconcile/reconciliation_report.md
 
 # Generate and validate a controlled synthetic test delta (seq 1 -> 2)
 python3 tools/catalog_publisher.py generate \
@@ -90,16 +118,16 @@ python3 tools/catalog_publisher.py validate --output-dir build/tmp_catalog_dist
 ### Dedicated GitHub Actions Workflow (`.github/workflows/publish-catalogue.yml`)
 - **Separated from APK builds:** APK builds live in `.github/workflows/build-apk.yml`; catalogue updates run via `publish-catalogue.yml` independently without requiring an APK rebuild.
 - **Weekly Schedule + Manual Dispatch:**
-  - `schedule`: Runs every **Sunday at 03:00 UTC** (`cron: "0 3 * * 0"`).
-  - `workflow_dispatch`: Preserves manual dry-run (`dry_run: true`) and test-channel (`release_channel: test`) testing inputs.
+  - `schedule`: Runs every **Sunday at 03:00 UTC** (`cron: "0 3 * * 0"`) with `--source-mode auto`, automatically fetching/validating `cedya77/anime-offline-database` in runner temp space (unless overridden by `vars.CATALOG_SOURCE_SNAPSHOT_PATH`).
+  - `workflow_dispatch`: Preserves manual `snapshot` synthetic dry-run (`dry_run: true`, `release_channel: test`) testing inputs and exposes optional `source_mode: cedya77` for on-demand acquisition dry-runs.
   - `concurrency`: Uses group `animend-catalog-publisher-${{ github.ref }}` with `cancel-in-progress: false` so runs never overlap or abort mid-publish.
 - **Licensing & Provenance Gate (`tools/catalogue_source_policy.json`):**
-  - Production publishing stays **`blocked`** by default until `productionPublishingEnabled: true`, `provenanceAudit.status: "approved"`, all four verification flags (`redistributionRightsVerified`, `attributionRequirementsVerified`, `provenanceVerified`, `noticeUpdated`), attribution metadata, and a real non-fixture source snapshot are verified and committed in `tools/catalogue_source_policy.json`.
-  - Scheduled runs automatically default to validation/dry-run mode while the licensing gate is closed and surface the `blocked` reason in `$GITHUB_STEP_SUMMARY`.
+  - Production publishing stays **`blocked`** by default until `productionPublishingEnabled: true`, `provenanceAudit.status: "approved"`, all four verification flags (`redistributionRightsVerified`, `attributionRequirementsVerified`, `provenanceVerified`, `noticeUpdated`), and attribution/legal sign-off are committed in `tools/catalogue_source_policy.json`.
+  - Scheduled runs automatically default to validation/dry-run mode while the licensing gate is closed and surface upstream status, reconciliation counts, and the exact `blocked` reason in `$GITHUB_STEP_SUMMARY`.
   - Activating live production publishing also requires repository variable `vars.CATALOG_PRODUCTION_PUBLISHING_APPROVED == 'true'` (plus `confirm_production_publish = PUBLISH_PRODUCTION_CATALOG` on manual production dispatches). Synthetic fixture paths or `"synthetic-fixture"` records are rejected on production.
 - **Cross-Run State Recovery & No-Op Skipping:**
-  - Published catalogue releases attach `animend-catalog-snapshot.json` and `animend-catalog-snapshot.sha256` alongside `animend-catalog-manifest.json` and `*-delta.json` so subsequent weekly runs reliably recover prior snapshots and monotonic sequences directly from GitHub Releases (never expiring Actions artifacts and without dirtying `main`).
-  - Unchanged snapshots (zero meaningful anime/relation diffs after excluding `Music`/`PV`/`CM`) skip publication cleanly (`publicationOutcome: skipped`).
+  - Published catalogue releases attach `animend-catalog-snapshot.json` (preserving `sourceMetadata` with `upstreamRevision` and `upstreamAssetSha256`) and `animend-catalog-snapshot.sha256` alongside `animend-catalog-manifest.json` and `*-delta.json` so subsequent weekly runs reliably recover prior snapshots and monotonic sequences directly from GitHub Releases.
+  - Identical upstream SHA-256 digests or zero meaningful anime/relation diffs skip delta generation and publication cleanly (`publicationOutcome: skipped` or `blocked` when provenance gate is closed).
 - **Least Privilege & Isolation:** Top-level job uses `contents: read`; `publish-catalogue-release` (`contents: write`) executes only when `should_publish == 'true'`, keeps `catalog-test-seq-*` prereleases isolated from `catalog-seq-*` production releases, and refuses to overwrite any existing release tag.
 
 ---

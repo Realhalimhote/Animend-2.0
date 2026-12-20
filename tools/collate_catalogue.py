@@ -1,0 +1,1731 @@
+#!/usr/bin/env python3
+"""Collate an anime catalogue for AniMend from Wikidata (CC0).
+
+Uses Python 3 standard library only. Fetches all data from Wikidata's SPARQL
+endpoint before modifying any file, validates manual overrides and the ID
+registry strictly, enforces a 5% shrink guard, and writes all outputs
+atomically.
+
+Outputs (under ``catalogue/`` by default):
+  - animend_catalogue.csv  (24 columns, all fields quoted)
+  - animend_ids.csv        (permanent ID registry: animend_id, code, wikidata_qid)
+  - todo.csv               (held-back titles sorted by wiki_pages descending)
+  - manual.csv             (created with starter header on first run; updated
+                            only when assigning IDs to new manual-only titles)
+  - report.md              (summary counts, hold-back reasons, fill %, classes)
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import email.utils
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+SPARQL_ENDPOINT = "https://query.wikidata.org/sparql"
+DEFAULT_USER_AGENT = (
+    "AniMendCatalogueCollator/1.0 "
+    "(https://github.com/Realhalimhote/Animend-2.0; CC0 Wikidata collation)"
+)
+
+BATCH_SIZE = 200
+FIRST_ANIMEND_ID = 1000001
+SHRINK_LIMIT = 0.05
+
+OUTPUT_COLUMNS: List[str] = [
+    "anime_id",
+    "title",
+    "english_title",
+    "japanese_title",
+    "synopsis",
+    "type",
+    "source",
+    "episodes",
+    "status",
+    "duration",
+    "rating",
+    "year",
+    "season",
+    "score",
+    "scored_by",
+    "members",
+    "favorites",
+    "rank",
+    "popularity",
+    "genres",
+    "explicit_genres",
+    "themes",
+    "demographics",
+    "studios",
+]
+
+LIST_COLUMNS: Set[str] = {
+    "genres",
+    "explicit_genres",
+    "themes",
+    "demographics",
+    "studios",
+}
+
+MANUAL_COLUMNS: List[str] = ["wikidata_qid"] + OUTPUT_COLUMNS
+ID_REGISTRY_COLUMNS: List[str] = ["animend_id", "code", "wikidata_qid"]
+TODO_COLUMNS: List[str] = ["wikidata_qid", "working_title", "reason", "wiki_pages", "link"]
+
+# Core Wikidata classes requested for discovery.
+TARGET_CLASS_LABELS: Dict[str, str] = {
+    "Q63952888": "anime television series",
+    "Q20650540": "anime film",
+    "Q220898": "original video animation",
+    "Q1047299": "original net animation",
+    "Q104775758": "anime television special",
+}
+
+# Wikidata quantity unit QIDs -> multiplier to minutes.
+UNIT_TO_MINUTES: Dict[str, float] = {
+    "Q7727": 1.0,       # minute
+    "Q11574": 1.0 / 60, # second
+    "Q25235": 60.0,     # hour
+}
+
+# Format mapping from Wikidata P31 QIDs (checked in priority order).
+QID_TO_TYPE: Dict[str, str] = {
+    "Q104775758": "Special", # anime television special
+    "Q220898": "OVA",        # original video animation
+    "Q113687694": "OVA",     # original video animation series
+    "Q1047299": "ONA",       # original net animation
+    "Q113671041": "ONA",     # original net animation series
+    "Q20650540": "Movie",    # anime film
+    "Q202866": "Movie",      # animated film
+    "Q29168811": "Movie",    # animated feature film
+    "Q17517379": "Movie",    # animated short film
+    "Q506240": "Movie",      # television film
+    "Q63952888": "TV",       # anime television series
+    "Q100269041": "TV",      # anime television series season
+}
+
+ADULT_TERMS: Tuple[str, ...] = ("hentai", "erotic", "pornograph")
+
+# Map lowercased Wikidata genre labels -> (genres, themes, demographics).
+GENRE_MAP: Dict[str, Tuple[List[str], List[str], List[str]]] = {
+    # Standard AniMend genres
+    "action": (["Action"], [], []),
+    "action anime": (["Action"], [], []),
+    "action-adventure": (["Action", "Adventure"], [], []),
+    "action adventure": (["Action", "Adventure"], [], []),
+    "adventure": (["Adventure"], [], []),
+    "avant-garde": (["Avant Garde"], [], []),
+    "avant garde": (["Avant Garde"], [], []),
+    "experimental": (["Avant Garde"], [], []),
+    "boys' love": (["Boys Love"], [], []),
+    "boys love": (["Boys Love"], [], []),
+    "yaoi": (["Boys Love"], [], []),
+    "shonen-ai": (["Boys Love"], [], []),
+    "shounen-ai": (["Boys Love"], [], []),
+    "comedy": (["Comedy"], [], []),
+    "comic": (["Comedy"], [], []),
+    "comedy-drama": (["Comedy", "Drama"], [], []),
+    "comedy drama": (["Comedy", "Drama"], [], []),
+    "romantic comedy": (["Comedy", "Romance"], [], []),
+    "romcom": (["Comedy", "Romance"], [], []),
+    "drama": (["Drama"], [], []),
+    "ecchi": (["Ecchi"], [], []),
+    "erotica": (["Erotica"], [], []),
+    "erotic": (["Erotica"], [], []),
+    "fantasy": (["Fantasy"], [], []),
+    "dark fantasy": (["Fantasy"], [], []),
+    "high fantasy": (["Fantasy"], [], []),
+    "epic fantasy": (["Fantasy"], [], []),
+    "urban fantasy": (["Fantasy"], ["Urban Fantasy"], []),
+    "science fantasy": (["Fantasy", "Sci-Fi"], [], []),
+    "girls' love": (["Girls Love"], [], []),
+    "girls love": (["Girls Love"], [], []),
+    "yuri": (["Girls Love"], [], []),
+    "shojo-ai": (["Girls Love"], [], []),
+    "shoujo-ai": (["Girls Love"], [], []),
+    "gourmet": (["Gourmet"], [], []),
+    "cooking": (["Gourmet"], [], []),
+    "food": (["Gourmet"], [], []),
+    "hentai": (["Hentai"], [], []),
+    "horror": (["Horror"], [], []),
+    "mystery": (["Mystery"], [], []),
+    "whodunit": (["Mystery"], [], []),
+    "romance": (["Romance"], [], []),
+    "romantic": (["Romance"], [], []),
+    "science fiction": (["Sci-Fi"], [], []),
+    "sci-fi": (["Sci-Fi"], [], []),
+    "sci fi": (["Sci-Fi"], [], []),
+    "cyberpunk": (["Sci-Fi"], [], []),
+    "steampunk": (["Sci-Fi"], [], []),
+    "space opera": (["Sci-Fi"], ["Space"], []),
+    "slice of life": (["Slice of Life"], [], []),
+    "sport": (["Sports"], [], []),
+    "sports": (["Sports"], [], []),
+    "supernatural": (["Supernatural"], [], []),
+    "paranormal": (["Supernatural"], [], []),
+    "occult": (["Supernatural"], [], []),
+    "suspense": (["Suspense"], [], []),
+    "thriller": (["Suspense"], [], []),
+    # Themes (explicitly requested + clean exact AniMend matches)
+    "mecha": ([], ["Mecha"], []),
+    "school": ([], ["School"], []),
+    "school life": ([], ["School"], []),
+    "high school": ([], ["School"], []),
+    "isekai": ([], ["Isekai"], []),
+    "music": ([], ["Music"], []),
+    "musical": ([], ["Music"], []),
+    "historical": ([], ["Historical"], []),
+    "historical fiction": ([], ["Historical"], []),
+    "period drama": ([], ["Historical"], []),
+    "military": ([], ["Military"], []),
+    "military science fiction": (["Sci-Fi"], ["Military"], []),
+    "war": ([], ["Military"], []),
+    "psychological": ([], ["Psychological"], []),
+    "psychological thriller": (["Suspense"], ["Psychological"], []),
+    "psychological drama": (["Drama"], ["Psychological"], []),
+    "martial arts": ([], ["Martial Arts"], []),
+    "harem": ([], ["Harem"], []),
+    "reverse harem": ([], ["Reverse Harem"], []),
+    "vampire": ([], ["Vampire"], []),
+    "vampire fiction": ([], ["Vampire"], []),
+    "space": ([], ["Space"], []),
+    "samurai": ([], ["Samurai"], []),
+    "detective": ([], ["Detective"], []),
+    "magical girl": ([], ["Mahou Shoujo"], []),
+    "mahou shoujo": ([], ["Mahou Shoujo"], []),
+    "time travel": ([], ["Time Travel"], []),
+    "parody": ([], ["Parody"], []),
+    "superhero": ([], ["Super Power"], []),
+    "super power": ([], ["Super Power"], []),
+    "gore": ([], ["Gore"], []),
+    "mythology": ([], ["Mythology"], []),
+    "racing": ([], ["Racing"], []),
+    "survival": ([], ["Survival"], []),
+    "reincarnation": ([], ["Reincarnation"], []),
+    "video game": ([], ["Video Game"], []),
+    # Demographics
+    "shonen": ([], [], ["Shounen"]),
+    "shounen": ([], [], ["Shounen"]),
+    "shōnen": ([], [], ["Shounen"]),
+    "shonen manga": ([], [], ["Shounen"]),
+    "shounen manga": ([], [], ["Shounen"]),
+    "shojo": ([], [], ["Shoujo"]),
+    "shoujo": ([], [], ["Shoujo"]),
+    "shōjo": ([], [], ["Shoujo"]),
+    "shojo manga": ([], [], ["Shoujo"]),
+    "shoujo manga": ([], [], ["Shoujo"]),
+    "seinen": ([], [], ["Seinen"]),
+    "seinen manga": ([], [], ["Seinen"]),
+    "josei": ([], [], ["Josei"]),
+    "josei manga": ([], [], ["Josei"]),
+    "kodomomuke": ([], [], ["Kids"]),
+    "kids": ([], [], ["Kids"]),
+}
+
+VALID_TYPES: Set[str] = {"TV", "Movie", "OVA", "ONA", "Special"}
+QID_RE = re.compile(r"^Q\d+$")
+ISO_DATE_RE = re.compile(r"^\+?(\d{4})-(\d{2})-(\d{2})")
+
+
+class CollationError(RuntimeError):
+    """Raised when validation, safety guards, or Wikidata fetching fails."""
+
+
+@dataclass
+class WikidataDate:
+    raw: str
+    precision: int
+    year: int
+    month: int
+    day: int
+
+
+@dataclass
+class WikidataItem:
+    qid: str
+    en_label: str = ""
+    mul_label: str = ""
+    ja_label: str = ""
+    instance_of: List[Tuple[str, str]] = field(default_factory=list)  # (qid, label)
+    episodes: List[str] = field(default_factory=list)
+    durations_min: List[float] = field(default_factory=list)
+    studios: List[str] = field(default_factory=list)
+    genres: List[str] = field(default_factory=list)
+    sitelinks: Optional[int] = None
+    start_dates: List[WikidataDate] = field(default_factory=list)
+    pub_dates: List[WikidataDate] = field(default_factory=list)
+    end_dates: List[WikidataDate] = field(default_factory=list)
+
+
+@dataclass
+class IdEntry:
+    animend_id: int
+    code: str
+    wikidata_qid: str
+
+
+@dataclass
+class IdRegistry:
+    entries: List[IdEntry] = field(default_factory=list)
+    by_id: Dict[int, IdEntry] = field(default_factory=dict)
+    by_qid: Dict[str, IdEntry] = field(default_factory=dict)
+    next_id: int = FIRST_ANIMEND_ID
+    dirty: bool = False
+
+    def add_entry(self, entry: IdEntry) -> None:
+        if entry.animend_id in self.by_id:
+            raise CollationError(
+                f"Duplicate animend_id {entry.animend_id} in animend_ids.csv."
+            )
+        if entry.wikidata_qid and entry.wikidata_qid in self.by_qid:
+            raise CollationError(
+                f"Duplicate wikidata_qid {entry.wikidata_qid} in animend_ids.csv."
+            )
+        self.entries.append(entry)
+        self.by_id[entry.animend_id] = entry
+        if entry.wikidata_qid:
+            self.by_qid[entry.wikidata_qid] = entry
+        if entry.animend_id >= self.next_id:
+            self.next_id = entry.animend_id + 1
+
+    def get_or_assign(self, wikidata_qid: str = "") -> IdEntry:
+        qid = wikidata_qid.strip()
+        if qid and qid in self.by_qid:
+            return self.by_qid[qid]
+        animend_id = self.next_id
+        self.next_id += 1
+        code = format_code(animend_id)
+        entry = IdEntry(animend_id=animend_id, code=code, wikidata_qid=qid)
+        self.entries.append(entry)
+        self.by_id[animend_id] = entry
+        if qid:
+            self.by_qid[qid] = entry
+        self.dirty = True
+        return entry
+
+    def bind_qid(self, animend_id: int, wikidata_qid: str) -> IdEntry:
+        qid = wikidata_qid.strip()
+        if animend_id not in self.by_id:
+            raise CollationError(
+                f"Cannot bind {qid} to unknown anime_id {animend_id}."
+            )
+        entry = self.by_id[animend_id]
+        existing_qid_entry = self.by_qid.get(qid)
+        if existing_qid_entry is not None and existing_qid_entry.animend_id != animend_id:
+            raise CollationError(
+                f"QID conflict: {qid} is already assigned to anime_id "
+                f"{existing_qid_entry.animend_id}, not {animend_id}."
+            )
+        if entry.wikidata_qid and entry.wikidata_qid != qid:
+            raise CollationError(
+                f"QID conflict: anime_id {animend_id} is already bound to "
+                f"{entry.wikidata_qid}, not {qid}."
+            )
+        if entry.wikidata_qid != qid:
+            entry.wikidata_qid = qid
+            self.by_qid[qid] = entry
+            self.dirty = True
+        return entry
+
+
+@dataclass
+class ManualRow:
+    row_number: int
+    values: Dict[str, str]
+
+    @property
+    def wikidata_qid(self) -> str:
+        return self.values.get("wikidata_qid", "").strip()
+
+    @property
+    def anime_id(self) -> str:
+        return self.values.get("anime_id", "").strip()
+
+
+def format_code(animend_id: int) -> str:
+    """Format an AniMend permanent ID (e.g. 1000001 -> AM-000001)."""
+    offset = animend_id - (FIRST_ANIMEND_ID - 1)
+    if offset < 1:
+        offset = animend_id
+    return f"AM-{offset:06d}"
+
+
+def normalize_title(text: str) -> str:
+    """Normalize a title for duplicate / manual-entry matching."""
+    cleaned = re.sub(r"[\s:;\-–—_.,!?'\"()\[\]/]+", " ", text.strip().lower())
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def parse_retry_after(header_value: Optional[str]) -> Optional[float]:
+    """Parse HTTP Retry-After header (seconds or HTTP-date)."""
+    if not header_value:
+        return None
+    raw = header_value.strip()
+    try:
+        delay = float(raw)
+        return max(0.0, delay)
+    except ValueError:
+        pass
+    try:
+        parsed_dt = email.utils.parsedate_to_datetime(raw)
+        if parsed_dt.tzinfo is None:
+            parsed_dt = parsed_dt.replace(tzinfo=dt.timezone.utc)
+        now = dt.datetime.now(dt.timezone.utc)
+        return max(0.0, (parsed_dt - now).total_seconds())
+    except (TypeError, ValueError):
+        return None
+
+
+def sparql(
+    query: str,
+    *,
+    endpoint: str = SPARQL_ENDPOINT,
+    user_agent: str = DEFAULT_USER_AGENT,
+    timeout: int = 90,
+    max_retries: int = 5,
+    base_backoff: float = 2.0,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    opener: Optional[Callable[..., Any]] = None,
+) -> Dict[str, Any]:
+    """Execute a SPARQL query against Wikidata with retry/backoff."""
+    encoded = urllib.parse.urlencode({"query": query, "format": "json"}).encode("utf-8")
+    req = urllib.request.Request(
+        endpoint,
+        data=encoded,
+        headers={
+            "Accept": "application/sparql-results+json",
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            "User-Agent": user_agent,
+        },
+        method="POST",
+    )
+    open_fn = opener or urllib.request.urlopen
+
+    last_err: Optional[Exception] = None
+    for attempt in range(max_retries + 1):
+        try:
+            with open_fn(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8")
+            return json.loads(raw)
+        except urllib.error.HTTPError as exc:
+            last_err = exc
+            if exc.code in (429, 500, 502, 503, 504) and attempt < max_retries:
+                retry_after = parse_retry_after(
+                    exc.headers.get("Retry-After") if exc.headers else None
+                )
+                delay = (
+                    retry_after
+                    if retry_after is not None
+                    else base_backoff * (2 ** attempt)
+                )
+                sleep_fn(delay)
+                continue
+            raise CollationError(
+                f"Wikidata SPARQL HTTP error {exc.code}: {exc.reason}"
+            ) from exc
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            last_err = exc
+            if attempt < max_retries:
+                sleep_fn(base_backoff * (2 ** attempt))
+                continue
+            raise CollationError(f"Wikidata SPARQL request failed: {exc}") from exc
+
+    raise CollationError(f"Wikidata SPARQL request failed after retries: {last_err}")
+
+
+def build_class_discovery_query() -> str:
+    classes = " ".join(f"wd:{qid}" for qid in TARGET_CLASS_LABELS)
+    return (
+        "SELECT DISTINCT ?item ?cls WHERE {\n"
+        f"  VALUES ?cls {{ {classes} }}\n"
+        "  ?item wdt:P31 ?cls .\n"
+        "}"
+    )
+
+
+def build_p4086_discovery_query() -> str:
+    return (
+        "SELECT DISTINCT ?item WHERE {\n"
+        "  ?item wdt:P4086 [] .\n"
+        "}"
+    )
+
+
+def build_details_query(qids: Sequence[str]) -> str:
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    return (
+        "SELECT DISTINCT ?item ?prop ?val ?lang ?prec ?unit WHERE {\n"
+        f"  VALUES ?item {{ {values} }}\n"
+        "  {\n"
+        "    ?item rdfs:label ?val .\n"
+        '    BIND("label" AS ?prop)\n'
+        "    BIND(LANG(?val) AS ?lang)\n"
+        '    FILTER(?lang IN ("en", "mul", "ja"))\n'
+        "  }\n"
+        "  UNION {\n"
+        "    ?item wdt:P31 ?cls .\n"
+        '    OPTIONAL { ?cls rdfs:label ?clsLabel . FILTER(LANG(?clsLabel) = "en") }\n'
+        '    BIND("instance_of" AS ?prop)\n'
+        '    BIND(CONCAT(REPLACE(STR(?cls), "^.*/", ""), "|", COALESCE(?clsLabel, "")) AS ?val)\n'
+        "  }\n"
+        "  UNION {\n"
+        "    ?item p:P1113 ?stmt .\n"
+        "    ?stmt wikibase:rank ?r ; ps:P1113 ?val .\n"
+        "    FILTER(?r != wikibase:DeprecatedRank)\n"
+        '    BIND("episodes" AS ?prop)\n'
+        "  }\n"
+        "  UNION {\n"
+        "    ?item p:P2047 ?stmt .\n"
+        "    ?stmt wikibase:rank ?r ; psv:P2047 ?dv .\n"
+        "    FILTER(?r != wikibase:DeprecatedRank)\n"
+        "    ?dv wikibase:quantityAmount ?val ; wikibase:quantityUnit ?unit .\n"
+        '    BIND("duration" AS ?prop)\n'
+        "  }\n"
+        "  UNION {\n"
+        "    ?item wdt:P272 ?st .\n"
+        '    OPTIONAL { ?st rdfs:label ?stEn . FILTER(LANG(?stEn) = "en") }\n'
+        '    OPTIONAL { ?st rdfs:label ?stMul . FILTER(LANG(?stMul) = "mul") }\n'
+        '    OPTIONAL { ?st rdfs:label ?stJa . FILTER(LANG(?stJa) = "ja") }\n'
+        '    BIND("studio" AS ?prop)\n'
+        "    BIND(COALESCE(?stEn, ?stMul, ?stJa) AS ?val)\n"
+        "    FILTER(BOUND(?val))\n"
+        "  }\n"
+        "  UNION {\n"
+        "    ?item wdt:P136 ?gn .\n"
+        '    OPTIONAL { ?gn rdfs:label ?gnEn . FILTER(LANG(?gnEn) = "en") }\n'
+        '    OPTIONAL { ?gn rdfs:label ?gnMul . FILTER(LANG(?gnMul) = "mul") }\n'
+        '    BIND("genre" AS ?prop)\n'
+        "    BIND(COALESCE(?gnEn, ?gnMul) AS ?val)\n"
+        "    FILTER(BOUND(?val))\n"
+        "  }\n"
+        "  UNION {\n"
+        "    ?item wikibase:sitelinks ?val .\n"
+        '    BIND("sitelinks" AS ?prop)\n'
+        "  }\n"
+        "  UNION {\n"
+        "    ?item p:P580 ?stmt .\n"
+        "    ?stmt wikibase:rank ?r ; psv:P580 ?tv .\n"
+        "    FILTER(?r != wikibase:DeprecatedRank)\n"
+        "    ?tv wikibase:timeValue ?val ; wikibase:timePrecision ?prec .\n"
+        '    BIND("start_date" AS ?prop)\n'
+        "  }\n"
+        "  UNION {\n"
+        "    ?item p:P577 ?stmt .\n"
+        "    ?stmt wikibase:rank ?r ; psv:P577 ?tv .\n"
+        "    FILTER(?r != wikibase:DeprecatedRank)\n"
+        "    ?tv wikibase:timeValue ?val ; wikibase:timePrecision ?prec .\n"
+        '    BIND("pub_date" AS ?prop)\n'
+        "  }\n"
+        "  UNION {\n"
+        "    ?item p:P582 ?stmt .\n"
+        "    ?stmt wikibase:rank ?r ; psv:P582 ?tv .\n"
+        "    FILTER(?r != wikibase:DeprecatedRank)\n"
+        "    ?tv wikibase:timeValue ?val ; wikibase:timePrecision ?prec .\n"
+        '    BIND("end_date" AS ?prop)\n'
+        "  }\n"
+        "}"
+    )
+
+
+def _extract_qid(uri: str) -> str:
+    if not uri:
+        return ""
+    part = uri.rsplit("/", 1)[-1].strip()
+    return part if QID_RE.match(part) else ""
+
+
+def _parse_wikidata_date(raw: str, precision_raw: str) -> Optional[WikidataDate]:
+    match = ISO_DATE_RE.match((raw or "").strip())
+    if not match:
+        return None
+    try:
+        precision = int(precision_raw)
+        year = int(match.group(1))
+        month = int(match.group(2))
+        day = int(match.group(3))
+    except (TypeError, ValueError):
+        return None
+    if year < 1900 or year > 2100:
+        return None
+    if precision >= 10 and not (1 <= month <= 12):
+        return None
+    if precision >= 11 and not (1 <= day <= 31):
+        return None
+    return WikidataDate(raw=raw, precision=precision, year=year, month=month, day=day)
+
+
+def _binding_value(binding: Dict[str, Any], key: str) -> str:
+    node = binding.get(key)
+    if isinstance(node, dict):
+        return str(node.get("value", ""))
+    return ""
+
+
+def fetch_wikidata_items(
+    sparql_fn: Callable[[str], Dict[str, Any]],
+    batch_size: int = BATCH_SIZE,
+) -> Tuple[Dict[str, WikidataItem], Counter]:
+    """Fetch all anime QIDs and their details from Wikidata before any write."""
+    class_counts: Counter = Counter()
+    discovered_qids: Set[str] = set()
+
+    # 1. Target instance-of classes.
+    class_data = sparql_fn(build_class_discovery_query())
+    for row in class_data.get("results", {}).get("bindings", []):
+        qid = _extract_qid(_binding_value(row, "item"))
+        cls_qid = _extract_qid(_binding_value(row, "cls"))
+        if qid:
+            discovered_qids.add(qid)
+            if cls_qid:
+                class_counts[cls_qid] += 1
+
+    # 2. Items with property P4086 (discovery signal only; ID value not fetched).
+    p4086_data = sparql_fn(build_p4086_discovery_query())
+    p4086_count = 0
+    for row in p4086_data.get("results", {}).get("bindings", []):
+        qid = _extract_qid(_binding_value(row, "item"))
+        if qid:
+            discovered_qids.add(qid)
+            p4086_count += 1
+    if p4086_count:
+        class_counts["P4086"] = p4086_count
+
+    sorted_qids = sorted(discovered_qids, key=lambda q: int(q[1:]))
+    items: Dict[str, WikidataItem] = {qid: WikidataItem(qid=qid) for qid in sorted_qids}
+
+    # 3. Fetch details in batches of 200 QIDs.
+    for start in range(0, len(sorted_qids), batch_size):
+        batch = sorted_qids[start : start + batch_size]
+        detail_data = sparql_fn(build_details_query(batch))
+        for row in detail_data.get("results", {}).get("bindings", []):
+            qid = _extract_qid(_binding_value(row, "item"))
+            if qid not in items:
+                continue
+            item = items[qid]
+            prop = _binding_value(row, "prop")
+            val = _binding_value(row, "val").strip()
+
+            if prop == "label":
+                lang = _binding_value(row, "lang").strip().lower()
+                if lang == "en" and val:
+                    item.en_label = val
+                elif lang == "mul" and val:
+                    item.mul_label = val
+                elif lang == "ja" and val:
+                    item.ja_label = val
+            elif prop == "instance_of" and val:
+                if "|" in val:
+                    cls_qid, cls_label = val.split("|", 1)
+                else:
+                    cls_qid, cls_label = "", val
+                pair = (cls_qid.strip(), cls_label.strip())
+                if pair not in item.instance_of:
+                    item.instance_of.append(pair)
+            elif prop == "episodes" and val:
+                item.episodes.append(val)
+            elif prop == "duration" and val:
+                unit_qid = _extract_qid(_binding_value(row, "unit"))
+                factor = UNIT_TO_MINUTES.get(unit_qid)
+                if factor is not None:
+                    try:
+                        minutes = float(val) * factor
+                        item.durations_min.append(minutes)
+                    except ValueError:
+                        pass
+            elif prop == "studio" and val:
+                if val not in item.studios:
+                    item.studios.append(val)
+            elif prop == "genre" and val:
+                if val not in item.genres:
+                    item.genres.append(val)
+            elif prop == "sitelinks" and val:
+                try:
+                    item.sitelinks = int(float(val))
+                except ValueError:
+                    pass
+            elif prop in ("start_date", "pub_date", "end_date") and val:
+                prec_raw = _binding_value(row, "prec")
+                parsed = _parse_wikidata_date(val, prec_raw)
+                if parsed is not None:
+                    if prop == "start_date":
+                        item.start_dates.append(parsed)
+                    elif prop == "pub_date":
+                        item.pub_dates.append(parsed)
+                    else:
+                        item.end_dates.append(parsed)
+
+    return items, class_counts
+
+
+def map_type(instance_of: Sequence[Tuple[str, str]]) -> str:
+    """Map Wikidata instance-of (QID, label) pairs to an AniMend format."""
+    if not instance_of:
+        return ""
+
+    # Priority order ensures TV specials / films beat generic television series.
+    priority_order = ("Special", "OVA", "ONA", "Movie", "TV")
+    core_matched: Set[str] = set()
+    label_matched: Set[str] = set()
+
+    for cls_qid, cls_label in instance_of:
+        if cls_qid in QID_TO_TYPE:
+            mapped = QID_TO_TYPE[cls_qid]
+            if cls_qid in TARGET_CLASS_LABELS:
+                core_matched.add(mapped)
+            else:
+                label_matched.add(mapped)
+            continue
+        low = cls_label.strip().lower()
+        if not low:
+            continue
+        if any(p in low for p in ("television special", "tv special", "anime special")):
+            label_matched.add("Special")
+        elif "original video animation" in low or re.search(r"\bova\b", low):
+            label_matched.add("OVA")
+        elif "original net animation" in low or re.search(r"\bona\b", low):
+            label_matched.add("ONA")
+        elif any(
+            p in low
+            for p in (
+                "anime film",
+                "animated film",
+                "animated feature film",
+                "animated short film",
+                "television film",
+                "theatrical film",
+                "short film",
+            )
+        ) or low in ("film", "movie"):
+            label_matched.add("Movie")
+        elif any(
+            p in low
+            for p in (
+                "anime television series",
+                "animated television series",
+            )
+        ):
+            label_matched.add("TV")
+
+    candidates = core_matched or label_matched
+    for candidate in priority_order:
+        if candidate in candidates:
+            return candidate
+    return ""
+
+
+def _date_sort_key(d: WikidataDate) -> Tuple[int, int, int, int]:
+    return (
+        d.year,
+        d.month if d.precision >= 10 else 13,
+        d.day if d.precision >= 11 else 32,
+        -d.precision,
+    )
+
+
+def _pick_earliest_start(item: WikidataItem) -> Optional[WikidataDate]:
+    candidates = [d for d in (item.start_dates + item.pub_dates) if d.precision >= 9]
+    if not candidates:
+        return None
+    return min(candidates, key=_date_sort_key)
+
+
+def _month_to_season(month: int) -> str:
+    if month in (1, 2, 3):
+        return "winter"
+    if month in (4, 5, 6):
+        return "spring"
+    if month in (7, 8, 9):
+        return "summer"
+    return "fall"
+
+
+def _last_day_of_month(year: int, month: int) -> dt.date:
+    if month == 12:
+        return dt.date(year, 12, 31)
+    return dt.date(year, month + 1, 1) - dt.timedelta(days=1)
+
+
+def _is_strictly_past(d: WikidataDate, today: dt.date) -> bool:
+    if d.precision >= 11:
+        try:
+            return dt.date(d.year, d.month, d.day) < today
+        except ValueError:
+            return False
+    if d.precision == 10:
+        return _last_day_of_month(d.year, d.month) < today
+    if d.precision == 9:
+        return d.year < today.year
+    return False
+
+
+def _is_strictly_future(d: WikidataDate, today: dt.date) -> bool:
+    if d.precision >= 11:
+        try:
+            return dt.date(d.year, d.month, d.day) > today
+        except ValueError:
+            return False
+    if d.precision == 10:
+        return dt.date(d.year, d.month, 1) > today
+    if d.precision == 9:
+        return d.year > today.year
+    return False
+
+
+def derive_status(
+    item: WikidataItem,
+    anime_type: str,
+    earliest_start: Optional[WikidataDate],
+    today: dt.date,
+) -> str:
+    """Return only what the dates prove ('Finished Airing', 'Not yet aired', or '')."""
+    valid_ends = [d for d in item.end_dates if d.precision >= 9]
+    if valid_ends:
+        latest_end = max(valid_ends, key=_date_sort_key)
+        if _is_strictly_past(latest_end, today):
+            return "Finished Airing"
+
+    if anime_type == "Movie" and earliest_start is not None:
+        if _is_strictly_past(earliest_start, today):
+            return "Finished Airing"
+
+    if earliest_start is not None and _is_strictly_future(earliest_start, today):
+        return "Not yet aired"
+
+    return ""
+
+
+def map_episodes(raw_values: Sequence[str]) -> str:
+    """Return a single positive integer episode count string, or ''."""
+    parsed: Set[int] = set()
+    for raw in raw_values:
+        try:
+            fval = float(raw)
+        except ValueError:
+            continue
+        if fval <= 0 or not fval.is_integer():
+            continue
+        parsed.add(int(fval))
+    if len(parsed) == 1:
+        return str(next(iter(parsed)))
+    return ""
+
+
+def map_duration(durations_min: Sequence[float], anime_type: str) -> str:
+    """Format duration if a single value between 5 and 300 minutes exists."""
+    rounded: Set[int] = set()
+    for val in durations_min:
+        if val <= 0:
+            continue
+        rounded.add(round(val))
+    if len(rounded) != 1:
+        return ""
+    minutes = next(iter(rounded))
+    if not (5 <= minutes <= 300):
+        return ""
+    if anime_type == "Movie":
+        return f"{minutes} min"
+    return f"{minutes} min per ep"
+
+
+def map_genres_themes_demographics(
+    raw_labels: Sequence[str],
+) -> Tuple[List[str], List[str], List[str]]:
+    """Map Wikidata genre labels into AniMend (genres, themes, demographics)."""
+    genres: Set[str] = set()
+    themes: Set[str] = set()
+    demographics: Set[str] = set()
+
+    for label in raw_labels:
+        low = re.sub(r"\s+", " ", label.strip().lower())
+        if not low:
+            continue
+        entry = GENRE_MAP.get(low)
+        if entry is None:
+            stripped = re.sub(
+                r"\s+(anime|manga|film|films|series|genre|fiction)$", "", low
+            ).strip()
+            entry = GENRE_MAP.get(stripped)
+        if entry is not None:
+            g_list, t_list, d_list = entry
+            genres.update(g_list)
+            themes.update(t_list)
+            demographics.update(d_list)
+
+    return sorted(genres), sorted(themes), sorted(demographics)
+
+
+def is_adult_content(labels: Iterable[str]) -> bool:
+    for label in labels:
+        low = (label or "").lower()
+        if any(term in low for term in ADULT_TERMS):
+            return True
+    return False
+
+
+def _format_genre_for_sentence(genre: str) -> str:
+    if genre == "Sci-Fi":
+        return "sci-fi"
+    return genre.lower()
+
+
+def _format_studios_for_sentence(studios: Sequence[str]) -> str:
+    names = [s.strip() for s in studios if s.strip()]
+    if not names:
+        return ""
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]}"
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def generate_synopsis(row: Dict[str, str]) -> str:
+    """Generate a concise one-line factual description from collated fields."""
+    year = row.get("year", "").strip()
+    anime_type = row.get("type", "").strip()
+    genres = parse_list_json(row.get("genres", "[]"))
+    studios = parse_list_json(row.get("studios", "[]"))
+    episodes = row.get("episodes", "").strip()
+    duration = row.get("duration", "").strip()
+
+    type_phrase = {
+        "TV": "TV anime",
+        "Movie": "anime film",
+        "OVA": "OVA",
+        "ONA": "ONA",
+        "Special": "TV special",
+    }.get(anime_type, "anime")
+
+    descriptors: List[str] = []
+    if year:
+        descriptors.append(year)
+    if genres:
+        genre_words = [_format_genre_for_sentence(g) for g in genres[:2]]
+        descriptors.append(" ".join(genre_words))
+    descriptors.append(type_phrase)
+
+    phrase = " ".join(descriptors)
+    article = "An" if phrase[:1].lower() in ("a", "e", "i", "o", "u") else "A"
+    sentence = f"{article} {phrase}"
+
+    studio_text = _format_studios_for_sentence(studios)
+    if studio_text:
+        sentence += f" from {studio_text}"
+
+    if episodes and anime_type != "Movie":
+        unit = "episode" if episodes == "1" else "episodes"
+        sentence += f", {episodes} {unit}"
+    elif duration and anime_type == "Movie":
+        sentence += f", {duration}"
+
+    return sentence + "."
+
+
+def format_list_json(values: Sequence[str]) -> str:
+    clean = [v.strip() for v in values if v and v.strip()]
+    return json.dumps(clean, ensure_ascii=False)
+
+
+def parse_list_json(raw: str) -> List[str]:
+    text = (raw or "").strip()
+    if not text or text == "[]":
+        return []
+    if text.startswith("["):
+        try:
+            loaded = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise CollationError(f"Invalid JSON array in list column: {text!r}") from exc
+        if not isinstance(loaded, list):
+            raise CollationError(f"Expected JSON array in list column: {text!r}")
+        return [str(x).strip() for x in loaded if str(x).strip()]
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
+def load_id_registry(path: Path) -> IdRegistry:
+    """Load and strictly validate catalogue/animend_ids.csv."""
+    registry = IdRegistry()
+    if not path.exists():
+        return registry
+
+    with path.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header is None:
+            return registry
+        normalized_header = [col.strip().lstrip("\ufeff") for col in header]
+        if normalized_header != ID_REGISTRY_COLUMNS:
+            raise CollationError(
+                f"Invalid header in {path}: expected {ID_REGISTRY_COLUMNS}, "
+                f"got {normalized_header}."
+            )
+        seen_codes: Set[str] = set()
+        for line_num, row in enumerate(reader, start=2):
+            if not row or all(not cell.strip() for cell in row):
+                continue
+            if len(row) != len(ID_REGISTRY_COLUMNS):
+                raise CollationError(
+                    f"Malformed row {line_num} in {path}: expected "
+                    f"{len(ID_REGISTRY_COLUMNS)} cells, got {len(row)}."
+                )
+            id_raw, code, qid = row[0].strip(), row[1].strip(), row[2].strip()
+            try:
+                animend_id = int(id_raw)
+            except ValueError as exc:
+                raise CollationError(
+                    f"Invalid animend_id {id_raw!r} on line {line_num} of {path}."
+                ) from exc
+            if animend_id < 1:
+                raise CollationError(
+                    f"animend_id must be positive on line {line_num} of {path}."
+                )
+            if not code:
+                raise CollationError(
+                    f"Empty code on line {line_num} of {path}."
+                )
+            if code in seen_codes:
+                raise CollationError(
+                    f"Duplicate code {code!r} on line {line_num} of {path}."
+                )
+            seen_codes.add(code)
+            if qid and not QID_RE.match(qid):
+                raise CollationError(
+                    f"Invalid wikidata_qid {qid!r} on line {line_num} of {path}."
+                )
+            registry.add_entry(
+                IdEntry(animend_id=animend_id, code=code, wikidata_qid=qid)
+            )
+    return registry
+
+
+def load_manual_csv(
+    path: Path, registry: IdRegistry
+) -> Tuple[List[ManualRow], bool, List[str]]:
+    """Load and strictly validate catalogue/manual.csv.
+
+    Returns ``(rows, created_starter, header_columns)``.
+    """
+    if not path.exists():
+        return [], True, list(MANUAL_COLUMNS)
+
+    with path.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header is None:
+            return [], True, list(MANUAL_COLUMNS)
+
+        header_cols = [col.strip().lstrip("\ufeff") for col in header]
+        allowed = set(MANUAL_COLUMNS)
+        unknown = [col for col in header_cols if col not in allowed]
+        if unknown:
+            raise CollationError(
+                f"Unknown column(s) in {path}: {', '.join(unknown)}."
+            )
+        if "wikidata_qid" not in header_cols or "anime_id" not in header_cols:
+            raise CollationError(
+                f"{path} must contain 'wikidata_qid' and 'anime_id' columns."
+            )
+
+        rows: List[ManualRow] = []
+        seen_qids: Dict[str, int] = {}
+        seen_ids: Dict[str, int] = {}
+        seen_new_keys: Dict[Tuple[str, str, str], int] = {}
+
+        for row_num, raw_row in enumerate(reader, start=2):
+            if not raw_row or all(not cell.strip() for cell in raw_row):
+                continue
+            if len(raw_row) > len(header_cols):
+                raise CollationError(
+                    f"Row {row_num} in {path} has too many cells "
+                    f"({len(raw_row)} > {len(header_cols)}); check for unquoted commas."
+                )
+            if len(raw_row) < len(header_cols):
+                raise CollationError(
+                    f"Row {row_num} in {path} has too few cells "
+                    f"({len(raw_row)} < {len(header_cols)})."
+                )
+
+            values = {col: raw_row[idx].strip() for idx, col in enumerate(header_cols)}
+            for list_col in LIST_COLUMNS:
+                if values.get(list_col):
+                    # Validate JSON array syntax up front before any write.
+                    values[list_col] = format_list_json(parse_list_json(values[list_col]))
+
+            qid = values.get("wikidata_qid", "")
+            aid = values.get("anime_id", "")
+
+            if qid and not QID_RE.match(qid):
+                raise CollationError(
+                    f"Invalid wikidata_qid {qid!r} on row {row_num} of {path}."
+                )
+            if qid:
+                if qid in seen_qids:
+                    raise CollationError(
+                        f"Duplicate wikidata_qid {qid!r} in {path} "
+                        f"(rows {seen_qids[qid]} and {row_num})."
+                    )
+                seen_qids[qid] = row_num
+
+            aid_int: Optional[int] = None
+            if aid:
+                try:
+                    aid_int = int(aid)
+                except ValueError as exc:
+                    raise CollationError(
+                        f"Invalid anime_id {aid!r} on row {row_num} of {path}."
+                    ) from exc
+                if aid in seen_ids:
+                    raise CollationError(
+                        f"Duplicate anime_id {aid!r} in {path} "
+                        f"(rows {seen_ids[aid]} and {row_num})."
+                    )
+                seen_ids[aid] = row_num
+                if aid_int not in registry.by_id:
+                    raise CollationError(
+                        f"Unknown anime_id {aid_int} on row {row_num} of {path} "
+                        f"(not present in animend_ids.csv)."
+                    )
+
+            # Check QID conflicts against the existing registry.
+            if qid and aid_int is not None:
+                entry_by_id = registry.by_id[aid_int]
+                entry_by_qid = registry.by_qid.get(qid)
+                if entry_by_qid is not None and entry_by_qid.animend_id != aid_int:
+                    raise CollationError(
+                        f"QID conflict on row {row_num} of {path}: {qid} already maps "
+                        f"to anime_id {entry_by_qid.animend_id}, not {aid_int}."
+                    )
+                if entry_by_id.wikidata_qid and entry_by_id.wikidata_qid != qid:
+                    raise CollationError(
+                        f"QID conflict on row {row_num} of {path}: anime_id {aid_int} "
+                        f"already maps to {entry_by_id.wikidata_qid}, not {qid}."
+                    )
+
+            if not qid and not aid:
+                title = values.get("title", "")
+                if not title:
+                    raise CollationError(
+                        f"Brand-new manual row {row_num} in {path} must specify a title."
+                    )
+                dedup_key = (
+                    normalize_title(title),
+                    values.get("type", "").lower(),
+                    values.get("year", ""),
+                )
+                if dedup_key in seen_new_keys:
+                    raise CollationError(
+                        f"Duplicate brand-new manual row in {path} "
+                        f"(rows {seen_new_keys[dedup_key]} and {row_num}) for {title!r}."
+                    )
+                seen_new_keys[dedup_key] = row_num
+
+            if values.get("type") and values["type"] not in VALID_TYPES:
+                raise CollationError(
+                    f"Invalid type {values['type']!r} on row {row_num} of {path}; "
+                    f"expected one of {sorted(VALID_TYPES)}."
+                )
+
+            rows.append(ManualRow(row_number=row_num, values=values))
+
+    return rows, False, header_cols
+
+
+def count_previous_catalogue_rows(path: Path) -> int:
+    if not path.exists():
+        return 0
+    with path.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header is None:
+            return 0
+        return sum(1 for row in reader if row and any(c.strip() for c in row))
+
+
+def empty_catalogue_row() -> Dict[str, str]:
+    row = {col: "" for col in OUTPUT_COLUMNS}
+    for col in LIST_COLUMNS:
+        row[col] = "[]"
+    return row
+
+
+def apply_manual_overrides(base: Dict[str, str], manual: ManualRow) -> Dict[str, str]:
+    merged = dict(base)
+    for col in OUTPUT_COLUMNS:
+        if col == "anime_id":
+            continue
+        override = manual.values.get(col, "")
+        if override != "":
+            merged[col] = override
+    return merged
+
+
+def _build_base_row_from_wikidata(
+    item: WikidataItem, today: dt.date
+) -> Tuple[Dict[str, str], str, bool]:
+    """Convert a WikidataItem into a base row, mapped type, and adult flag."""
+    title = item.en_label or item.mul_label
+    anime_type = map_type(item.instance_of)
+    earliest_start = _pick_earliest_start(item)
+    year = str(earliest_start.year) if earliest_start else ""
+    season = ""
+    if (
+        earliest_start is not None
+        and earliest_start.precision >= 10
+        and anime_type in ("TV", "ONA")
+    ):
+        season = _month_to_season(earliest_start.month)
+
+    status = derive_status(item, anime_type, earliest_start, today)
+    episodes = map_episodes(item.episodes)
+    duration = map_duration(item.durations_min, anime_type)
+    genres, themes, demographics = map_genres_themes_demographics(item.genres)
+    studios = sorted({s.strip() for s in item.studios if s.strip()})
+
+    all_labels: List[str] = [item.en_label, item.mul_label, item.ja_label]
+    all_labels.extend(item.genres)
+    all_labels.extend(lbl for _, lbl in item.instance_of)
+    adult = is_adult_content(all_labels)
+
+    row = empty_catalogue_row()
+    row.update(
+        {
+            "title": title,
+            "english_title": item.en_label,
+            "japanese_title": item.ja_label,
+            "type": anime_type,
+            "episodes": episodes,
+            "status": status,
+            "duration": duration,
+            "year": year,
+            "season": season,
+            "genres": format_list_json(genres),
+            "explicit_genres": "[]",
+            "themes": format_list_json(themes),
+            "demographics": format_list_json(demographics),
+            "studios": format_list_json(studios),
+        }
+    )
+    row["synopsis"] = generate_synopsis(row)
+    return row, anime_type, adult
+
+
+def collate(
+    items: Dict[str, WikidataItem],
+    class_counts: Counter,
+    registry: IdRegistry,
+    manual_rows: List[ManualRow],
+    *,
+    today: Optional[dt.date] = None,
+) -> Tuple[List[Dict[str, str]], List[Dict[str, str]], str, bool]:
+    """Assemble final catalogue rows, todo rows, report markdown, and manual_dirty."""
+    ref_today = today or dt.datetime.now(dt.timezone.utc).date()
+
+    manual_by_qid: Dict[str, ManualRow] = {}
+    manual_by_id: Dict[int, ManualRow] = {}
+    manual_new_rows: List[ManualRow] = []
+    manual_dirty = False
+
+    for mr in manual_rows:
+        if mr.wikidata_qid and mr.anime_id:
+            aid_int = int(mr.anime_id)
+            registry.bind_qid(aid_int, mr.wikidata_qid)
+            manual_by_qid[mr.wikidata_qid] = mr
+            manual_by_id[aid_int] = mr
+        elif mr.wikidata_qid:
+            manual_by_qid[mr.wikidata_qid] = mr
+        elif mr.anime_id:
+            manual_by_id[int(mr.anime_id)] = mr
+        else:
+            manual_new_rows.append(mr)
+
+    # Track normalized titles of manual entries that have NO wikidata_qid.
+    manual_no_qid_titles: Set[str] = set()
+    for mr in manual_rows:
+        if not mr.wikidata_qid:
+            t = mr.values.get("title", "")
+            if t:
+                manual_no_qid_titles.add(normalize_title(t))
+
+    included: List[Tuple[Dict[str, str], Optional[int], str]] = []  # (row, sitelinks, qid)
+    included_ids: Set[int] = set()
+    included_qids: Set[str] = set()
+    todo_rows: List[Dict[str, str]] = []
+    held_back_counts: Counter = Counter()
+
+    source_counts: Counter = Counter()
+
+    # Process Wikidata items deterministically.
+    for qid in sorted(items.keys(), key=lambda q: int(q[1:])):
+        item = items[qid]
+        manual = manual_by_qid.get(qid)
+        if manual is None and qid in registry.by_qid:
+            manual = manual_by_id.get(registry.by_qid[qid].animend_id)
+
+        base_row, mapped_type, is_adult = _build_base_row_from_wikidata(item, ref_today)
+        working_title = item.en_label or item.mul_label or item.ja_label
+        wiki_pages = item.sitelinks if item.sitelinks is not None else 0
+        link = f"https://www.wikidata.org/wiki/{qid}"
+
+        # Apply manual overrides first to check whether manual supplies missing/adult fields.
+        effective_row = apply_manual_overrides(base_row, manual) if manual else base_row
+
+        if manual and not manual.values.get("synopsis", ""):
+            effective_row["synopsis"] = generate_synopsis(effective_row)
+
+        if is_adult and not effective_row.get("rating", "").strip():
+            reason = "adult_content"
+            todo_rows.append(
+                {
+                    "wikidata_qid": qid,
+                    "working_title": effective_row.get("title") or working_title,
+                    "reason": reason,
+                    "wiki_pages": str(wiki_pages),
+                    "link": link,
+                }
+            )
+            held_back_counts[reason] += 1
+            continue
+
+        if not effective_row.get("title", "").strip():
+            reason = "no_title"
+            todo_rows.append(
+                {
+                    "wikidata_qid": qid,
+                    "working_title": working_title,
+                    "reason": reason,
+                    "wiki_pages": str(wiki_pages),
+                    "link": link,
+                }
+            )
+            held_back_counts[reason] += 1
+            continue
+
+        if effective_row.get("type", "").strip() not in VALID_TYPES:
+            reason = "unrecognised_format"
+            todo_rows.append(
+                {
+                    "wikidata_qid": qid,
+                    "working_title": effective_row.get("title") or working_title,
+                    "reason": reason,
+                    "wiki_pages": str(wiki_pages),
+                    "link": link,
+                }
+            )
+            held_back_counts[reason] += 1
+            continue
+
+        # Hold back new Wikidata titles that match a manual entry without a QID.
+        is_known = qid in registry.by_qid or manual is not None
+        if not is_known:
+            norm_candidates = {
+                normalize_title(t)
+                for t in (item.en_label, item.mul_label, item.ja_label)
+                if t
+            }
+            if norm_candidates & manual_no_qid_titles:
+                reason = "matches_manual_entry"
+                todo_rows.append(
+                    {
+                        "wikidata_qid": qid,
+                        "working_title": effective_row.get("title") or working_title,
+                        "reason": reason,
+                        "wiki_pages": str(wiki_pages),
+                        "link": link,
+                    }
+                )
+                held_back_counts[reason] += 1
+                continue
+
+        entry = registry.get_or_assign(qid)
+        effective_row["anime_id"] = str(entry.animend_id)
+        included.append((effective_row, item.sitelinks, qid))
+        included_ids.add(entry.animend_id)
+        included_qids.add(qid)
+        source_counts["wikidata_with_manual" if manual else "wikidata"] += 1
+
+    # Handle manual rows whose wikidata_qid was not returned by discovery.
+    for qid, manual in manual_by_qid.items():
+        if qid in included_qids:
+            continue
+        if any(t["wikidata_qid"] == qid for t in todo_rows):
+            continue
+        row = apply_manual_overrides(empty_catalogue_row(), manual)
+        if not row.get("title", "").strip() or row.get("type", "") not in VALID_TYPES:
+            continue
+        adult = is_adult_content([row.get("title", ""), row.get("genres", "")])
+        if adult and not row.get("rating", "").strip():
+            todo_rows.append(
+                {
+                    "wikidata_qid": qid,
+                    "working_title": row.get("title", ""),
+                    "reason": "adult_content",
+                    "wiki_pages": "0",
+                    "link": f"https://www.wikidata.org/wiki/{qid}",
+                }
+            )
+            held_back_counts["adult_content"] += 1
+            continue
+        if not manual.values.get("synopsis", ""):
+            row["synopsis"] = generate_synopsis(row)
+        entry = registry.get_or_assign(qid)
+        row["anime_id"] = str(entry.animend_id)
+        included.append((row, None, qid))
+        included_ids.add(entry.animend_id)
+        included_qids.add(qid)
+        source_counts["manual_qid_only"] += 1
+
+    # Handle manual rows referencing an existing anime_id with no QID.
+    for aid_int, manual in manual_by_id.items():
+        if aid_int in included_ids or manual.wikidata_qid:
+            continue
+        row = apply_manual_overrides(empty_catalogue_row(), manual)
+        if not row.get("title", "").strip():
+            continue
+        adult = is_adult_content([row.get("title", ""), row.get("genres", "")])
+        if adult and not row.get("rating", "").strip():
+            todo_rows.append(
+                {
+                    "wikidata_qid": "",
+                    "working_title": row.get("title", ""),
+                    "reason": "adult_content",
+                    "wiki_pages": "0",
+                    "link": "",
+                }
+            )
+            held_back_counts["adult_content"] += 1
+            continue
+        if not manual.values.get("synopsis", ""):
+            row["synopsis"] = generate_synopsis(row)
+        row["anime_id"] = str(aid_int)
+        included.append((row, None, ""))
+        included_ids.add(aid_int)
+        source_counts["manual_existing_id"] += 1
+
+    # Handle brand-new manual rows (neither wikidata_qid nor anime_id).
+    for manual in manual_new_rows:
+        row = apply_manual_overrides(empty_catalogue_row(), manual)
+        adult = is_adult_content([row.get("title", ""), row.get("genres", "")])
+        if adult and not row.get("rating", "").strip():
+            todo_rows.append(
+                {
+                    "wikidata_qid": "",
+                    "working_title": row.get("title", ""),
+                    "reason": "adult_content",
+                    "wiki_pages": "0",
+                    "link": "",
+                }
+            )
+            held_back_counts["adult_content"] += 1
+            continue
+        if not manual.values.get("synopsis", ""):
+            row["synopsis"] = generate_synopsis(row)
+        entry = registry.get_or_assign("")
+        manual.values["anime_id"] = str(entry.animend_id)
+        manual_dirty = True
+        row["anime_id"] = str(entry.animend_id)
+        included.append((row, None, ""))
+        included_ids.add(entry.animend_id)
+        source_counts["manual_new"] += 1
+
+    # Rank titles by sitelink count descending (1 = most pages).
+    ranked_candidates = [
+        (idx, row, sitelinks)
+        for idx, (row, sitelinks, _qid) in enumerate(included)
+        if sitelinks is not None
+    ]
+    ranked_candidates.sort(
+        key=lambda tup: (-tup[2], tup[1].get("title", "").lower(), int(tup[1]["anime_id"]))
+    )
+    popularity_by_idx: Dict[int, str] = {
+        idx: str(rank_pos)
+        for rank_pos, (idx, _row, _sl) in enumerate(ranked_candidates, start=1)
+    }
+
+    # Re-apply manual popularity overrides so manual always wins.
+    manual_pop_override_ids: Set[int] = {
+        int(row["anime_id"])
+        for row, _sl, qid in included
+        if (
+            (qid in manual_by_qid and manual_by_qid[qid].values.get("popularity", "") != "")
+            or (
+                int(row["anime_id"]) in manual_by_id
+                and manual_by_id[int(row["anime_id"])].values.get("popularity", "") != ""
+            )
+        )
+    }
+
+    final_rows: List[Dict[str, str]] = []
+    for idx, (row, _sitelinks, _qid) in enumerate(included):
+        aid_int = int(row["anime_id"])
+        if aid_int not in manual_pop_override_ids and idx in popularity_by_idx:
+            row["popularity"] = popularity_by_idx[idx]
+        final_rows.append({col: row.get(col, "") for col in OUTPUT_COLUMNS})
+
+    final_rows.sort(key=lambda r: int(r["anime_id"]))
+
+    todo_rows.sort(
+        key=lambda r: (-int(r.get("wiki_pages") or "0"), r.get("wikidata_qid", ""))
+    )
+
+    report = build_report(
+        final_rows=final_rows,
+        todo_rows=todo_rows,
+        held_back_counts=held_back_counts,
+        class_counts=class_counts,
+        source_counts=source_counts,
+        today=ref_today,
+    )
+    return final_rows, todo_rows, report, manual_dirty
+
+
+def build_report(
+    final_rows: Sequence[Dict[str, str]],
+    todo_rows: Sequence[Dict[str, str]],
+    held_back_counts: Counter,
+    class_counts: Counter,
+    source_counts: Counter,
+    today: dt.date,
+) -> str:
+    total = len(final_rows)
+    lines: List[str] = [
+        "# AniMend Wikidata Catalogue Report",
+        "",
+        f"- **Generated (UTC):** {today.isoformat()}",
+        f"- **Total titles:** {total}",
+        f"- **Held back titles:** {len(todo_rows)}",
+        f"- **Wikidata (auto):** {source_counts.get('wikidata', 0)}",
+        f"- **Wikidata (with manual override):** {source_counts.get('wikidata_with_manual', 0)}",
+        f"- **Manual (existing ID / QID-only / new):** "
+        f"{source_counts.get('manual_existing_id', 0)} / "
+        f"{source_counts.get('manual_qid_only', 0)} / "
+        f"{source_counts.get('manual_new', 0)}",
+        "",
+        "## Held Back by Reason",
+        "",
+    ]
+
+    if held_back_counts:
+        lines.append("| Reason | Count |")
+        lines.append("| --- | ---: |")
+        for reason, count in sorted(held_back_counts.items(), key=lambda kv: (-kv[1], kv[0])):
+            lines.append(f"| `{reason}` | {count} |")
+    else:
+        lines.append("None.")
+
+    lines.extend(
+        [
+            "",
+            "## Field Fill Rates",
+            "",
+            "| Field | Filled | Percentage |",
+            "| --- | ---: | ---: |",
+        ]
+    )
+    for col in OUTPUT_COLUMNS:
+        if total == 0:
+            filled = 0
+            pct = 0.0
+        else:
+            if col in LIST_COLUMNS:
+                filled = sum(1 for r in final_rows if r.get(col, "[]") not in ("", "[]"))
+            else:
+                filled = sum(1 for r in final_rows if r.get(col, "").strip() != "")
+            pct = (filled / total) * 100.0
+        lines.append(f"| `{col}` | {filled} | {pct:.1f}% |")
+
+    lines.extend(
+        [
+            "",
+            "## Items per Wikidata Class / Discovery Signal",
+            "",
+            "| Class / Property | Label | Items |",
+            "| --- | --- | ---: |",
+        ]
+    )
+    if class_counts:
+        for key, count in sorted(class_counts.items(), key=lambda kv: (-kv[1], kv[0])):
+            label = TARGET_CLASS_LABELS.get(key, "MyAnimeList anime ID (discovery only)")
+            lines.append(f"| `{key}` | {label} | {count} |")
+    else:
+        lines.append("| *(none)* | - | 0 |")
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def atomic_write_text(path: Path, content: str) -> None:
+    """Write UTF-8 text atomically via a temp file in the same directory."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def atomic_write_csv(
+    path: Path, columns: Sequence[str], rows: Sequence[Dict[str, str]]
+) -> None:
+    """Write a CSV file with all fields quoted, atomically."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f, quoting=csv.QUOTE_ALL, lineterminator="\n")
+            writer.writerow(columns)
+            for row in rows:
+                writer.writerow([row.get(col, "") for col in columns])
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def check_shrink_guard(prev_count: int, new_count: int, limit: float = SHRINK_LIMIT) -> None:
+    """Abort if the catalogue would shrink by more than ``limit`` (default 5%)."""
+    if prev_count <= 0:
+        return
+    shrink_ratio = (prev_count - new_count) / prev_count
+    if shrink_ratio > limit:
+        raise CollationError(
+            f"Shrink guard triggered: catalogue would drop from {prev_count} to "
+            f"{new_count} titles ({shrink_ratio * 100:.2f}% shrinkage > {limit * 100:.0f}% limit). "
+            "No files were written."
+        )
+
+
+def run_collate(
+    catalogue_dir: Path,
+    *,
+    sparql_fn: Optional[Callable[[str], Dict[str, Any]]] = None,
+    batch_size: int = BATCH_SIZE,
+    today: Optional[dt.date] = None,
+) -> Dict[str, Any]:
+    """Run full collation pipeline. Writes nothing unless all steps succeed."""
+    catalogue_path = catalogue_dir / "animend_catalogue.csv"
+    ids_path = catalogue_dir / "animend_ids.csv"
+    todo_path = catalogue_dir / "todo.csv"
+    manual_path = catalogue_dir / "manual.csv"
+    report_path = catalogue_dir / "report.md"
+
+    # 1. Load and validate existing local files before fetching or writing.
+    registry = load_id_registry(ids_path)
+    manual_rows, created_starter_manual, manual_header = load_manual_csv(
+        manual_path, registry
+    )
+    prev_count = count_previous_catalogue_rows(catalogue_path)
+
+    # 2. Fetch everything from Wikidata before touching any file.
+    active_sparql = sparql_fn or sparql
+    items, class_counts = fetch_wikidata_items(active_sparql, batch_size=batch_size)
+
+    # 3. Collate in memory.
+    final_rows, todo_rows, report_md, manual_dirty = collate(
+        items,
+        class_counts,
+        registry,
+        manual_rows,
+        today=today,
+    )
+
+    # 4. Enforce shrink guard before writing anything.
+    check_shrink_guard(prev_count, len(final_rows))
+
+    # 5. Write outputs atomically.
+    if created_starter_manual:
+        atomic_write_csv(manual_path, MANUAL_COLUMNS, [])
+    elif manual_dirty:
+        atomic_write_csv(
+            manual_path,
+            manual_header,
+            [mr.values for mr in manual_rows],
+        )
+
+    atomic_write_csv(
+        ids_path,
+        ID_REGISTRY_COLUMNS,
+        [
+            {
+                "animend_id": str(e.animend_id),
+                "code": e.code,
+                "wikidata_qid": e.wikidata_qid,
+            }
+            for e in sorted(registry.entries, key=lambda x: x.animend_id)
+        ],
+    )
+    atomic_write_csv(catalogue_path, OUTPUT_COLUMNS, final_rows)
+    atomic_write_csv(todo_path, TODO_COLUMNS, todo_rows)
+    atomic_write_text(report_path, report_md)
+
+    return {
+        "total": len(final_rows),
+        "held_back": len(todo_rows),
+        "previous_total": prev_count,
+        "report_path": str(report_path),
+    }
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Collate AniMend's CC0 anime catalogue from Wikidata."
+    )
+    parser.add_argument(
+        "--output-dir",
+        default="catalogue",
+        help="Directory for catalogue CSVs and report (default: catalogue)",
+    )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=BATCH_SIZE,
+        help=f"QIDs per SPARQL detail batch (default: {BATCH_SIZE})",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        summary = run_collate(
+            Path(args.output_dir),
+            batch_size=max(1, args.batch_size),
+        )
+    except CollationError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"Collated {summary['total']} titles "
+        f"({summary['held_back']} held back; previous {summary['previous_total']}). "
+        f"Report: {summary['report_path']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

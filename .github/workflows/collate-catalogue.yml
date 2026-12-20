@@ -1,0 +1,65 @@
+name: Collate Wikidata Catalogue
+
+on:
+  schedule:
+    # Weekly run every Monday at 04:00 UTC
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "catalogue/manual.csv"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: animend-collate-catalogue
+  cancel-in-progress: false
+
+jobs:
+  collate:
+    name: Collate Wikidata CC0 Catalogue
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run collator unit tests
+        run: python3 -m unittest tools/test_collate_catalogue.py -v
+
+      - name: Collate catalogue from Wikidata
+        run: python3 tools/collate_catalogue.py
+
+      - name: Append report to job summary
+        if: always()
+        run: |
+          if [ -f catalogue/report.md ]; then
+            cat catalogue/report.md >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Commit and push catalogue changes
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain catalogue/)" ]; then
+            echo "No changes under catalogue/; skipping commit."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add catalogue/
+          git commit -m "chore(catalogue): update Wikidata CC0 catalogue"
+          git pull --rebase origin "${GITHUB_REF_NAME:-main}"
+          git push origin "HEAD:${GITHUB_REF_NAME:-main}"

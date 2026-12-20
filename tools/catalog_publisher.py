@@ -38,6 +38,8 @@ PRODUCTION_CONFIRM_PHRASE = "PUBLISH_PRODUCTION_CATALOG"
 
 DEFAULT_MAX_MANIFEST_BYTES = 512 * 1024
 DEFAULT_MAX_PACKAGE_BYTES = 16 * 1024 * 1024
+DEFAULT_MAX_SNAPSHOT_STATE_BYTES = 128 * 1024 * 1024
+DEFAULT_MAX_SNAPSHOT_STATE_BYTES = 128 * 1024 * 1024
 
 EXCLUDED_NON_ANIME_TYPES = frozenset(
     {"music", "pv", "cm", "promo", "promotional", "commercial", "advertising"}
@@ -300,11 +302,18 @@ def parse_snapshot_dict(
             raise CatalogPublisherError(f"Snapshot '{label}' contains duplicate relation {key}.")
         relations_by_key[key] = rel
 
-    return {
+    source_meta_raw = raw.get("sourceMetadata")
+    if source_meta_raw is not None and not isinstance(source_meta_raw, dict):
+        raise CatalogPublisherError(f"Snapshot '{label}' field 'sourceMetadata' must be a JSON object.")
+
+    result = {
         "catalogSequence": seq,
         "entriesById": entries_by_id,
         "relationsByKey": relations_by_key,
     }
+    if isinstance(source_meta_raw, dict):
+        result["sourceMetadata"] = dict(source_meta_raw)
+    return result
 
 
 def load_snapshot(path: Path, allow_missing_sequence: bool = False) -> Dict[str, Any]:
@@ -327,11 +336,13 @@ def serialize_snapshot_bytes(
         raise CatalogPublisherError(f"Snapshot catalogSequence must be >= 1, got {seq}.")
     entries = [snapshot["entriesById"][aid] for aid in sorted(snapshot["entriesById"].keys())]
     relations = [snapshot["relationsByKey"][key] for key in sorted(snapshot["relationsByKey"].keys())]
-    doc = {
+    doc: Dict[str, Any] = {
         "catalogSequence": seq,
         "entries": entries,
         "relations": relations,
     }
+    if isinstance(snapshot.get("sourceMetadata"), dict):
+        doc["sourceMetadata"] = dict(snapshot["sourceMetadata"])
     return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
@@ -1230,6 +1241,26 @@ def fetch_url_bytes(
     return data
 
 
+def fetch_release_asset_bytes(url: str) -> bytes:
+    clean = url.strip().split("?", 1)[0]
+    limit = (
+        DEFAULT_MAX_SNAPSHOT_STATE_BYTES
+        if clean.endswith(f"/{SNAPSHOT_STATE_ASSET_NAME}") or clean.endswith(SNAPSHOT_STATE_ASSET_NAME)
+        else DEFAULT_MAX_PACKAGE_BYTES
+    )
+    return fetch_url_bytes(url, max_bytes=limit)
+
+
+def fetch_release_asset_bytes(url: str) -> bytes:
+    clean = url.strip().split("?", 1)[0]
+    limit = (
+        DEFAULT_MAX_SNAPSHOT_STATE_BYTES
+        if clean.endswith(f"/{SNAPSHOT_STATE_ASSET_NAME}") or clean.endswith(SNAPSHOT_STATE_ASSET_NAME)
+        else DEFAULT_MAX_PACKAGE_BYTES
+    )
+    return fetch_url_bytes(url, max_bytes=limit)
+
+
 def fetch_github_releases(owner: str, repository: str, per_page: int = 30) -> List[Dict[str, Any]]:
     url = f"https://api.github.com/repos/{owner}/{repository}/releases?per_page={per_page}"
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "AniMend-CatalogPublisher/1.0"}
@@ -1367,6 +1398,25 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     pln.add_argument("--allow-empty-diff", action="store_true")
     pln.add_argument("--auto-sequence", action="store_true")
     pln.add_argument("--write-snapshot-state", action="store_true")
+    pln.add_argument("--source-mode", choices=("auto", "snapshot", "cedya77"), default="auto")
+    pln.add_argument("--baseline-csv", type=Path, default=None)
+    pln.add_argument("--cedya77-cache-dir", type=Path, default=None)
+
+    fetch_cmd = sub.add_parser("fetch-cedya77", help="Acquire and validate upstream cedya77/anime-offline-database JSONL")
+    fetch_cmd.add_argument("--dest", required=True, type=Path, help="Destination path for validated JSONL")
+    fetch_cmd.add_argument("--release-api-url", default="https://api.github.com/repos/cedya77/anime-offline-database/releases/tags/latest")
+    fetch_cmd.add_argument("--asset-name", default="anime-offline-database.jsonl")
+    fetch_cmd.add_argument("--known-sha256", default="")
+    fetch_cmd.add_argument("--allow-loopback-http", action="store_true")
+    fetch_cmd.add_argument("--report-out", type=Path, default=None)
+
+    rec_init = sub.add_parser("reconcile-initial", help="Reconcile bundled AniMend CSV with cedya77/anime-offline-database JSONL")
+    rec_init.add_argument("--csv", type=Path, default=Path("app/src/main/assets/anime_full_dataset.csv"))
+    rec_init.add_argument("--jsonl", required=True, type=Path)
+    rec_init.add_argument("--sequence", type=int, default=1)
+    rec_init.add_argument("--snapshot-out", type=Path, default=None)
+    rec_init.add_argument("--report-out", type=Path, default=None)
+    rec_init.add_argument("--markdown-out", type=Path, default=None)
 
     sm = sub.add_parser("render-summary", help="Render Markdown summary from a plan_report.json file")
     sm.add_argument("--report", type=Path, required=True)
@@ -1447,13 +1497,67 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             recovered = planner.recover_previous_state_from_releases(
                 releases=releases,
                 channel=args.release_channel,
-                asset_fetcher=fetch_url_bytes,
+                asset_fetcher=fetch_release_asset_bytes,
                 max_base_snapshots=args.max_base_snapshots,
                 fallback_baseline_path=args.baseline_snapshot,
                 write_dir=args.output_dir,
             )
             print(json.dumps({k: v for k, v in recovered.items() if k not in ("latestSnapshot", "baseSnapshots")}, indent=2))
             return 0 if recovered["status"] != "corrupted" else 1
+        if args.command == "fetch-cedya77":
+            import cedya77_source as src
+
+            acq = src.acquire_cedya77_jsonl(
+                dest_path=args.dest,
+                release_api_url=args.release_api_url,
+                asset_name=args.asset_name,
+                known_previous_sha256=args.known_sha256 or None,
+                allow_loopback_http=args.allow_loopback_http,
+            )
+            summary = {
+                "status": acq["status"],
+                "downloaded": acq["downloaded"],
+                "path": acq["path"],
+                "fileSha256": acq["fileSha256"],
+                "releaseMetadata": acq["releaseMetadata"],
+            }
+            if acq.get("parsedUpstream") is not None:
+                p = acq["parsedUpstream"]
+                summary["upstream"] = {
+                    "revision": p["revision"],
+                    "lastUpdate": p["metadata"]["lastUpdate"],
+                    "totalEntries": p["totalEntries"],
+                    "validSchemaEntries": p["validSchemaEntries"],
+                    "noMalIdCount": p["noMalIdCount"],
+                    "multiMalCount": len(p["multiMalRecords"]),
+                    "duplicateMalCount": len(p["duplicateMalRecords"]),
+                    "excludedTotal": p["excludedTotal"],
+                    "eligibleCount": len(p["eligibleEntriesById"]),
+                }
+            if args.report_out is not None:
+                args.report_out.parent.mkdir(parents=True, exist_ok=True)
+                args.report_out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+            print(json.dumps(summary, indent=2))
+            return 0
+        if args.command == "reconcile-initial":
+            import cedya77_source as src
+
+            res = src.reconcile_csv_and_cedya77(
+                csv_path=args.csv,
+                jsonl_path=args.jsonl,
+                target_sequence=args.sequence,
+            )
+            if args.snapshot_out is not None:
+                args.snapshot_out.parent.mkdir(parents=True, exist_ok=True)
+                args.snapshot_out.write_bytes(serialize_snapshot_bytes(res["snapshot"]))
+            if args.report_out is not None:
+                args.report_out.parent.mkdir(parents=True, exist_ok=True)
+                args.report_out.write_text(json.dumps(res["report"], indent=2) + "\n", encoding="utf-8")
+            if args.markdown_out is not None:
+                args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
+                args.markdown_out.write_text(src.render_reconciliation_markdown(res["report"]), encoding="utf-8")
+            print(json.dumps(res["report"], indent=2))
+            return 0
         if args.command == "plan":
             import catalog_release_planner as planner
 
@@ -1487,7 +1591,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 allow_empty_diff=args.allow_empty_diff,
                 auto_sequence=args.auto_sequence,
                 write_snapshot_state=args.write_snapshot_state,
-                asset_fetcher=fetch_url_bytes,
+                asset_fetcher=fetch_release_asset_bytes,
+                source_mode=args.source_mode,
+                baseline_csv_path=args.baseline_csv,
+                cedya77_cache_dir=args.cedya77_cache_dir,
             )
             args.report_out.parent.mkdir(parents=True, exist_ok=True)
             args.report_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

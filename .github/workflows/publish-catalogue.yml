@@ -6,13 +6,21 @@ on:
     - cron: "0 3 * * 0"
   workflow_dispatch:
     inputs:
+      source_mode:
+        description: "Catalogue data source ('snapshot' = explicit snapshot files; 'cedya77' = fetch cedya77/anime-offline-database)"
+        required: false
+        type: choice
+        options:
+          - snapshot
+          - cedya77
+        default: snapshot
       previous_snapshots:
-        description: "Comma-separated base snapshot JSON paths (default: controlled synthetic fixture)"
+        description: "Comma-separated base snapshot JSON paths (used when source_mode=snapshot)"
         required: true
         type: string
         default: "tools/fixtures/snapshot_seq1.json"
       current_snapshot:
-        description: "Target snapshot JSON path (default: controlled synthetic fixture)"
+        description: "Target snapshot JSON path (used when source_mode=snapshot)"
         required: true
         type: string
         default: "tools/fixtures/snapshot_seq2.json"
@@ -110,6 +118,7 @@ jobs:
         id: plan_step
         env:
           EVENT_NAME: ${{ github.event_name }}
+          SOURCE_MODE: ${{ inputs.source_mode }}
           PREVIOUS_SNAPSHOTS: ${{ inputs.previous_snapshots }}
           CURRENT_SNAPSHOT: ${{ inputs.current_snapshot }}
           PACKAGE_ID: ${{ inputs.package_id }}
@@ -128,9 +137,10 @@ jobs:
         run: |
           set -euo pipefail
           OUT_DIR="${RUNNER_TEMP}/catalog_dist"
+          CACHE_DIR="${RUNNER_TEMP}/cedya77_cache"
           REPORT_FILE="${RUNNER_TEMP}/catalog_plan_report.json"
           rm -rf "${OUT_DIR}" "${REPORT_FILE}"
-          mkdir -p "${OUT_DIR}"
+          mkdir -p "${OUT_DIR}" "${CACHE_DIR}"
 
           OWNER="${REPO_FULL%%/*}"
           REPO="${REPO_FULL#*/}"
@@ -142,6 +152,9 @@ jobs:
             ARGS=(
               --trigger-type scheduled
               --policy-file tools/catalogue_source_policy.json
+              --source-mode auto
+              --baseline-csv app/src/main/assets/anime_full_dataset.csv
+              --cedya77-cache-dir "${CACHE_DIR}"
               --output-dir "${OUT_DIR}"
               --report-out "${REPORT_FILE}"
               --package-id "catalog-delta"
@@ -162,10 +175,13 @@ jobs:
           else
             TRIGGER_TYPE="manual"
             EFFECTIVE_CHANNEL="${RELEASE_CHANNEL:-test}"
+            MANUAL_SOURCE_MODE="${SOURCE_MODE:-snapshot}"
             ARGS=(
               --trigger-type manual
               --policy-file tools/catalogue_source_policy.json
-              --current "${CURRENT_SNAPSHOT}"
+              --source-mode "${MANUAL_SOURCE_MODE}"
+              --baseline-csv app/src/main/assets/anime_full_dataset.csv
+              --cedya77-cache-dir "${CACHE_DIR}"
               --output-dir "${OUT_DIR}"
               --report-out "${REPORT_FILE}"
               --package-id "${PACKAGE_ID:-synthetic-delta}"
@@ -180,6 +196,11 @@ jobs:
               --manual-confirm-phrase "${CONFIRM_PROD:-}"
               --write-snapshot-state
             )
+            if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
+              ARGS+=(--current "${CURRENT_SNAPSHOT}")
+            else
+              ARGS+=(--auto-sequence)
+            fi
             if [ "${DRY_RUN:-true}" = "false" ]; then
               ARGS+=(--no-dry-run)
             else
@@ -192,12 +213,14 @@ jobs:
               ARGS+=(--release-tag "${RELEASE_TAG}")
             fi
             IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS:-}"
-            for prev in "${PREV_ARRAY[@]}"; do
-              trimmed="$(printf '%s' "${prev}" | xargs)"
-              if [ -n "${trimmed}" ]; then
-                ARGS+=(--previous "${trimmed}")
-              fi
-            done
+            if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
+              for prev in "${PREV_ARRAY[@]}"; do
+                trimmed="$(printf '%s' "${prev}" | xargs)"
+                if [ -n "${trimmed}" ]; then
+                  ARGS+=(--previous "${trimmed}")
+                fi
+              done
+            fi
           fi
 
           python3 tools/catalog_publisher.py plan "${ARGS[@]}" > /dev/null
@@ -276,6 +299,7 @@ jobs:
         id: build_assets
         env:
           EVENT_NAME: ${{ github.event_name }}
+          SOURCE_MODE: ${{ inputs.source_mode }}
           PREVIOUS_SNAPSHOTS: ${{ inputs.previous_snapshots }}
           CURRENT_SNAPSHOT: ${{ inputs.current_snapshot }}
           PACKAGE_ID: ${{ inputs.package_id }}
@@ -295,9 +319,10 @@ jobs:
         run: |
           set -euo pipefail
           OUT_DIR="${RUNNER_TEMP}/catalog_release_assets"
+          CACHE_DIR="${RUNNER_TEMP}/cedya77_release_cache"
           REPORT_FILE="${RUNNER_TEMP}/catalog_publish_report.json"
           rm -rf "${OUT_DIR}" "${REPORT_FILE}"
-          mkdir -p "${OUT_DIR}"
+          mkdir -p "${OUT_DIR}" "${CACHE_DIR}"
 
           OWNER="${REPO_FULL%%/*}"
           REPO="${REPO_FULL#*/}"
@@ -306,6 +331,9 @@ jobs:
             ARGS=(
               --trigger-type scheduled
               --policy-file tools/catalogue_source_policy.json
+              --source-mode auto
+              --baseline-csv app/src/main/assets/anime_full_dataset.csv
+              --cedya77-cache-dir "${CACHE_DIR}"
               --output-dir "${OUT_DIR}"
               --report-out "${REPORT_FILE}"
               --package-id "catalog-delta"
@@ -329,10 +357,13 @@ jobs:
               echo "::error::Refusing to publish while dry_run=true."
               exit 1
             fi
+            MANUAL_SOURCE_MODE="${SOURCE_MODE:-snapshot}"
             ARGS=(
               --trigger-type manual
               --policy-file tools/catalogue_source_policy.json
-              --current "${CURRENT_SNAPSHOT}"
+              --source-mode "${MANUAL_SOURCE_MODE}"
+              --baseline-csv app/src/main/assets/anime_full_dataset.csv
+              --cedya77-cache-dir "${CACHE_DIR}"
               --output-dir "${OUT_DIR}"
               --report-out "${REPORT_FILE}"
               --package-id "${PACKAGE_ID:-synthetic-delta}"
@@ -348,6 +379,11 @@ jobs:
               --manual-confirm-phrase "${CONFIRM_PROD:-}"
               --write-snapshot-state
             )
+            if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
+              ARGS+=(--current "${CURRENT_SNAPSHOT}")
+            else
+              ARGS+=(--auto-sequence)
+            fi
             if [ -n "${MAX_APP_VERSION:-}" ]; then
               ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
             fi
@@ -355,12 +391,14 @@ jobs:
               ARGS+=(--release-tag "${RELEASE_TAG}")
             fi
             IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS:-}"
-            for prev in "${PREV_ARRAY[@]}"; do
-              trimmed="$(printf '%s' "${prev}" | xargs)"
-              if [ -n "${trimmed}" ]; then
-                ARGS+=(--previous "${trimmed}")
-              fi
-            done
+            if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
+              for prev in "${PREV_ARRAY[@]}"; do
+                trimmed="$(printf '%s' "${prev}" | xargs)"
+                if [ -n "${trimmed}" ]; then
+                  ARGS+=(--previous "${trimmed}")
+                fi
+              done
+            fi
           fi
 
           python3 tools/catalog_publisher.py plan "${ARGS[@]}" > /dev/null

@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import catalog_publisher as pub
+import cedya77_source as cedya77
 
 
 DEFAULT_MAX_BASE_SNAPSHOTS = 4
@@ -61,8 +62,10 @@ def _fail_closed_policy(reason: str) -> Dict[str, Any]:
             "approvedBy": None,
         },
         "sourceSnapshot": {
+            "sourceType": "snapshot",
             "snapshotPath": None,
             "baselineSnapshotPath": None,
+            "baselineCsvPath": str(cedya77.DEFAULT_BASELINE_CSV_PATH),
             "maxSupportedBaseSnapshots": DEFAULT_MAX_BASE_SNAPSHOTS,
         },
     }
@@ -416,6 +419,10 @@ def run_publisher_plan(
     auto_sequence: bool = False,
     write_snapshot_state: bool = True,
     asset_fetcher: Optional[Callable[[str], bytes]] = None,
+    source_mode: str = "snapshot",
+    baseline_csv_path: Optional[Path] = None,
+    cedya77_cache_dir: Optional[Path] = None,
+    cedya77_acquirer: Optional[Callable[..., Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     effective_channel = "production" if trigger_type == "scheduled" else release_channel
     policy, policy_err = load_source_policy(policy_path)
@@ -429,30 +436,46 @@ def run_publisher_plan(
     if resolved_baseline_path is None and _is_non_blank_str(src_cfg.get("baselineSnapshotPath")):
         resolved_baseline_path = Path(str(src_cfg["baselineSnapshotPath"]).strip())
 
+    resolved_csv_path = baseline_csv_path
+    if resolved_csv_path is None and _is_non_blank_str(src_cfg.get("baselineCsvPath")):
+        resolved_csv_path = Path(str(src_cfg["baselineCsvPath"]).strip())
+
+    cfg_source_type = str(src_cfg.get("sourceType") or "").strip().lower()
+    if source_mode == "auto":
+        if resolved_current_path is not None:
+            resolved_source_mode = "snapshot"
+        elif cfg_source_type == "cedya77":
+            resolved_source_mode = "cedya77"
+        else:
+            resolved_source_mode = "snapshot"
+    else:
+        resolved_source_mode = source_mode
+
     max_bases = src_cfg.get("maxSupportedBaseSnapshots", DEFAULT_MAX_BASE_SNAPSHOTS)
     if isinstance(max_bases, bool) or not isinstance(max_bases, int) or max_bases < 1:
         max_bases = DEFAULT_MAX_BASE_SNAPSHOTS
 
-    # Load current snapshot if configured and exists
+    # Load explicit snapshot if in snapshot mode
     current_snap: Optional[Dict[str, Any]] = None
     source_availability = "missing"
     source_error: Optional[str] = None
-    if resolved_current_path is not None:
-        if resolved_current_path.is_file():
-            try:
-                current_snap = pub.load_snapshot(
-                    resolved_current_path,
-                    allow_missing_sequence=auto_sequence,
-                )
-                source_availability = "available"
-            except pub.CatalogPublisherError as exc:
-                source_availability = "invalid"
-                source_error = str(exc)
+    if resolved_source_mode == "snapshot":
+        if resolved_current_path is not None:
+            if resolved_current_path.is_file():
+                try:
+                    current_snap = pub.load_snapshot(
+                        resolved_current_path,
+                        allow_missing_sequence=auto_sequence,
+                    )
+                    source_availability = "available"
+                except pub.CatalogPublisherError as exc:
+                    source_availability = "invalid"
+                    source_error = str(exc)
+            else:
+                source_availability = "missing"
+                source_error = f"Configured source snapshot file not found: {resolved_current_path}"
         else:
-            source_availability = "missing"
-            source_error = f"Configured source snapshot file not found: {resolved_current_path}"
-    else:
-        source_error = "No catalogue source snapshot path is configured."
+            source_error = "No catalogue source snapshot path is configured."
 
     prelim_gate = evaluate_provenance_gate(
         policy=policy,
@@ -486,9 +509,14 @@ def run_publisher_plan(
     report: Dict[str, Any] = {
         "triggerType": trigger_type,
         "releaseChannel": effective_channel,
+        "sourceMode": resolved_source_mode,
         "dryRun": effective_dry_run,
         "sourceAvailability": source_availability,
-        "sourcePath": str(resolved_current_path) if resolved_current_path is not None else None,
+        "sourcePath": (
+            str(resolved_current_path)
+            if resolved_current_path is not None
+            else (cedya77.CEDYA77_EXPECTED_REPOSITORY if resolved_source_mode == "cedya77" else None)
+        ),
         "sourceIsSynthetic": gate["sourceIsSynthetic"],
         "provenanceStatus": gate["provenanceStatus"],
         "provenanceReason": policy_err or gate["provenanceReason"],
@@ -508,9 +536,11 @@ def run_publisher_plan(
         "outcomeReason": "",
         "manifestSha256": None,
         "packages": [],
+        "upstreamSource": None,
+        "reconciliationReport": None,
     }
 
-    if source_availability != "available" or current_snap is None:
+    if resolved_source_mode == "snapshot" and (source_availability != "available" or current_snap is None):
         if effective_channel == "production" and not gate["provenanceGateCleared"]:
             report["publicationOutcome"] = "blocked"
             report["outcomeReason"] = f"Provenance/licensing gate closed ({report['provenanceReason']}); {source_error}"
@@ -523,7 +553,7 @@ def run_publisher_plan(
             report["outcomeReason"] = source_error or "No source snapshot available."
         return report
 
-    # Resolve previous snapshot(s)
+    # Resolve previous snapshot(s) before cedya77 acquisition so upstream digest checks can short-circuit cleanly
     prev_snaps: List[Dict[str, Any]] = []
     highest_existing_seq = 0
     if previous_paths:
@@ -554,7 +584,10 @@ def run_publisher_plan(
             report["publicationOutcome"] = "failed"
             report["outcomeReason"] = recovered["error"] or "Failed to recover previous snapshot state."
             return report
-        if recovered["latestSnapshot"] is None:
+        if recovered["latestSnapshot"] is not None:
+            prev_snaps = recovered["baseSnapshots"]
+            report["previousSequence"] = recovered["latestSnapshot"]["catalogSequence"]
+        elif resolved_source_mode == "snapshot":
             report["snapshotComparison"] = "skipped_missing_baseline"
             if not gate["provenanceGateCleared"]:
                 report["publicationOutcome"] = "blocked"
@@ -565,9 +598,137 @@ def run_publisher_plan(
                 report["publicationOutcome"] = "skipped"
                 report["outcomeReason"] = recovered["error"] or "No previous release or baseline snapshot available."
             return report
-        prev_snaps = recovered["baseSnapshots"]
-        report["previousSequence"] = recovered["latestSnapshot"]["catalogSequence"]
 
+    if resolved_source_mode == "cedya77" and current_snap is None:
+        cedya_cfg = src_cfg.get("cedya77") if isinstance(src_cfg.get("cedya77"), dict) else {}
+        rel_api_url = str(cedya_cfg.get("releaseApiUrl") or cedya77.CEDYA77_RELEASES_API_URL).strip()
+        asset_name = str(cedya_cfg.get("assetName") or cedya77.CEDYA77_ASSET_NAME).strip()
+        cache_dir = cedya77_cache_dir or (output_dir / "_cedya77_cache")
+        jsonl_dest = cache_dir / asset_name
+
+        known_prev_sha: Optional[str] = None
+        if prev_snaps:
+            prev_src_meta = prev_snaps[-1].get("sourceMetadata")
+            if isinstance(prev_src_meta, dict) and _is_non_blank_str(prev_src_meta.get("upstreamAssetSha256")):
+                known_prev_sha = str(prev_src_meta["upstreamAssetSha256"]).strip().lower()
+
+        acquirer_fn = cedya77_acquirer or cedya77.acquire_cedya77_jsonl
+        try:
+            acq = acquirer_fn(
+                dest_path=jsonl_dest,
+                release_api_url=rel_api_url,
+                asset_name=asset_name,
+                known_previous_sha256=known_prev_sha,
+            )
+        except pub.CatalogPublisherError as exc:
+            report["sourceAvailability"] = "unavailable"
+            report["snapshotComparison"] = "skipped_upstream_error"
+            report["shouldPublish"] = False
+            report["publicationOutcome"] = "failed"
+            report["outcomeReason"] = f"Upstream cedya77 acquisition/validation failed cleanly without altering baseline: {exc}"
+            return report
+
+        report["sourceAvailability"] = "available"
+        rel_meta = acq.get("releaseMetadata") or {}
+        if acq.get("status") == "unchanged_remote" and prev_snaps:
+            report["upstreamSource"] = {
+                "repository": cedya77.CEDYA77_EXPECTED_REPOSITORY,
+                "releaseTag": rel_meta.get("releaseTag"),
+                "publishedAt": rel_meta.get("publishedAt"),
+                "assetSha256": acq.get("fileSha256"),
+                "downloaded": False,
+                "skippedReason": "upstream_digest_unchanged",
+            }
+            report["snapshotComparison"] = "no_changes"
+            report["changesDetected"] = False
+            report["deltaValidationStatus"] = "skipped"
+            report["shouldPublish"] = False
+            if effective_channel == "production" and not gate["provenanceGateCleared"] and trigger_type == "scheduled":
+                report["publicationOutcome"] = "blocked"
+                report["outcomeReason"] = (
+                    f"Upstream cedya77 asset digest unchanged ({acq.get('fileSha256')}) vs seq {prev_snaps[-1]['catalogSequence']}; "
+                    f"production publishing is also blocked ({report['provenanceReason']})."
+                )
+            else:
+                report["publicationOutcome"] = "skipped"
+                report["outcomeReason"] = (
+                    f"Upstream cedya77 asset digest unchanged ({acq.get('fileSha256')}) vs seq {prev_snaps[-1]['catalogSequence']}; "
+                    "skipped full download and delta generation."
+                )
+            return report
+
+        parsed_up = acq.get("parsedUpstream")
+        if parsed_up is None:
+            parsed_up = cedya77.parse_cedya77_jsonl(Path(acq["path"]), strict_entries=True)
+
+        report["upstreamSource"] = {
+            "repository": cedya77.CEDYA77_EXPECTED_REPOSITORY,
+            "revision": parsed_up["revision"],
+            "lastUpdate": parsed_up["metadata"]["lastUpdate"],
+            "assetSha256": rel_meta.get("assetSha256") or parsed_up["fileSha256"],
+            "downloaded": bool(acq.get("downloaded", True)),
+            "totalRecords": parsed_up["totalEntries"],
+            "validSchemaRecords": parsed_up["validSchemaEntries"],
+            "noMalIdRecords": parsed_up["noMalIdCount"],
+            "multiMalIdRecords": len(parsed_up["multiMalRecords"]),
+            "duplicateMalIdRecords": len(parsed_up["duplicateMalRecords"]),
+            "excludedTotal": parsed_up["excludedTotal"],
+            "eligibleCount": len(parsed_up["eligibleEntriesById"]),
+        }
+
+        if prev_snaps:
+            seen_prev_seqs = {s["catalogSequence"] for s in prev_snaps}
+            if (
+                resolved_csv_path is not None
+                and resolved_csv_path.is_file()
+                and 1 not in seen_prev_seqs
+                and highest_existing_seq >= 2
+                and len(prev_snaps) < max_bases
+            ):
+                csv_base = cedya77.load_csv_baseline_entries(resolved_csv_path, metadata_updated_at_ms=0)
+                prev_snaps = [
+                    {
+                        "catalogSequence": 1,
+                        "entriesById": csv_base["entriesById"],
+                        "relationsByKey": {},
+                    },
+                    *prev_snaps,
+                ]
+            current_snap = cedya77.build_weekly_snapshot_from_cedya77(
+                previous_snapshot=prev_snaps[-1],
+                parsed_upstream=parsed_up,
+                release_metadata=rel_meta,
+            )
+            current_snap["catalogSequence"] = prev_snaps[-1]["catalogSequence"] + 1
+        elif resolved_csv_path is not None and resolved_csv_path.is_file():
+            csv_base = cedya77.load_csv_baseline_entries(resolved_csv_path, metadata_updated_at_ms=0)
+            csv_seq1 = {
+                "catalogSequence": 1,
+                "entriesById": csv_base["entriesById"],
+                "relationsByKey": {},
+            }
+            recon = cedya77.reconcile_csv_and_cedya77(
+                csv_path=resolved_csv_path,
+                jsonl_path=Path(acq["path"]),
+                target_sequence=2,
+            )
+            prev_snaps = [csv_seq1]
+            current_snap = recon["snapshot"]
+            current_snap["sourceMetadata"]["upstreamAssetSha256"] = rel_meta.get("assetSha256") or parsed_up["fileSha256"]
+            report["previousStateStatus"] = "reconciled_csv_baseline"
+            report["previousSequence"] = 1
+            report["reconciliationReport"] = recon["report"]
+        else:
+            report["snapshotComparison"] = "skipped_missing_baseline"
+            report["publicationOutcome"] = "blocked" if not gate["provenanceGateCleared"] else "skipped"
+            report["outcomeReason"] = (
+                f"Provenance gate closed ({report['provenanceReason']}); no previous release or CSV baseline snapshot available."
+                if not gate["provenanceGateCleared"]
+                else "No previous release, baseline snapshot, or bundled CSV baseline available."
+            )
+            return report
+
+    assert current_snap is not None
     latest_prev = prev_snaps[-1]
 
     # Check highest existing sequence across releases in this channel cleanly
@@ -704,6 +865,32 @@ def render_markdown_summary(report: Dict[str, Any]) -> str:
         f"- **Publication Outcome:** `{report.get('publicationOutcome')}`",
         f"- **Outcome Reason:** {report.get('outcomeReason')}",
     ]
+    if report.get("upstreamSource"):
+        up = report["upstreamSource"]
+        lines.append(
+            f"- **Upstream Source (`{up.get('repository')}`):** rev=`{up.get('revision') or up.get('releaseTag')}`, "
+            f"sha256=`{up.get('assetSha256') or 'n/a'}`, downloaded=`{up.get('downloaded')}`"
+        )
+    if report.get("reconciliationReport"):
+        rr = report["reconciliationReport"]["reconciliation"]
+        lines.append(
+            f"- **Initial CSV Reconciliation:** matched=`{rr['matchedExistingCount']}`, "
+            f"added=`{rr['newlyAddedEligibleCount']}`, excluded=`{rr['missingExcludedByScopeCount']}`, "
+            f"finalTotal=`{rr['finalReconciledTotalCount']}`"
+        )
+    if report.get("upstreamSource"):
+        up = report["upstreamSource"]
+        lines.append(
+            f"- **Upstream Source (`{up.get('repository')}`):** rev=`{up.get('revision') or up.get('releaseTag')}`, "
+            f"sha256=`{up.get('assetSha256') or 'n/a'}`, downloaded=`{up.get('downloaded')}`"
+        )
+    if report.get("reconciliationReport"):
+        rr = report["reconciliationReport"]["reconciliation"]
+        lines.append(
+            f"- **Initial CSV Reconciliation:** matched=`{rr['matchedExistingCount']}`, "
+            f"added=`{rr['newlyAddedEligibleCount']}`, excluded=`{rr['missingExcludedByScopeCount']}`, "
+            f"finalTotal=`{rr['finalReconciledTotalCount']}`"
+        )
     if report.get("releaseTag"):
         lines.append(f"- **Target Release Tag / Sequence:** `{report.get('releaseTag')}` (seq `{report.get('targetSequence')}`)")
     if report.get("manifestSha256"):
