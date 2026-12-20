@@ -528,7 +528,7 @@ class CollateCatalogueTests(unittest.TestCase):
             indie_manual = [r for r in manual_rows if r["title"] == "Indie Short"][0]
             self.assertEqual(indie_manual["anime_id"], "1000002")
 
-    def test_adult_titles_require_manual_rating(self) -> None:
+    def test_adult_titles_are_included_with_rx_rating_and_explicit_genre(self) -> None:
         fake = FakeWikidata(
             class_members=[("Q900", "Q220898")],
             details={
@@ -547,26 +547,51 @@ class CollateCatalogueTests(unittest.TestCase):
 
             _, cat_rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
             _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
-            self.assertEqual(cat_rows, [])
-            self.assertEqual(len(todo_rows), 1)
-            self.assertEqual(todo_rows[0]["reason"], "adult_content")
+            _, id_rows = _read_csv_dicts(cat_dir / "animend_ids.csv")
+            self.assertEqual(todo_rows, [])
+            self.assertEqual(len(cat_rows), 1)
+            self.assertEqual(cat_rows[0]["anime_id"], "1000001")
+            self.assertEqual(cat_rows[0]["rating"], "Rx - Hentai")
+            self.assertEqual(json.loads(cat_rows[0]["genres"]), ["Hentai"])
+            self.assertEqual(id_rows[0]["wikidata_qid"], "Q900")
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("Adult titles included (tagged Rx - Hentai): 1", report)
 
-            # Now supply a rating via manual.csv -> should be released into catalogue.
-            release = {col: "" for col in cc.MANUAL_COLUMNS}
-            release["wikidata_qid"] = "Q900"
-            release["rating"] = "Rx - Hentai"
+            # Manual override without rating + brand-new manual adult row without rating
+            # must both remain included with rating defaulted to "Rx - Hentai".
+            override = {col: "" for col in cc.MANUAL_COLUMNS}
+            override["wikidata_qid"] = "Q900"
+            override["episodes"] = "2"
+
+            manual_erotic = {col: "" for col in cc.MANUAL_COLUMNS}
+            manual_erotic["title"] = "Manual Erotica Special"
+            manual_erotic["type"] = "OVA"
+            manual_erotic["genres"] = '["Erotica"]'
+
             _write_manual(
                 cat_dir / "manual.csv",
                 cc.MANUAL_COLUMNS,
-                [[release[c] for c in cc.MANUAL_COLUMNS]],
+                [
+                    [override[c] for c in cc.MANUAL_COLUMNS],
+                    [manual_erotic[c] for c in cc.MANUAL_COLUMNS],
+                ],
             )
 
             cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
             _, cat_rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
             _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
-            self.assertEqual(len(cat_rows), 1)
-            self.assertEqual(cat_rows[0]["rating"], "Rx - Hentai")
             self.assertEqual(todo_rows, [])
+            self.assertEqual(len(cat_rows), 2)
+            by_title = {r["title"]: r for r in cat_rows}
+            self.assertEqual(by_title["Some Erotic OVA"]["episodes"], "2")
+            self.assertEqual(by_title["Some Erotic OVA"]["rating"], "Rx - Hentai")
+            self.assertEqual(json.loads(by_title["Some Erotic OVA"]["genres"]), ["Hentai"])
+            self.assertEqual(by_title["Manual Erotica Special"]["rating"], "Rx - Hentai")
+            self.assertEqual(
+                json.loads(by_title["Manual Erotica Special"]["genres"]), ["Erotica"]
+            )
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("Adult titles included (tagged Rx - Hentai): 2", report)
 
     def test_wikidata_catches_up_with_manual_title_no_duplicate_same_id(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -955,12 +980,13 @@ class CollateCatalogueTests(unittest.TestCase):
             self.assertIn("| `themes` | 1 | 2 | 0 | 1 | 2 |", report)
             self.assertIn("| `demographics` | 1 | 2 | 1 | 1 | 1 |", report)
 
-    def test_inherited_adult_label_holds_back_title(self) -> None:
+    def test_inherited_adult_labels_are_included_and_tagged(self) -> None:
         fake = FakeWikidata(
             class_members=[
                 ("Q101", "Q63952888"), # adult via source work P136
-                ("Q102", "Q63952888"), # adult via magazine P2360
+                ("Q102", "Q63952888"), # adult via magazine P136/P2360
                 ("Q103", "Q63952888"), # adult via franchise P136
+                ("Q104", "Q63952888"), # own g/t/d filled + inherited erotic magazine
             ],
             details={
                 "Q101": _make_item_bindings(
@@ -972,14 +998,22 @@ class CollateCatalogueTests(unittest.TestCase):
                 "Q103": _make_item_bindings(
                     "Q103", en="Clean Title Franchise Adult", classes=[("Q63952888", "anime television series")]
                 ),
+                "Q104": _make_item_bindings(
+                    "Q104",
+                    en="Full Own Tags Plus Erotic Mag",
+                    classes=[("Q63952888", "anime television series")],
+                    genres=["comedy", "school", "seinen"],
+                ),
             },
-            source_works={"Q101": ["Q1101"], "Q102": ["Q1102"]},
+            source_works={"Q101": ["Q1101"], "Q102": ["Q1102"], "Q104": ["Q1104"]},
             source_details={
                 "Q1101": {"genres": ["hentai", "romance"], "magazines": []},
                 "Q1102": {"genres": [], "magazines": ["Q2102"]},
+                "Q1104": {"genres": [], "magazines": ["Q2104"]},
             },
             magazine_details={
                 "Q2102": {"genres": ["pornographic fiction"], "audiences": []},
+                "Q2104": {"genres": [], "audiences": ["erotic anime"]},
             },
             franchise_links={"Q103": ["Q3103"]},
             entity_genres={"Q3103": ["erotic"]},
@@ -990,21 +1024,25 @@ class CollateCatalogueTests(unittest.TestCase):
             cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
             _, cat_rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
             _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
-            self.assertEqual(cat_rows, [])
-            self.assertEqual(len(todo_rows), 3)
-            self.assertTrue(all(r["reason"] == "adult_content" for r in todo_rows))
+            self.assertEqual(todo_rows, [])
+            self.assertEqual(len(cat_rows), 4)
 
-            # Releasing Q101 with a manual rating includes it.
-            rel = {col: "" for col in cc.MANUAL_COLUMNS}
-            rel["wikidata_qid"] = "Q101"
-            rel["rating"] = "Rx - Hentai"
-            _write_manual(cat_dir / "manual.csv", cc.MANUAL_COLUMNS, [[rel[c] for c in cc.MANUAL_COLUMNS]])
+            by_title = {r["title"]: r for r in cat_rows}
+            for row in cat_rows:
+                self.assertEqual(row["rating"], "Rx - Hentai")
+                genres = json.loads(row["genres"])
+                self.assertTrue(
+                    "Hentai" in genres or "Erotica" in genres,
+                    f"Missing explicit genre for {row['title']}: {genres}",
+                )
 
-            cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
-            _, cat_rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
-            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
-            self.assertEqual([r["title"] for r in cat_rows], ["Clean Title Source Adult"])
-            self.assertEqual(len(todo_rows), 2)
+            self.assertEqual(json.loads(by_title["Clean Title Source Adult"]["genres"]), ["Hentai", "Romance"])
+            self.assertEqual(json.loads(by_title["Clean Title Mag Adult"]["genres"]), ["Drama", "Hentai"])
+            self.assertEqual(json.loads(by_title["Clean Title Franchise Adult"]["genres"]), ["Erotica"])
+            self.assertEqual(json.loads(by_title["Full Own Tags Plus Erotic Mag"]["genres"]), ["Comedy", "Erotica"])
+
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("Adult titles included (tagged Rx - Hentai): 4", report)
 
     def test_manual_values_win_over_inherited_values(self) -> None:
         fake = FakeWikidata(
@@ -1247,9 +1285,116 @@ class CollateCatalogueTests(unittest.TestCase):
                 self.assertNotIn(f"`{lbl.lower()}`", section)
             self.assertIn("`unmapped_sample_label` | 1 |", section)
 
-        # Adult check still inspects the original label and holds back adult terms.
+        # Adult check still inspects the original label (erotic -> adult, eroge -> ignored).
         self.assertTrue(cc.is_adult_content(["Erotic anime"]))
         self.assertFalse(cc.is_adult_content(["eroge"]))
+
+    def test_no_adult_row_can_be_emitted_with_blank_rating_across_all_paths(self) -> None:
+        fake = FakeWikidata(
+            class_members=[
+                ("Q1", "Q63952888"),   # clean normal anime
+                ("Q2", "Q220898"),     # adult via own title ("Hentai" in title)
+                ("Q3", "Q220898"),     # adult via own genre + manual genre overwrite without rating
+                ("Q4", "Q20650540"),   # held back for unrecognised_format if invalid, wait - Q6 has invalid format
+                ("Q6", "Q999999"),     # held back for unrecognised_format
+            ],
+            details={
+                "Q1": _make_item_bindings(
+                    "Q1",
+                    en="Clean Adventure",
+                    classes=[("Q63952888", "anime television series")],
+                    genres=["adventure", "eroge"],
+                ),
+                "Q2": _make_item_bindings(
+                    "Q2",
+                    en="Secret Hentai Anthology",
+                    classes=[("Q220898", "original video animation")],
+                    genres=["comedy"],
+                ),
+                "Q3": _make_item_bindings(
+                    "Q3",
+                    en="Night Anthology",
+                    classes=[("Q220898", "original video animation")],
+                    genres=["erotica"],
+                ),
+                "Q4": _make_item_bindings(
+                    "Q4",
+                    en="Pornograph Film Label",
+                    classes=[("Q20650540", "anime film")],
+                    genres=["pornographic fiction"],
+                ),
+                "Q6": _make_item_bindings(
+                    "Q6",
+                    en="Bad Format Show",
+                    classes=[("Q999999", "unknown")],
+                ),
+            },
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            _write_manual(
+                cat_dir / "animend_ids.csv",
+                cc.ID_REGISTRY_COLUMNS,
+                [["1000050", "AM-000050", ""]],
+            )
+            # Manual Q3 overrides genres to Action (no rating), plus QID-only and ID-only manual adult rows.
+            m_q3 = {c: "" for c in cc.MANUAL_COLUMNS}
+            m_q3["wikidata_qid"] = "Q3"
+            m_q3["genres"] = '["Action"]'
+
+            m_qid_only = {c: "" for c in cc.MANUAL_COLUMNS}
+            m_qid_only["wikidata_qid"] = "Q8888"
+            m_qid_only["title"] = "Manual QID Adult"
+            m_qid_only["type"] = "OVA"
+            m_qid_only["genres"] = '["Hentai"]'
+
+            m_id_only = {c: "" for c in cc.MANUAL_COLUMNS}
+            m_id_only["anime_id"] = "1000050"
+            m_id_only["title"] = "Manual ID Erotic"
+            m_id_only["type"] = "Special"
+            m_id_only["genres"] = '["Erotica"]'
+
+            _write_manual(
+                cat_dir / "manual.csv",
+                cc.MANUAL_COLUMNS,
+                [
+                    [m_q3[c] for c in cc.MANUAL_COLUMNS],
+                    [m_qid_only[c] for c in cc.MANUAL_COLUMNS],
+                    [m_id_only[c] for c in cc.MANUAL_COLUMNS],
+                ],
+            )
+
+            cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            _, cat_rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+
+            # Only unrecognised_format in todo.csv; adult_content reason is completely gone.
+            self.assertEqual([r["reason"] for r in todo_rows], ["unrecognised_format"])
+
+            by_title = {r["title"]: r for r in cat_rows}
+            self.assertEqual(by_title["Clean Adventure"]["rating"], "")
+            self.assertEqual(json.loads(by_title["Clean Adventure"]["genres"]), ["Adventure"])
+
+            adult_titles = [
+                "Secret Hentai Anthology",
+                "Night Anthology",
+                "Pornograph Film Label",
+                "Manual QID Adult",
+                "Manual ID Erotic",
+            ]
+            for title in adult_titles:
+                row = by_title[title]
+                self.assertEqual(row["rating"], "Rx - Hentai", f"Blank/wrong rating for {title}")
+                genres = json.loads(row["genres"])
+                self.assertTrue(
+                    "Hentai" in genres or "Erotica" in genres,
+                    f"Missing explicit genre for {title}: {genres}",
+                )
+
+            self.assertIn("Erotica", json.loads(by_title["Night Anthology"]["genres"]))
+            self.assertIn("Hentai", json.loads(by_title["Pornograph Film Label"]["genres"]))
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("Adult titles included (tagged Rx - Hentai): 5", report)
 
 
 if __name__ == "__main__":

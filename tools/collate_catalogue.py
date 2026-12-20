@@ -1455,6 +1455,120 @@ def is_adult_content(labels: Iterable[str]) -> bool:
     return False
 
 
+def collect_inherited_adult_labels(
+    item: WikidataItem,
+    enrichment: Optional[EnrichmentData] = None,
+) -> List[str]:
+    """Collect any adult-matching labels inherited via source work, magazine, or franchise."""
+    if enrichment is None:
+        return []
+
+    candidates: List[str] = []
+    src_qids = enrichment.source_works.get(item.qid, [])
+    for sq in src_qids:
+        candidates.extend(enrichment.source_genres.get(sq, []))
+        candidates.extend(enrichment.source_instance_of.get(sq, []))
+        for mq in enrichment.source_magazines.get(sq, []):
+            candidates.extend(enrichment.magazine_genres.get(mq, []))
+            candidates.extend(enrichment.magazine_audiences.get(mq, []))
+
+    hop1_qids = [
+        q for q in enrichment.franchise_hop1.get(item.qid, []) if q != item.qid
+    ]
+    hop1_set = set(hop1_qids)
+    hop2_qids: List[str] = []
+    seen_hop2: Set[str] = set()
+    for q1 in hop1_qids:
+        for q2 in enrichment.franchise_hop2.get(q1, []):
+            if q2 != item.qid and q2 not in hop1_set and q2 not in seen_hop2:
+                seen_hop2.add(q2)
+                hop2_qids.append(q2)
+
+    for rq in hop1_qids + hop2_qids:
+        candidates.extend(enrichment.related_genres.get(rq, []))
+
+    return [
+        lbl
+        for lbl in candidates
+        if lbl and any(term in lbl.lower() for term in ADULT_TERMS)
+    ]
+
+
+def collect_wikidata_adult_labels(
+    item: WikidataItem,
+    enrichment: Optional[EnrichmentData] = None,
+) -> List[str]:
+    """Collect own and inherited Wikidata labels that trigger adult classification."""
+    all_labels: List[str] = [item.en_label, item.mul_label, item.ja_label]
+    all_labels.extend(item.genres)
+    all_labels.extend(lbl for _, lbl in item.instance_of)
+    all_labels.extend(collect_inherited_adult_labels(item, enrichment))
+    return [
+        lbl
+        for lbl in all_labels
+        if lbl and any(term in lbl.lower() for term in ADULT_TERMS)
+    ]
+
+
+def apply_adult_tags(
+    row: Dict[str, str],
+    extra_adult_labels: Sequence[str] = (),
+) -> bool:
+    """Tag adult rows with ``rating = 'Rx - Hentai'`` (if blank) and explicit genre.
+
+    Returns ``True`` when adult content is detected on the row or ``extra_adult_labels``.
+    """
+    row_genres = parse_list_json(row.get("genres", "[]"))
+    row_explicit = parse_list_json(row.get("explicit_genres", "[]"))
+    rating_val = row.get("rating", "").strip()
+    rating_low = rating_val.lower()
+    rating_is_rx = rating_low == "rx" or rating_low.startswith("rx -")
+
+    row_labels: List[str] = [
+        row.get("title", ""),
+        row.get("english_title", ""),
+        row.get("japanese_title", ""),
+        *row_genres,
+        *row_explicit,
+    ]
+    matched_labels = [
+        lbl
+        for lbl in [*extra_adult_labels, *row_labels]
+        if lbl and any(term in lbl.lower() for term in ADULT_TERMS)
+    ]
+    rating_is_adult = rating_is_rx or any(term in rating_low for term in ADULT_TERMS)
+
+    if not matched_labels and not rating_is_adult:
+        return False
+
+    has_hentai_signal = (
+        any(g.lower() == "hentai" for g in row_genres)
+        or any(
+            "hentai" in lbl.lower() or "pornograph" in lbl.lower()
+            for lbl in matched_labels
+        )
+    )
+    has_erotica_signal = (
+        any(g.lower() == "erotica" for g in row_genres)
+        or any("erotic" in lbl.lower() for lbl in matched_labels)
+    )
+
+    if has_hentai_signal:
+        target_explicit_genre = "Hentai"
+    elif has_erotica_signal:
+        target_explicit_genre = "Erotica"
+    else:
+        target_explicit_genre = "Hentai"
+
+    if not any(g.lower() in ("hentai", "erotica") for g in row_genres):
+        row["genres"] = format_list_json(sorted({*row_genres, target_explicit_genre}))
+
+    if not rating_val:
+        row["rating"] = "Rx - Hentai"
+
+    return True
+
+
 def _format_genre_for_sentence(genre: str) -> str:
     if genre == "Sci-Fi":
         return "sci-fi"
@@ -1781,11 +1895,7 @@ def _build_base_row_from_wikidata(
         )
     )
     studios = sorted({s.strip() for s in item.studios if s.strip()})
-
-    all_labels: List[str] = [item.en_label, item.mul_label, item.ja_label]
-    all_labels.extend(item.genres)
-    all_labels.extend(lbl for _, lbl in item.instance_of)
-    adult = is_adult_content(all_labels) or inherited_adult
+    adult_labels = collect_wikidata_adult_labels(item, enrichment=enrichment)
 
     row = empty_catalogue_row()
     row.update(
@@ -1806,6 +1916,9 @@ def _build_base_row_from_wikidata(
             "studios": format_list_json(studios),
         }
     )
+    adult = apply_adult_tags(row, adult_labels) or inherited_adult
+    if adult and not row.get("rating", "").strip():
+        row["rating"] = "Rx - Hentai"
     row["synopsis"] = generate_synopsis(row)
     return row, anime_type, adult, class_sources
 
@@ -1878,25 +1991,15 @@ def collate(
         wiki_pages = item.sitelinks if item.sitelinks is not None else 0
         link = f"https://www.wikidata.org/wiki/{qid}"
 
-        # Apply manual overrides first to check whether manual supplies missing/adult fields.
+        # Apply manual overrides, then guarantee adult tagging + rating before inclusion.
         effective_row = apply_manual_overrides(base_row, manual) if manual else base_row
+        adult_labels = collect_wikidata_adult_labels(item, enrichment=enrichment)
+        if apply_adult_tags(effective_row, adult_labels) or is_adult:
+            if not effective_row.get("rating", "").strip():
+                effective_row["rating"] = "Rx - Hentai"
 
-        if manual and not manual.values.get("synopsis", ""):
+        if not (manual and manual.values.get("synopsis", "")):
             effective_row["synopsis"] = generate_synopsis(effective_row)
-
-        if is_adult and not effective_row.get("rating", "").strip():
-            reason = "adult_content"
-            todo_rows.append(
-                {
-                    "wikidata_qid": qid,
-                    "working_title": effective_row.get("title") or working_title,
-                    "reason": reason,
-                    "wiki_pages": str(wiki_pages),
-                    "link": link,
-                }
-            )
-            held_back_counts[reason] += 1
-            continue
 
         if not effective_row.get("title", "").strip():
             reason = "no_title"
@@ -1967,19 +2070,7 @@ def collate(
         row = apply_manual_overrides(empty_catalogue_row(), manual)
         if not row.get("title", "").strip() or row.get("type", "") not in VALID_TYPES:
             continue
-        adult = is_adult_content([row.get("title", ""), row.get("genres", "")])
-        if adult and not row.get("rating", "").strip():
-            todo_rows.append(
-                {
-                    "wikidata_qid": qid,
-                    "working_title": row.get("title", ""),
-                    "reason": "adult_content",
-                    "wiki_pages": "0",
-                    "link": f"https://www.wikidata.org/wiki/{qid}",
-                }
-            )
-            held_back_counts["adult_content"] += 1
-            continue
+        apply_adult_tags(row)
         if not manual.values.get("synopsis", ""):
             row["synopsis"] = generate_synopsis(row)
         entry = registry.get_or_assign(qid)
@@ -1996,19 +2087,7 @@ def collate(
         row = apply_manual_overrides(empty_catalogue_row(), manual)
         if not row.get("title", "").strip():
             continue
-        adult = is_adult_content([row.get("title", ""), row.get("genres", "")])
-        if adult and not row.get("rating", "").strip():
-            todo_rows.append(
-                {
-                    "wikidata_qid": "",
-                    "working_title": row.get("title", ""),
-                    "reason": "adult_content",
-                    "wiki_pages": "0",
-                    "link": "",
-                }
-            )
-            held_back_counts["adult_content"] += 1
-            continue
+        apply_adult_tags(row)
         if not manual.values.get("synopsis", ""):
             row["synopsis"] = generate_synopsis(row)
         row["anime_id"] = str(aid_int)
@@ -2019,19 +2098,7 @@ def collate(
     # Handle brand-new manual rows (neither wikidata_qid nor anime_id).
     for manual in manual_new_rows:
         row = apply_manual_overrides(empty_catalogue_row(), manual)
-        adult = is_adult_content([row.get("title", ""), row.get("genres", "")])
-        if adult and not row.get("rating", "").strip():
-            todo_rows.append(
-                {
-                    "wikidata_qid": "",
-                    "working_title": row.get("title", ""),
-                    "reason": "adult_content",
-                    "wiki_pages": "0",
-                    "link": "",
-                }
-            )
-            held_back_counts["adult_content"] += 1
-            continue
+        apply_adult_tags(row)
         if not manual.values.get("synopsis", ""):
             row["synopsis"] = generate_synopsis(row)
         entry = registry.get_or_assign("")
@@ -2106,12 +2173,23 @@ def build_report(
     unmapped_labels: Optional[Counter] = None,
 ) -> str:
     total = len(final_rows)
+    adult_included = sum(
+        1
+        for r in final_rows
+        if r.get("rating", "").strip().lower() == "rx"
+        or r.get("rating", "").strip().lower().startswith("rx -")
+        or any(
+            g.lower() in ("hentai", "erotica")
+            for g in parse_list_json(r.get("genres", "[]"))
+        )
+    )
     lines: List[str] = [
         "# AniMend Wikidata Catalogue Report",
         "",
         f"- **Generated (UTC):** {today.isoformat()}",
         f"- **Total titles:** {total}",
         f"- **Held back titles:** {len(todo_rows)}",
+        f"- Adult titles included (tagged Rx - Hentai): {adult_included}",
         f"- **Wikidata (auto):** {source_counts.get('wikidata', 0)}",
         f"- **Wikidata (with manual override):** {source_counts.get('wikidata_with_manual', 0)}",
         f"- **Manual (existing ID / QID-only / new):** "
