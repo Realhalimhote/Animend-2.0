@@ -772,7 +772,8 @@ open class RecommendationEngine(
         val afterColon = truncateAtSubtitleDelimiter(withoutParens, ":")
         val afterDash = afterColon
             .substringBefore(" - ")
-            .substringBefore(" — ")
+            .substringBefore(" \u2013 ")
+            .substringBefore(" \u2014 ")
         val afterDotArc = truncateAtDotArc(afterDash)
         val withoutDecorators = FRANCHISE_DECORATOR_REGEX.replace(afterDotArc, " ")
         val withoutSuffixes = SEASON_SUFFIX_REGEX.replace(withoutDecorators, " ")
