@@ -1122,6 +1122,135 @@ class CollateCatalogueTests(unittest.TestCase):
             self.assertEqual(json.loads(q2["themes"]), ["Mecha"])
             self.assertEqual(json.loads(q2["demographics"]), ["Seinen"])
 
+    def test_genre_label_normalisation_and_requested_mappings(self) -> None:
+        # Individual suffix-stripping and requested mappings
+        self.assertEqual(
+            cc.map_genres_themes_demographics(["  Comedy anime and manga  "]),
+            (["Comedy"], [], []),
+        )
+        self.assertEqual(
+            cc.map_genres_themes_demographics(["School anime and manga"]),
+            ([], ["School"], []),
+        )
+        self.assertEqual(
+            cc.map_genres_themes_demographics(["Romantic comedy anime and manga"]),
+            (["Comedy", "Romance"], [], []),
+        )
+        self.assertEqual(
+            cc.map_genres_themes_demographics(
+                [
+                    "comedy drama anime",
+                    "spokon manga",
+                    "fantasy film",
+                    "action",
+                    "adventure",
+                    "science fiction",
+                    "drama",
+                    "romance",
+                    "slice of life",
+                    "supernatural",
+                    "horror",
+                    "mystery",
+                    "thriller",
+                ]
+            ),
+            (
+                [
+                    "Action",
+                    "Adventure",
+                    "Comedy",
+                    "Drama",
+                    "Fantasy",
+                    "Horror",
+                    "Mystery",
+                    "Romance",
+                    "Sci-Fi",
+                    "Slice of Life",
+                    "Sports",
+                    "Supernatural",
+                    "Suspense",
+                ],
+                [],
+                [],
+            ),
+        )
+        self.assertEqual(
+            cc.map_genres_themes_demographics(
+                [
+                    "magical girl anime",
+                    "historical manga",
+                    "vampire film",
+                    "time-travel anime and manga",
+                    "post-apocalyptic anime",
+                ]
+            ),
+            (
+                [],
+                ["Historical", "Mahou Shoujo", "Post-Apocalyptic", "Time Travel", "Vampire"],
+                [],
+            ),
+        )
+        self.assertEqual(
+            cc.map_genres_themes_demographics(["Children's television series"]),
+            ([], [], ["Kids"]),
+        )
+        # Only one trailing qualifier is stripped.
+        unmapped = cc.Counter()
+        self.assertEqual(
+            cc.map_genres_themes_demographics(["comedy anime anime"], unmapped_counter=unmapped),
+            ([], [], []),
+        )
+        self.assertEqual(unmapped["comedy anime anime"], 1)
+
+    def test_ignored_labels_never_appear_in_unmapped_report_and_eroge_not_auto_held(self) -> None:
+        ignored = [
+            "visual novel",
+            "role-playing video game",
+            "eroge",
+            "anime",
+            "family film",
+            "LGBT-related television series",
+            "cute girls doing cute things",
+            "coming-of-age",
+        ]
+        fake = FakeWikidata(
+            class_members=[("Q1", "Q63952888")],
+            details={
+                "Q1": _make_item_bindings(
+                    "Q1",
+                    en="Ignored Label Show",
+                    classes=[("Q63952888", "anime television series")],
+                    genres=ignored + ["unmapped_sample_label"],
+                    sitelinks=10,
+                )
+            },
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            _, cat_rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+
+            # "eroge" must NOT auto-hold the title.
+            self.assertEqual(len(cat_rows), 1)
+            self.assertEqual(todo_rows, [])
+            # None of the ignored labels (including "coming-of-age") should map to any field.
+            self.assertEqual(json.loads(cat_rows[0]["genres"]), [])
+            self.assertEqual(json.loads(cat_rows[0]["themes"]), [])
+            self.assertEqual(json.loads(cat_rows[0]["demographics"]), [])
+
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            section = report.split("## Top 30 Unmapped Labels", 1)[1].split(
+                "## Field Fill Rates", 1
+            )[0]
+            for lbl in ignored:
+                self.assertNotIn(f"`{lbl.lower()}`", section)
+            self.assertIn("`unmapped_sample_label` | 1 |", section)
+
+        # Adult check still inspects the original label and holds back adult terms.
+        self.assertTrue(cc.is_adult_content(["Erotic anime"]))
+        self.assertFalse(cc.is_adult_content(["eroge"]))
+
 
 if __name__ == "__main__":
     unittest.main()

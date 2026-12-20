@@ -171,6 +171,7 @@ GENRE_MAP: Dict[str, Tuple[List[str], List[str], List[str]]] = {
     "steampunk": (["Sci-Fi"], [], []),
     "space opera": (["Sci-Fi"], ["Space"], []),
     "slice of life": (["Slice of Life"], [], []),
+    "spokon": (["Sports"], [], []),
     "sport": (["Sports"], [], []),
     "sports": (["Sports"], [], []),
     "supernatural": (["Supernatural"], [], []),
@@ -263,11 +264,10 @@ GENRE_MAP: Dict[str, Tuple[List[str], List[str], List[str]]] = {
     "dystopian": (["Sci-Fi"], [], []),
     "dystopian fiction": (["Sci-Fi"], [], []),
     "dystopia": (["Sci-Fi"], [], []),
-    "post-apocalyptic": (["Sci-Fi"], ["Survival"], []),
+    "post-apocalyptic": ([], ["Post-Apocalyptic"], []),
     "post-apocalyptic fiction": (["Sci-Fi"], ["Survival"], []),
     "apocalyptic": (["Sci-Fi"], ["Survival"], []),
     "apocalyptic and post-apocalyptic fiction": (["Sci-Fi"], ["Survival"], []),
-    "coming-of-age": (["Drama"], [], []),
     "coming of age": (["Drama"], [], []),
     "coming-of-age story": (["Drama"], [], []),
     "coming-of-age fiction": (["Drama"], [], []),
@@ -333,6 +333,7 @@ GENRE_MAP: Dict[str, Tuple[List[str], List[str], List[str]]] = {
     "kodomo": ([], [], ["Kids"]),
     "children": ([], [], ["Kids"]),
     "children's": ([], [], ["Kids"]),
+    "children's television series": ([], [], ["Kids"]),
     "romantic fantasy": (["Fantasy", "Romance"], [], []),
     "science fiction film": (["Sci-Fi"], [], []),
     "action film": (["Action"], [], []),
@@ -350,6 +351,17 @@ GENRE_MAP: Dict[str, Tuple[List[str], List[str], List[str]]] = {
     "erotic manga": (["Erotica"], [], []),
     "pornography": (["Hentai"], [], []),
     "pornographic": (["Hentai"], [], []),
+}
+
+IGNORED_GENRE_LABELS: Set[str] = {
+    "visual novel",
+    "role-playing video game",
+    "eroge",
+    "anime",
+    "family film",
+    "lgbt-related television series",
+    "cute girls doing cute things",
+    "coming-of-age",
 }
 
 ALLOWED_MAGAZINE_DEMOGRAPHICS: Set[str] = {"Shounen", "Shoujo", "Seinen", "Josei"}
@@ -1255,6 +1267,18 @@ def map_duration(durations_min: Sequence[float], anime_type: str) -> str:
     return f"{minutes} min per ep"
 
 
+def normalize_genre_label(label: str) -> str:
+    """Lowercase, trim, and strip one trailing anime/manga/film qualifier."""
+    normalized = label.replace("\u2019", "'").replace("\u2018", "'")
+    low = re.sub(r"\s+", " ", normalized.strip().lower())
+    if not low:
+        return ""
+    for suffix in (" anime and manga", " anime", " manga", " film"):
+        if low.endswith(suffix):
+            return low[: -len(suffix)].strip()
+    return low
+
+
 def map_genres_themes_demographics(
     raw_labels: Sequence[str],
     unmapped_counter: Optional[Counter] = None,
@@ -1269,12 +1293,12 @@ def map_genres_themes_demographics(
         low = re.sub(r"\s+", " ", normalized.strip().lower())
         if not low:
             continue
-        entry = GENRE_MAP.get(low)
-        if entry is None:
-            stripped = re.sub(
-                r"\s+(anime|manga|film|films|series|genre|fiction)$", "", low
-            ).strip()
-            entry = GENRE_MAP.get(stripped)
+        key = normalize_genre_label(label)
+        if low in IGNORED_GENRE_LABELS or key in IGNORED_GENRE_LABELS:
+            continue
+        entry = GENRE_MAP.get(key)
+        if entry is None and key != low:
+            entry = GENRE_MAP.get(low)
         if entry is not None:
             g_list, t_list, d_list = entry
             genres.update(g_list)
