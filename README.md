@@ -18,8 +18,8 @@
   Organize anime into **Planned**, **Watching**, **Watched**, **On Hold**, or **Dropped**, mark **Favourites**, and keep `1–10` personal ratings. Your entire watchlist stays on your device.
 - **Control Mature Content**
   On setup—and anytime afterward under **Profile → Content Preferences**—choose whether explicit titles appear in feeds, search, and recommendations.
-- **Posters & Online Helpers**
-  When you have an internet connection, AniMend fetches anime cover artwork and caches posters locally so they stay visible offline.
+- **Editorial Title Cards**
+  AniMend draws genre-tinted editorial title cards directly in Jetpack Compose using each title's name, format, primary genre, and release year—no third-party cover downloads required.
 - **Back Up & Restore Your Library**
   Export your watchlist, ratings, favourites, and preferences to a backup file and restore or merge it later if you switch phones or reinstall.
 - **Stay Up to Date Without Reinstalling**
@@ -49,7 +49,7 @@
 
 ### Planned Next
 - **Never Recommend Again:** Permanent title blacklisting from recommendation feeds (planned for v2.3)
-- **Verified Catalogue Remediation Releases:** Automated periodic catalogue additions and metadata corrections once source licensing and provenance verification is completed
+- **Wikidata (CC0) Catalogue Releases:** Manual incremental catalogue updates published directly from the curated Wikidata (CC0) dataset
 - **Franchise Graph Recommendations:** Smarter sequel/spin-off awareness across related anime entries
 
 ---

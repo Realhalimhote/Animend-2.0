@@ -1,29 +1,36 @@
 {
   "schemaVersion": 1,
-  "productionPublishingEnabled": false,
+  "productionPublishingEnabled": true,
   "provenanceAudit": {
-    "status": "blocked",
-    "sourceId": "cedya77/anime-offline-database",
-    "sourceName": "cedya77 anime-offline-database",
-    "licenseId": "ODbL-1.0 + DbCL-1.0",
-    "redistributionRightsVerified": false,
-    "attributionRequirementsVerified": false,
-    "provenanceVerified": false,
-    "noticeUpdated": false,
-    "blockedReason": "cedya77/anime-offline-database (ODbL v1.0 + DbCL v1.0) requires explicit maintainer sign-off on ODbL share-alike obligations, multi-provider metadata rights (MAL/AniList/AniDB/Kitsu/etc.), attribution to cedya77 and manami-project, artwork CDN exclusion, and bundled CSV redistribution boundaries (see docs/CATALOGUE_PROVENANCE.md and NOTICE.md).",
-    "approvedAt": null,
-    "approvedBy": null
+    "status": "approved",
+    "sourceId": "wikidata-cc0",
+    "sourceName": "Wikidata (CC0 1.0)",
+    "sourceUrl": "https://www.wikidata.org/",
+    "licenseId": "CC0-1.0",
+    "collatedBy": "tools/collate_catalogue.py",
+    "redistributionRightsVerified": true,
+    "attributionRequirementsVerified": true,
+    "provenanceVerified": true,
+    "noticeUpdated": true,
+    "blockedReason": null,
+    "approvedAt": "2026-12-20T00:00:00Z",
+    "approvedBy": "animend-maintainer"
   },
   "sourceSnapshot": {
-    "sourceType": "cedya77",
+    "sourceType": "wikidata",
     "snapshotPath": null,
     "baselineSnapshotPath": null,
+    "catalogueCsvPath": "catalogue/animend_catalogue.csv",
     "baselineCsvPath": "app/src/main/assets/anime_full_dataset.csv",
+    "idRegistryPath": "catalogue/animend_ids.csv",
     "maxSupportedBaseSnapshots": 4,
-    "cedya77": {
-      "repository": "cedya77/anime-offline-database",
-      "releaseApiUrl": "https://api.github.com/repos/cedya77/anime-offline-database/releases/tags/latest",
-      "assetName": "anime-offline-database.jsonl"
+    "wikidata": {
+      "name": "Wikidata",
+      "url": "https://www.wikidata.org/",
+      "license": "CC0-1.0",
+      "collatedBy": "tools/collate_catalogue.py",
+      "catalogueCsvPath": "catalogue/animend_catalogue.csv",
+      "idRegistryPath": "catalogue/animend_ids.csv"
     }
   }
 }

@@ -13,6 +13,8 @@ Zero third-party dependencies (Python 3.9+ standard library only).
 from __future__ import annotations
 
 import argparse
+import ast
+import csv
 import hashlib
 import json
 import math
@@ -33,12 +35,17 @@ MANIFEST_ASSET_NAME = "animend-catalog-manifest.json"
 SNAPSHOT_STATE_ASSET_NAME = "animend-catalog-snapshot.json"
 SNAPSHOT_STATE_SHA256_ASSET_NAME = "animend-catalog-snapshot.sha256"
 DEFAULT_POLICY_PATH = Path(__file__).resolve().parent / "catalogue_source_policy.json"
+DEFAULT_CATALOGUE_CSV_PATH = Path("catalogue/animend_catalogue.csv")
+DEFAULT_BASELINE_CSV_PATH = Path("app/src/main/assets/anime_full_dataset.csv")
+DEFAULT_ID_REGISTRY_PATH = Path("catalogue/animend_ids.csv")
+APPROVED_WIKIDATA_SOURCE_ID = "wikidata-cc0"
+APPROVED_WIKIDATA_LICENSE_ID = "CC0-1.0"
+SHRINK_LIMIT = 0.05
 SYNTHETIC_METADATA_SOURCES = frozenset({"synthetic", "synthetic-fixture", "test-fixture"})
 PRODUCTION_CONFIRM_PHRASE = "PUBLISH_PRODUCTION_CATALOG"
 
 DEFAULT_MAX_MANIFEST_BYTES = 512 * 1024
 DEFAULT_MAX_PACKAGE_BYTES = 16 * 1024 * 1024
-DEFAULT_MAX_SNAPSHOT_STATE_BYTES = 128 * 1024 * 1024
 DEFAULT_MAX_SNAPSHOT_STATE_BYTES = 128 * 1024 * 1024
 
 EXCLUDED_NON_ANIME_TYPES = frozenset(
@@ -325,6 +332,225 @@ def load_snapshot(path: Path, allow_missing_sequence: bool = False) -> Dict[str,
         raise CatalogPublisherError(f"Malformed snapshot JSON in '{path}': {exc}") from exc
 
     return parse_snapshot_dict(raw, label=path.name, allow_missing_sequence=allow_missing_sequence)
+
+
+def _parse_flexible_csv_int(raw: Optional[str], field: str) -> Optional[int]:
+    trimmed = (raw or "").strip()
+    if not trimmed:
+        return None
+    try:
+        return int(trimmed)
+    except ValueError:
+        try:
+            fval = float(trimmed)
+            if math.isfinite(fval):
+                return int(fval)
+        except ValueError:
+            pass
+    raise CatalogPublisherError(f"Invalid integer value '{trimmed}' in CSV field '{field}'.")
+
+
+def _parse_optional_csv_float(raw: Optional[str], field: str) -> Optional[float]:
+    trimmed = (raw or "").strip()
+    if not trimmed:
+        return None
+    try:
+        fval = float(trimmed)
+    except ValueError as exc:
+        raise CatalogPublisherError(f"Invalid score '{trimmed}' in CSV field '{field}'.") from exc
+    if not math.isfinite(fval) or fval < 0.0 or fval > 10.0:
+        raise CatalogPublisherError(f"CSV field '{field}' ({fval}) must be within 0.0..10.0.")
+    return fval
+
+
+def _parse_csv_list_field(raw: Optional[str]) -> List[str]:
+    trimmed = (raw or "").strip()
+    if not trimmed or trimmed == "[]":
+        return []
+    parsed: Any = None
+    if trimmed.startswith("[") and trimmed.endswith("]"):
+        try:
+            parsed = json.loads(trimmed)
+        except json.JSONDecodeError:
+            try:
+                parsed = ast.literal_eval(trimmed)
+            except (ValueError, SyntaxError):
+                parsed = None
+    if isinstance(parsed, list):
+        items = [str(item).strip() for item in parsed if str(item).strip()]
+    else:
+        items = [part.strip() for part in trimmed.split(",") if part.strip()]
+    seen: Set[str] = set()
+    result: List[str] = []
+    for token in items:
+        if token not in seen:
+            seen.add(token)
+            result.append(token)
+    return result
+
+
+def load_id_registry_map(id_registry_path: Path) -> Dict[int, Dict[str, str]]:
+    if not id_registry_path.is_file():
+        raise CatalogPublisherError(f"ID registry file does not exist: {id_registry_path}")
+    by_id: Dict[int, Dict[str, str]] = {}
+    seen_codes: Set[str] = set()
+    seen_qids: Set[str] = set()
+    with id_registry_path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        if not reader.fieldnames or not {"animend_id", "code", "wikidata_qid"}.issubset(set(reader.fieldnames)):
+            raise CatalogPublisherError(
+                f"ID registry '{id_registry_path}' must contain animend_id, code, and wikidata_qid columns."
+            )
+        for row_num, row in enumerate(reader, start=2):
+            raw_id = (row.get("animend_id") or "").strip()
+            code = (row.get("code") or "").strip()
+            qid = (row.get("wikidata_qid") or "").strip()
+            aid = _parse_flexible_csv_int(raw_id, "animend_id")
+            if aid is None or aid < 1:
+                raise CatalogPublisherError(f"ID registry row {row_num} has invalid animend_id '{raw_id}'.")
+            if not re.match(r"^AM-\d{6,}$", code):
+                raise CatalogPublisherError(f"ID registry row {row_num} has invalid code '{code}'.")
+            if not re.match(r"^Q\d+$", qid):
+                raise CatalogPublisherError(f"ID registry row {row_num} has invalid wikidata_qid '{qid}'.")
+            if aid in by_id:
+                raise CatalogPublisherError(f"ID registry contains duplicate animend_id={aid}.")
+            if code in seen_codes:
+                raise CatalogPublisherError(f"ID registry contains duplicate code '{code}'.")
+            if qid in seen_qids:
+                raise CatalogPublisherError(f"ID registry contains duplicate wikidata_qid '{qid}'.")
+            seen_codes.add(code)
+            seen_qids.add(qid)
+            by_id[aid] = {"code": code, "wikidataQid": qid}
+    return by_id
+
+
+def validate_snapshot_against_id_registry(
+    snapshot: Dict[str, Any],
+    id_registry_path: Path,
+) -> Dict[int, Dict[str, str]]:
+    registry = load_id_registry_map(id_registry_path)
+    missing_ids = sorted(aid for aid in snapshot.get("entriesById", {}).keys() if aid not in registry)
+    if missing_ids:
+        preview = ", ".join(str(x) for x in missing_ids[:10])
+        raise CatalogPublisherError(
+            f"Catalogue contains {len(missing_ids)} animeId(s) missing from permanent ID registry "
+            f"'{id_registry_path}' (e.g., {preview}). IDs must remain registered and immutable."
+        )
+    return registry
+
+
+def load_wikidata_csv_snapshot(
+    csv_path: Path,
+    catalog_sequence: int = 1,
+    metadata_source: str = APPROVED_WIKIDATA_SOURCE_ID,
+    metadata_updated_at_ms: int = 0,
+    id_registry_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    if not csv_path.is_file():
+        raise CatalogPublisherError(f"Wikidata catalogue CSV file does not exist: {csv_path}")
+    raw_bytes = csv_path.read_bytes()
+    csv_sha = sha256_hex_bytes(raw_bytes)
+    entries_raw: List[Dict[str, Any]] = []
+    with csv_path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        required_cols = {"anime_id", "title"}
+        if not reader.fieldnames or not required_cols.issubset(set(reader.fieldnames)):
+            raise CatalogPublisherError(
+                f"CSV '{csv_path}' is missing required header columns ({sorted(required_cols)})."
+            )
+        for row_num, row in enumerate(reader, start=2):
+            anime_id = _parse_flexible_csv_int(row.get("anime_id"), f"{csv_path.name}:{row_num}.anime_id")
+            if anime_id is None or anime_id < 1:
+                raise CatalogPublisherError(f"{csv_path.name}:{row_num} has invalid anime_id.")
+            title = (row.get("title") or "").strip()
+            if not title:
+                raise CatalogPublisherError(f"{csv_path.name}:{row_num} has blank title for animeId={anime_id}.")
+            raw_season = (row.get("season") or "").strip()
+            season = (raw_season[:1].upper() + raw_season[1:]) if raw_season else None
+            rank_val = _parse_flexible_csv_int(row.get("rank"), f"{csv_path.name}:{row_num}.rank")
+            if rank_val is not None and rank_val < 1:
+                rank_val = None
+            entries_raw.append(
+                {
+                    "animeId": anime_id,
+                    "title": title,
+                    "englishTitle": (row.get("english_title") or "").strip() or None,
+                    "japaneseTitle": (row.get("japanese_title") or "").strip() or None,
+                    "synopsis": (row.get("synopsis") or "").strip() or None,
+                    "type": (row.get("type") or "").strip() or None,
+                    "source": (row.get("source") or "").strip() or None,
+                    "episodes": _parse_flexible_csv_int(row.get("episodes"), f"{csv_path.name}:{row_num}.episodes"),
+                    "status": (row.get("status") or "").strip() or None,
+                    "duration": (row.get("duration") or "").strip() or None,
+                    "rating": (row.get("rating") or "").strip() or None,
+                    "year": _parse_flexible_csv_int(row.get("year"), f"{csv_path.name}:{row_num}.year"),
+                    "season": season,
+                    "score": _parse_optional_csv_float(row.get("score"), f"{csv_path.name}:{row_num}.score"),
+                    "scoredBy": _parse_flexible_csv_int(row.get("scored_by"), f"{csv_path.name}:{row_num}.scored_by"),
+                    "members": _parse_flexible_csv_int(row.get("members"), f"{csv_path.name}:{row_num}.members"),
+                    "favorites": _parse_flexible_csv_int(row.get("favorites"), f"{csv_path.name}:{row_num}.favorites"),
+                    "rank": rank_val,
+                    "popularity": _parse_flexible_csv_int(row.get("popularity"), f"{csv_path.name}:{row_num}.popularity"),
+                    "genres": _parse_csv_list_field(row.get("genres")),
+                    "themes": _parse_csv_list_field(row.get("themes")),
+                    "demographics": _parse_csv_list_field(row.get("demographics")),
+                    "studios": _parse_csv_list_field(row.get("studios")),
+                    "coverUrl": None,
+                    "isActive": True,
+                    "metadataSource": metadata_source,
+                    "metadataUpdatedAt": metadata_updated_at_ms,
+                }
+            )
+
+    snapshot = parse_snapshot_dict(
+        {
+            "catalogSequence": catalog_sequence,
+            "entries": entries_raw,
+            "relations": [],
+            "sourceMetadata": {
+                "sourceId": APPROVED_WIKIDATA_SOURCE_ID,
+                "licenseId": APPROVED_WIKIDATA_LICENSE_ID,
+                "csvPath": str(csv_path),
+                "csvSha256": csv_sha,
+                "totalRows": len(entries_raw),
+            },
+        },
+        label=csv_path.name,
+    )
+    if id_registry_path is not None:
+        validate_snapshot_against_id_registry(snapshot, id_registry_path)
+    return snapshot
+
+
+def load_snapshot_or_csv(path: Path, allow_missing_sequence: bool = False) -> Dict[str, Any]:
+    if path.suffix.lower() == ".csv":
+        return load_wikidata_csv_snapshot(path, catalog_sequence=1)
+    return load_snapshot(path, allow_missing_sequence=allow_missing_sequence)
+
+
+def count_active_included_entries(snapshot: Dict[str, Any]) -> int:
+    return sum(
+        1
+        for entry in snapshot.get("entriesById", {}).values()
+        if entry.get("isActive", True) and not is_excluded_non_anime_type(entry.get("type"))
+    )
+
+
+def check_shrink_guard(
+    previous_snapshot: Dict[str, Any],
+    current_snapshot: Dict[str, Any],
+    limit: float = SHRINK_LIMIT,
+) -> None:
+    prev_count = count_active_included_entries(previous_snapshot)
+    curr_count = count_active_included_entries(current_snapshot)
+    if prev_count <= 0:
+        return
+    shrink_ratio = (prev_count - curr_count) / prev_count
+    if shrink_ratio > limit:
+        raise CatalogPublisherError(
+            f"Shrink guard triggered: active catalogue would drop from {prev_count} to {curr_count} "
+            f"titles ({shrink_ratio * 100:.2f}% shrinkage > {limit * 100:.1f}% limit). Refusing to publish."
+        )
 
 
 def serialize_snapshot_bytes(
@@ -1041,18 +1267,26 @@ def generate_release_bundle(
     allow_empty_diff: bool = False,
     write_snapshot_state: bool = False,
     target_sequence_override: Optional[int] = None,
+    max_shrink_fraction: Optional[float] = SHRINK_LIMIT,
+    id_registry_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     if not previous_paths:
         raise CatalogPublisherError("At least one --previous snapshot file is required.")
 
-    current_snap = load_snapshot(
+    previous_snaps = [load_snapshot_or_csv(p) for p in previous_paths]
+    current_snap = load_snapshot_or_csv(
         current_path,
         allow_missing_sequence=target_sequence_override is not None,
     )
+    if id_registry_path is not None:
+        validate_snapshot_against_id_registry(current_snap, id_registry_path)
     if target_sequence_override is not None:
         current_snap = dict(current_snap, catalogSequence=target_sequence_override)
+    elif current_path.suffix.lower() == ".csv":
+        highest_prev = max(s["catalogSequence"] for s in previous_snaps)
+        current_snap = dict(current_snap, catalogSequence=highest_prev + 1)
     return generate_release_bundle_from_snapshots(
-        previous_snaps=[load_snapshot(p) for p in previous_paths],
+        previous_snaps=previous_snaps,
         current_snap=current_snap,
         output_dir=output_dir,
         package_id_prefix=package_id_prefix,
@@ -1069,6 +1303,7 @@ def generate_release_bundle(
         max_package_bytes=max_package_bytes,
         allow_empty_diff=allow_empty_diff,
         write_snapshot_state=write_snapshot_state,
+        max_shrink_fraction=max_shrink_fraction,
     )
 
 
@@ -1090,9 +1325,14 @@ def generate_release_bundle_from_snapshots(
     max_package_bytes: int = DEFAULT_MAX_PACKAGE_BYTES,
     allow_empty_diff: bool = False,
     write_snapshot_state: bool = False,
+    max_shrink_fraction: Optional[float] = SHRINK_LIMIT,
 ) -> Dict[str, Any]:
     if not previous_snaps:
         raise CatalogPublisherError("At least one previous snapshot is required.")
+
+    if max_shrink_fraction is not None:
+        latest_prev_snap = max(previous_snaps, key=lambda s: s["catalogSequence"])
+        check_shrink_guard(latest_prev_snap, current_snap, limit=max_shrink_fraction)
 
     target_seq = current_snap["catalogSequence"]
 
@@ -1251,16 +1491,6 @@ def fetch_release_asset_bytes(url: str) -> bytes:
     return fetch_url_bytes(url, max_bytes=limit)
 
 
-def fetch_release_asset_bytes(url: str) -> bytes:
-    clean = url.strip().split("?", 1)[0]
-    limit = (
-        DEFAULT_MAX_SNAPSHOT_STATE_BYTES
-        if clean.endswith(f"/{SNAPSHOT_STATE_ASSET_NAME}") or clean.endswith(SNAPSHOT_STATE_ASSET_NAME)
-        else DEFAULT_MAX_PACKAGE_BYTES
-    )
-    return fetch_url_bytes(url, max_bytes=limit)
-
-
 def fetch_github_releases(owner: str, repository: str, per_page: int = 30) -> List[Dict[str, Any]]:
     url = f"https://api.github.com/repos/{owner}/{repository}/releases?per_page={per_page}"
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "AniMend-CatalogPublisher/1.0"}
@@ -1330,9 +1560,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="AniMend catalogue delta generator and validator")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    gen = sub.add_parser("generate", help="Generate and validate delta package(s) and manifest from snapshots")
-    gen.add_argument("--previous", action="append", required=True, type=Path, help="Previous snapshot JSON path (repeatable for multi-base upgrade support)")
-    gen.add_argument("--current", required=True, type=Path, help="Target snapshot JSON path")
+    gen = sub.add_parser("generate", help="Generate and validate delta package(s) and manifest from snapshots or Wikidata CSVs")
+    gen.add_argument("--previous", action="append", required=True, type=Path, help="Previous snapshot JSON or CSV path (repeatable for multi-base upgrade support)")
+    gen.add_argument("--current", required=True, type=Path, help="Target snapshot JSON or Wikidata CSV path")
     gen.add_argument("--output-dir", required=True, type=Path, help="Directory to write delta and manifest assets")
     gen.add_argument("--package-id", required=True, help="Package ID (used as prefix when multiple --previous provided)")
     gen.add_argument("--package-version", type=int, default=1, help="Package version (>= 1)")
@@ -1343,11 +1573,13 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     gen.add_argument("--owner", default="Realhalimhote")
     gen.add_argument("--repository", default="Animend-2.0")
     gen.add_argument("--download-base-url", default="", help="Override base URL for package downloadUrl")
-    gen.add_argument("--notes", default="Automated incremental catalogue update.")
+    gen.add_argument("--notes", default="Wikidata CC0 incremental catalogue update.")
     gen.add_argument("--published-at", default="", help="Optional ISO-8601 UTC timestamp")
     gen.add_argument("--max-package-bytes", type=int, default=DEFAULT_MAX_PACKAGE_BYTES)
     gen.add_argument("--allow-empty-diff", action="store_true")
     gen.add_argument("--write-snapshot-state", action="store_true", help="Write canonical snapshot state asset alongside manifest and deltas")
+    gen.add_argument("--target-sequence", type=int, default=None, help="Optional explicit target catalogSequence override")
+    gen.add_argument("--id-registry", type=Path, default=None, help="Optional animend_ids.csv path to validate ID permanence")
 
     val = sub.add_parser("validate", help="Validate generated manifest and delta package assets on disk")
     val.add_argument("--output-dir", required=True, type=Path)
@@ -1370,8 +1602,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     rec.add_argument("--max-base-snapshots", type=int, default=4)
     rec.add_argument("--output-dir", type=Path, required=True)
 
-    pln = sub.add_parser("plan", help="Evaluate provenance gate, recover state, diff snapshots, and plan weekly or manual run")
-    pln.add_argument("--trigger-type", choices=("scheduled", "manual"), required=True)
+    pln = sub.add_parser("plan", help="Evaluate provenance gate, recover state, diff snapshots, and plan manual release run")
+    pln.add_argument("--trigger-type", choices=("manual",), default="manual")
     pln.add_argument("--policy-file", type=Path, default=DEFAULT_POLICY_PATH)
     pln.add_argument("--releases-json", type=Path, default=None)
     pln.add_argument("--previous", action="append", type=Path, default=[])
@@ -1388,7 +1620,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     pln.add_argument("--owner", default="Realhalimhote")
     pln.add_argument("--repository", default="Animend-2.0")
     pln.add_argument("--download-base-url", default="")
-    pln.add_argument("--notes", default="Automated weekly incremental catalogue update.")
+    pln.add_argument("--notes", default="Wikidata CC0 incremental catalogue update.")
     pln.add_argument("--published-at", default="")
     pln.add_argument("--dry-run", action="store_true")
     pln.add_argument("--no-dry-run", dest="dry_run", action="store_false")
@@ -1398,25 +1630,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     pln.add_argument("--allow-empty-diff", action="store_true")
     pln.add_argument("--auto-sequence", action="store_true")
     pln.add_argument("--write-snapshot-state", action="store_true")
-    pln.add_argument("--source-mode", choices=("auto", "snapshot", "cedya77"), default="auto")
+    pln.add_argument("--source-mode", choices=("auto", "wikidata", "snapshot"), default="auto")
+    pln.add_argument("--catalogue-csv", type=Path, default=None)
     pln.add_argument("--baseline-csv", type=Path, default=None)
-    pln.add_argument("--cedya77-cache-dir", type=Path, default=None)
-
-    fetch_cmd = sub.add_parser("fetch-cedya77", help="Acquire and validate upstream cedya77/anime-offline-database JSONL")
-    fetch_cmd.add_argument("--dest", required=True, type=Path, help="Destination path for validated JSONL")
-    fetch_cmd.add_argument("--release-api-url", default="https://api.github.com/repos/cedya77/anime-offline-database/releases/tags/latest")
-    fetch_cmd.add_argument("--asset-name", default="anime-offline-database.jsonl")
-    fetch_cmd.add_argument("--known-sha256", default="")
-    fetch_cmd.add_argument("--allow-loopback-http", action="store_true")
-    fetch_cmd.add_argument("--report-out", type=Path, default=None)
-
-    rec_init = sub.add_parser("reconcile-initial", help="Reconcile bundled AniMend CSV with cedya77/anime-offline-database JSONL")
-    rec_init.add_argument("--csv", type=Path, default=Path("app/src/main/assets/anime_full_dataset.csv"))
-    rec_init.add_argument("--jsonl", required=True, type=Path)
-    rec_init.add_argument("--sequence", type=int, default=1)
-    rec_init.add_argument("--snapshot-out", type=Path, default=None)
-    rec_init.add_argument("--report-out", type=Path, default=None)
-    rec_init.add_argument("--markdown-out", type=Path, default=None)
+    pln.add_argument("--id-registry", type=Path, default=None)
 
     sm = sub.add_parser("render-summary", help="Render Markdown summary from a plan_report.json file")
     sm.add_argument("--report", type=Path, required=True)
@@ -1453,6 +1670,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 max_package_bytes=args.max_package_bytes,
                 allow_empty_diff=args.allow_empty_diff,
                 write_snapshot_state=args.write_snapshot_state,
+                target_sequence_override=args.target_sequence,
+                id_registry_path=args.id_registry,
             )
             print(json.dumps(summary, indent=2))
             return 0
@@ -1504,60 +1723,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
             print(json.dumps({k: v for k, v in recovered.items() if k not in ("latestSnapshot", "baseSnapshots")}, indent=2))
             return 0 if recovered["status"] != "corrupted" else 1
-        if args.command == "fetch-cedya77":
-            import cedya77_source as src
-
-            acq = src.acquire_cedya77_jsonl(
-                dest_path=args.dest,
-                release_api_url=args.release_api_url,
-                asset_name=args.asset_name,
-                known_previous_sha256=args.known_sha256 or None,
-                allow_loopback_http=args.allow_loopback_http,
-            )
-            summary = {
-                "status": acq["status"],
-                "downloaded": acq["downloaded"],
-                "path": acq["path"],
-                "fileSha256": acq["fileSha256"],
-                "releaseMetadata": acq["releaseMetadata"],
-            }
-            if acq.get("parsedUpstream") is not None:
-                p = acq["parsedUpstream"]
-                summary["upstream"] = {
-                    "revision": p["revision"],
-                    "lastUpdate": p["metadata"]["lastUpdate"],
-                    "totalEntries": p["totalEntries"],
-                    "validSchemaEntries": p["validSchemaEntries"],
-                    "noMalIdCount": p["noMalIdCount"],
-                    "multiMalCount": len(p["multiMalRecords"]),
-                    "duplicateMalCount": len(p["duplicateMalRecords"]),
-                    "excludedTotal": p["excludedTotal"],
-                    "eligibleCount": len(p["eligibleEntriesById"]),
-                }
-            if args.report_out is not None:
-                args.report_out.parent.mkdir(parents=True, exist_ok=True)
-                args.report_out.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-            print(json.dumps(summary, indent=2))
-            return 0
-        if args.command == "reconcile-initial":
-            import cedya77_source as src
-
-            res = src.reconcile_csv_and_cedya77(
-                csv_path=args.csv,
-                jsonl_path=args.jsonl,
-                target_sequence=args.sequence,
-            )
-            if args.snapshot_out is not None:
-                args.snapshot_out.parent.mkdir(parents=True, exist_ok=True)
-                args.snapshot_out.write_bytes(serialize_snapshot_bytes(res["snapshot"]))
-            if args.report_out is not None:
-                args.report_out.parent.mkdir(parents=True, exist_ok=True)
-                args.report_out.write_text(json.dumps(res["report"], indent=2) + "\n", encoding="utf-8")
-            if args.markdown_out is not None:
-                args.markdown_out.parent.mkdir(parents=True, exist_ok=True)
-                args.markdown_out.write_text(src.render_reconciliation_markdown(res["report"]), encoding="utf-8")
-            print(json.dumps(res["report"], indent=2))
-            return 0
         if args.command == "plan":
             import catalog_release_planner as planner
 
@@ -1593,8 +1758,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 write_snapshot_state=args.write_snapshot_state,
                 asset_fetcher=fetch_release_asset_bytes,
                 source_mode=args.source_mode,
+                catalogue_csv_path=args.catalogue_csv,
                 baseline_csv_path=args.baseline_csv,
-                cedya77_cache_dir=args.cedya77_cache_dir,
+                id_registry_path=args.id_registry,
             )
             args.report_out.parent.mkdir(parents=True, exist_ok=True)
             args.report_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

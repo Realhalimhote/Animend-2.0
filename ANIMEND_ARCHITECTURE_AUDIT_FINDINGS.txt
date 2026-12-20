@@ -1,4 +1,16 @@
 ================================================================================
+HISTORICAL ARCHIVE NOTICE (SUPERSEDED BY PARTS A–E)
+================================================================================
+Status: ARCHIVED HISTORICAL SNAPSHOT (written 2026-12-09; kept for history only).
+AniMend NO LONGER uses MyAnimeList, AniList, Jikan, or Coil remote artwork.
+Since Parts A–E, AniMend uses Wikidata (CC0 1.0) exclusively via
+`catalogue/animend_catalogue.csv` and `catalogue/animend_ids.csv` (IDs 1000001+),
+draws local Jetpack Compose genre-tinted editorial title cards, and publishes
+incremental deltas manually from Wikidata CC0 (see `NOTICE.md` and
+`docs/CATALOGUE_PROVENANCE.md` for current architecture).
+================================================================================
+
+================================================================================
 ANIMEND — TECHNICAL ARCHITECTURE AUDIT & INCREMENTAL UPDATE DESIGN FINDINGS
 ================================================================================
 Generated: 2026-12-09

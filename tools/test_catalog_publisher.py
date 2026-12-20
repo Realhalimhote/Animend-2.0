@@ -279,5 +279,247 @@ class CatalogPublisherTest(unittest.TestCase):
         self.assertEqual(pub._format_java_double(1e-5), "1.0E-5")
 
 
+class WikidataCsvDeltaPublisherTest(unittest.TestCase):
+    CSV_COLUMNS = [
+        "anime_id",
+        "title",
+        "english_title",
+        "japanese_title",
+        "type",
+        "source",
+        "episodes",
+        "status",
+        "duration",
+        "rating",
+        "year",
+        "season",
+        "score",
+        "scored_by",
+        "members",
+        "favorites",
+        "rank",
+        "popularity",
+        "genres",
+        "explicit_genres",
+        "themes",
+        "demographics",
+        "studios",
+        "synopsis",
+    ]
+
+    def _write_csv(self, path: Path, rows: list) -> None:
+        import csv
+
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=self.CSV_COLUMNS)
+            writer.writeheader()
+            for r in rows:
+                row = {k: "" for k in self.CSV_COLUMNS}
+                row.update(r)
+                writer.writerow(row)
+
+    def _write_registry(self, path: Path, items: list) -> None:
+        import csv
+
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(
+                handle, fieldnames=["animend_id", "code", "wikidata_qid", "canonical_title"]
+            )
+            writer.writeheader()
+            for aid, qid, title in items:
+                writer.writerow(
+                    {
+                        "animend_id": str(aid),
+                        "code": f"AM-{aid - 1000000:06d}",
+                        "wikidata_qid": qid,
+                        "canonical_title": title,
+                    }
+                )
+
+    def _base_row(self, aid: int, title: str, **overrides: str) -> dict:
+        row = {
+            "anime_id": str(aid),
+            "title": title,
+            "english_title": title,
+            "type": "TV",
+            "episodes": "12",
+            "status": "Finished Airing",
+            "year": "2024",
+            "season": "fall",
+            "genres": "['Action', 'Drama']",
+            "themes": "['School']",
+            "demographics": "['Shounen']",
+            "studios": "['Studio Alpha']",
+        }
+        row.update(overrides)
+        return row
+
+    def test_wikidata_csv_insert_patch_deactivation_and_immutable_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            prev_csv = tmp_path / "prev.csv"
+            curr_csv = tmp_path / "curr.csv"
+            reg_csv = tmp_path / "animend_ids.csv"
+
+            # 25 base rows so removing 1 row stays under the 5% shrink guard (1/25 = 4%)
+            prev_rows = [self._base_row(1000001 + i, f"Series {i + 1}") for i in range(25)]
+            # Update row 1000001 (title + episodes changed, ID unchanged), keep 1000003..1000025,
+            # remove 1000002 -> must emit deactivation, insert 1000026 -> must emit insert
+            curr_rows = [
+                self._base_row(1000001, "Series 1 Revised", episodes="24"),
+                *[self._base_row(1000001 + i, f"Series {i + 1}") for i in range(2, 25)],
+                self._base_row(1000026, "New Horizon Series", type="Movie", episodes="1", year="2026"),
+            ]
+            self._write_csv(prev_csv, prev_rows)
+            self._write_csv(curr_csv, curr_rows)
+            self._write_registry(
+                reg_csv,
+                [(1000001 + i, f"Q{1000 + i}", f"Series {i + 1}") for i in range(26)],
+            )
+
+            out_dir = tmp_path / "delta_out"
+            summary = pub.generate_release_bundle(
+                previous_paths=[prev_csv],
+                current_path=curr_csv,
+                output_dir=out_dir,
+                package_id_prefix="wikidata-delta",
+                package_version=1,
+                min_app_version_code=3,
+                max_app_version_code=None,
+                release_channel="production",
+                release_tag=None,
+                owner="Realhalimhote",
+                repository="Animend-2.0",
+                download_base_url=None,
+                notes="Wikidata test delta",
+                published_at="2026-12-20T00:00:00Z",
+                id_registry_path=reg_csv,
+            )
+
+            pkg = summary["manifest"]["packages"][0]
+            self.assertEqual(pkg["requiredBaseSequence"], 1)
+            self.assertEqual(pkg["targetSequence"], 2)
+
+            delta_doc = json.loads((out_dir / pkg["assetName"]).read_text(encoding="utf-8"))
+            ops = delta_doc["operations"]
+
+            # 1. New title inserted with permanent ID 1000026
+            self.assertEqual([ins["animeId"] for ins in ops["inserts"]], [1000026])
+            self.assertEqual(ops["inserts"][0]["title"], "New Horizon Series")
+            self.assertEqual(ops["inserts"][0]["season"], "Fall")
+
+            # 2. Changed title & episode count detected as sparse patch; ID stays 1000001
+            self.assertEqual(len(ops["patches"]), 1)
+            patch = ops["patches"][0]
+            self.assertEqual(patch["animeId"], 1000001)
+            self.assertEqual(patch["title"], "Series 1 Revised")
+            self.assertEqual(patch["episodes"], 24)
+            self.assertNotIn("season", patch)  # Unchanged season omitted
+
+            # 3. Removed title (1000002) flagged as deactivation instead of deleted silently
+            self.assertEqual([d["animeId"] for d in ops["deactivations"]], [1000002])
+
+    def test_id_registry_enforces_immutable_permanent_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            prev_csv = tmp_path / "prev.csv"
+            curr_csv = tmp_path / "curr.csv"
+            reg_csv = tmp_path / "animend_ids.csv"
+
+            self._write_csv(prev_csv, [self._base_row(1000001, "Locked ID Show")])
+            # Unregistered ID 9999999 (as if an ID changed or wasn't allocated in animend_ids.csv)
+            self._write_csv(curr_csv, [self._base_row(9999999, "Locked ID Show")])
+            self._write_registry(reg_csv, [(1000001, "Q1001", "Locked ID Show")])
+
+            with self.assertRaises(pub.CatalogPublisherError) as ctx:
+                pub.generate_release_bundle(
+                    previous_paths=[prev_csv],
+                    current_path=curr_csv,
+                    output_dir=tmp_path / "out_bad_id",
+                    package_id_prefix="wikidata-delta",
+                    package_version=1,
+                    min_app_version_code=3,
+                    max_app_version_code=None,
+                    release_channel="test",
+                    release_tag=None,
+                    owner="Realhalimhote",
+                    repository="Animend-2.0",
+                    download_base_url=None,
+                    notes="bad id check",
+                    published_at="2026-12-20T00:00:00Z",
+                    id_registry_path=reg_csv,
+                )
+            self.assertIn("missing from permanent ID registry", str(ctx.exception))
+
+    def test_five_percent_shrink_guard_blocks_large_removals(self):
+        import catalog_release_planner as planner
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            prev_csv = tmp_path / "prev.csv"
+            curr_csv = tmp_path / "curr_shrunk.csv"
+            reg_csv = tmp_path / "animend_ids.csv"
+
+            # 20 base entries -> removing 2 rows is a 10% drop (> 5% SHRINK_LIMIT)
+            self._write_csv(prev_csv, [self._base_row(1000001 + i, f"Title {i + 1}") for i in range(20)])
+            self._write_csv(curr_csv, [self._base_row(1000001 + i, f"Title {i + 1}") for i in range(18)])
+            self._write_registry(
+                reg_csv,
+                [(1000001 + i, f"Q{2000 + i}", f"Title {i + 1}") for i in range(20)],
+            )
+
+            with self.assertRaises(pub.CatalogPublisherError) as ctx:
+                pub.generate_release_bundle(
+                    previous_paths=[prev_csv],
+                    current_path=curr_csv,
+                    output_dir=tmp_path / "out_shrink",
+                    package_id_prefix="wikidata-delta",
+                    package_version=1,
+                    min_app_version_code=3,
+                    max_app_version_code=None,
+                    release_channel="test",
+                    release_tag=None,
+                    owner="Realhalimhote",
+                    repository="Animend-2.0",
+                    download_base_url=None,
+                    notes="shrink guard check",
+                    published_at="2026-12-20T00:00:00Z",
+                    id_registry_path=reg_csv,
+                )
+            self.assertIn("Shrink guard triggered", str(ctx.exception))
+
+            report = planner.run_publisher_plan(
+                trigger_type="manual",
+                policy_path=Path(__file__).resolve().parent / "catalogue_source_policy.json",
+                releases=[],
+                previous_paths=[prev_csv],
+                current_path=None,
+                baseline_snapshot_path=None,
+                output_dir=tmp_path / "plan_shrink",
+                source_mode="wikidata",
+                catalogue_csv_path=curr_csv,
+                baseline_csv_path=prev_csv,
+                id_registry_path=reg_csv,
+                release_channel="test",
+                dry_run=True,
+                auto_sequence=True,
+            )
+            self.assertEqual(report["snapshotComparison"], "shrink_guard_blocked")
+            self.assertEqual(report["publicationOutcome"], "failed")
+            self.assertFalse(report["shouldPublish"])
+            self.assertIn("Shrink guard triggered", report["outcomeReason"])
+
+    def test_real_wikidata_catalogue_matches_bundled_csv_and_id_registry(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        catalogue_csv = repo_root / "catalogue" / "animend_catalogue.csv"
+        bundled_csv = repo_root / "app" / "src" / "main" / "assets" / "anime_full_dataset.csv"
+        id_registry = repo_root / "catalogue" / "animend_ids.csv"
+
+        cat_snap = pub.load_wikidata_csv_snapshot(catalogue_csv, id_registry_path=id_registry)
+        bundled_snap = pub.load_wikidata_csv_snapshot(bundled_csv, id_registry_path=id_registry)
+        changed, ops = pub.has_meaningful_changes(bundled_snap, cat_snap)
+        self.assertFalse(changed, f"Expected bundled CSV to match catalogue CSV, got ops={ops}")
+
+
 if __name__ == "__main__":
     unittest.main()

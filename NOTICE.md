@@ -3,11 +3,14 @@
 ## Application
 AniMend (`com.drxgon.animend`) is an offline-first Android anime companion built with Kotlin, Jetpack Compose, Room, DataStore, WorkManager, OkHttp, and Moshi.
 
-## Catalogue Data & Redistribution Notice
-- **Bundled Baseline (`app/src/main/assets/anime_full_dataset.csv`):** Provides offline local catalogue initialization inside the application (`8,248` Wikidata CC0 records, IDs starting at `1000001`, synced from `catalogue/animend_catalogue.csv`).
-- **Title Cards:** Anime cards are rendered locally in Jetpack Compose using title, year, format, and primary genre metadata without third-party poster image lookups.
-- **Incremental Upstream Source (`cedya77/anime-offline-database`, Acquisition & Validation Wired — Production Publication Gated):**
-  - Source repository: `https://github.com/cedya77/anime-offline-database` (derived from `manami-project/anime-offline-database`).
-  - Upstream database license: **Open Data Commons Open Database License (ODbL) v1.0**; individual contents license: **Database Contents License (DbCL) v1.0**.
-  - Upstream provider caveat: Individual metadata providers (e.g., MyAnimeList, AniList, AniDB, Kitsu, Anime-Planet, aniSearch, AnimeNewsNetwork, LiveChart, Simkl, AnimeCountdown) retain their own rights over metadata and poster artwork URLs; only identifiers and normalized core catalogue fields (with `coverUrl: null`) are processed by the acquisition toolchain.
-  - **Current Status:** Automated acquisition, schema validation, and initial CSV reconciliation tooling are integrated in dry-run/validation mode, while automated production release publishing remains **blocked** pending explicit maintainer sign-off on ODbL share-alike compliance, upstream provider redistribution/attribution terms, and bundled CSV provenance (`tools/catalogue_source_policy.json` and `docs/CATALOGUE_PROVENANCE.md`). Controlled test fixtures under `tools/fixtures/` contain synthetic placeholder entries used strictly for schema, delta-checksum, and workflow validation.
+## Catalogue Data & Provenance
+- **Sole Approved Catalogue Source — Wikidata (CC0 1.0):**
+  - Metadata is collated from **Wikidata** (`https://www.wikidata.org/`) under the **CC0 1.0 Universal Public Domain Dedication** (`CC0-1.0`) via `tools/collate_catalogue.py` into `catalogue/animend_catalogue.csv` with permanent identifiers (`animend_id` starting at `1000001` / `AM-000001` mapped to `wikidata_qid`) in `catalogue/animend_ids.csv`.
+  - No MyAnimeList, AniList, Jikan, or anime-offline-database data is bundled, queried, or redistributed.
+- **Bundled Baseline (`app/src/main/assets/anime_full_dataset.csv`):**
+  - Ships byte-for-byte in sync with `catalogue/animend_catalogue.csv` for offline local Room initialization (`8,248` Wikidata CC0 records, permanent IDs starting at `1000001`).
+- **Editorial Title Cards & Summaries:**
+  - Title cards are drawn locally in Jetpack Compose using each entry's title, release year, format, and primary genre colour, alongside compact facts summaries—without third-party cover image lookups.
+- **Manual Incremental Catalogue Updates (`tools/catalog_publisher.py`, `.github/workflows/publish-catalogue.yml`):**
+  - Incremental updates (`animend-catalog-delta` v1 packages and `animend-catalog-manifest.json` v1) are generated manually from `catalogue/animend_catalogue.csv`, verified against `catalogue/animend_ids.csv`, guarded against >5% active-catalogue shrinkage, and preserve user watchlists and personal ratings across updates.
+  - Controlled test fixtures under `tools/fixtures/` contain synthetic placeholder entries used strictly for local schema, delta-checksum, and workflow validation and are blocked from production releases.

@@ -9,12 +9,13 @@
 - Direct inline search right from the Home screen masthead without leaving Home.
 
 ### Changed
+- Replaced third-party poster image lookups with local genre-tinted editorial title cards rendered directly in Jetpack Compose.
+- Migrated the offline catalogue to the curated Wikidata (CC0) dataset (`8,248` titles) with compact "At a Glance" title facts on Details.
 - Catalogue update status banners now auto-dismiss after 5 seconds while keeping critical verification and action-required errors visible until dismissed.
-- Separated AniList batch artwork resolution from Jikan fallback concurrency and added bounded recovery for permanently failing cover URLs.
 
 ### Fixed
-- Prevented saturated online artwork queues and individual Jikan timeouts from stalling remaining cover lookups (including split-part titles).
-- Preserved valid cached covers on transient or offline failures without repeated recomposition retries.
+- Adapted Discover sorting and filters to default cleanly to popularity and hide unpopulated score/rank sorts when absent.
+- Hardened offline library consistency, explicit-content filtering, and catalogue update error handling without background image retries.
 
 ## [2.1.1]
 ### Added

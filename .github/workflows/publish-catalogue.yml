@@ -1,34 +1,36 @@
 name: Publish Incremental Catalogue Updates
 
 on:
-  schedule:
-    # Weekly run every Sunday at 03:00 UTC (defaults to validation/dry-run while licensing/provenance gate is closed)
-    - cron: "0 3 * * 0"
   workflow_dispatch:
     inputs:
       source_mode:
-        description: "Catalogue data source ('snapshot' = explicit snapshot files; 'cedya77' = fetch cedya77/anime-offline-database)"
+        description: "Catalogue data source ('wikidata' = collated Wikidata CC0 CSV; 'snapshot' = explicit snapshot JSON files)"
         required: false
         type: choice
         options:
+          - wikidata
           - snapshot
-          - cedya77
-        default: snapshot
+        default: wikidata
+      catalogue_csv:
+        description: "Wikidata CC0 catalogue CSV path (used when source_mode=wikidata)"
+        required: false
+        type: string
+        default: "catalogue/animend_catalogue.csv"
       previous_snapshots:
         description: "Comma-separated base snapshot JSON paths (used when source_mode=snapshot)"
-        required: true
+        required: false
         type: string
         default: "tools/fixtures/snapshot_seq1.json"
       current_snapshot:
         description: "Target snapshot JSON path (used when source_mode=snapshot)"
-        required: true
+        required: false
         type: string
         default: "tools/fixtures/snapshot_seq2.json"
       package_id:
         description: "Package ID or prefix for multi-base packages"
         required: true
         type: string
-        default: "synthetic-delta"
+        default: "catalog-delta"
       package_version:
         description: "Package version (>= 1)"
         required: true
@@ -61,7 +63,7 @@ on:
         description: "Human-readable summary for the catalogue manifest and GitHub Release"
         required: false
         type: string
-        default: "Controlled incremental catalogue update package."
+        default: "Wikidata CC0 incremental catalogue update."
       dry_run:
         description: "Dry run mode (true = generate and verify without creating any GitHub Release)"
         required: false
@@ -117,8 +119,8 @@ jobs:
       - name: Plan, generate, and validate catalogue update
         id: plan_step
         env:
-          EVENT_NAME: ${{ github.event_name }}
           SOURCE_MODE: ${{ inputs.source_mode }}
+          CATALOGUE_CSV: ${{ inputs.catalogue_csv }}
           PREVIOUS_SNAPSHOTS: ${{ inputs.previous_snapshots }}
           CURRENT_SNAPSHOT: ${{ inputs.current_snapshot }}
           PACKAGE_ID: ${{ inputs.package_id }}
@@ -131,96 +133,67 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           CONFIRM_PROD: ${{ inputs.confirm_production_publish }}
           PROD_APPROVAL_VAR: ${{ vars.CATALOG_PRODUCTION_PUBLISHING_APPROVED }}
-          CONFIGURED_SOURCE_SNAPSHOT: ${{ vars.CATALOG_SOURCE_SNAPSHOT_PATH }}
           REPO_FULL: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           OUT_DIR="${RUNNER_TEMP}/catalog_dist"
-          CACHE_DIR="${RUNNER_TEMP}/cedya77_cache"
           REPORT_FILE="${RUNNER_TEMP}/catalog_plan_report.json"
           rm -rf "${OUT_DIR}" "${REPORT_FILE}"
-          mkdir -p "${OUT_DIR}" "${CACHE_DIR}"
+          mkdir -p "${OUT_DIR}"
 
           OWNER="${REPO_FULL%%/*}"
           REPO="${REPO_FULL#*/}"
           PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          EFFECTIVE_CHANNEL="${RELEASE_CHANNEL:-test}"
+          MANUAL_SOURCE_MODE="${SOURCE_MODE:-wikidata}"
 
-          if [ "${EVENT_NAME}" = "schedule" ]; then
-            TRIGGER_TYPE="scheduled"
-            EFFECTIVE_CHANNEL="production"
-            ARGS=(
-              --trigger-type scheduled
-              --policy-file tools/catalogue_source_policy.json
-              --source-mode auto
-              --baseline-csv app/src/main/assets/anime_full_dataset.csv
-              --cedya77-cache-dir "${CACHE_DIR}"
-              --output-dir "${OUT_DIR}"
-              --report-out "${REPORT_FILE}"
-              --package-id "catalog-delta"
-              --package-version "1"
-              --min-app-version-code "3"
-              --release-channel production
-              --owner "${OWNER}"
-              --repository "${REPO}"
-              --notes "Automated weekly incremental catalogue update."
-              --published-at "${PUBLISHED_AT}"
-              --production-approval-var "${PROD_APPROVAL_VAR:-}"
-              --auto-sequence
-              --write-snapshot-state
-            )
-            if [ -n "${CONFIGURED_SOURCE_SNAPSHOT:-}" ]; then
-              ARGS+=(--current "${CONFIGURED_SOURCE_SNAPSHOT}")
-            fi
+          ARGS=(
+            --trigger-type manual
+            --policy-file tools/catalogue_source_policy.json
+            --source-mode "${MANUAL_SOURCE_MODE}"
+            --baseline-csv app/src/main/assets/anime_full_dataset.csv
+            --id-registry catalogue/animend_ids.csv
+            --output-dir "${OUT_DIR}"
+            --report-out "${REPORT_FILE}"
+            --package-id "${PACKAGE_ID:-catalog-delta}"
+            --package-version "${PACKAGE_VERSION:-1}"
+            --min-app-version-code "${MIN_APP_VERSION:-3}"
+            --release-channel "${EFFECTIVE_CHANNEL}"
+            --owner "${OWNER}"
+            --repository "${REPO}"
+            --notes "${RELEASE_NOTES:-Wikidata CC0 incremental catalogue update.}"
+            --published-at "${PUBLISHED_AT}"
+            --production-approval-var "${PROD_APPROVAL_VAR:-}"
+            --manual-confirm-phrase "${CONFIRM_PROD:-}"
+            --write-snapshot-state
+          )
+
+          if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
+            ARGS+=(--current "${CURRENT_SNAPSHOT}")
           else
-            TRIGGER_TYPE="manual"
-            EFFECTIVE_CHANNEL="${RELEASE_CHANNEL:-test}"
-            MANUAL_SOURCE_MODE="${SOURCE_MODE:-snapshot}"
-            ARGS=(
-              --trigger-type manual
-              --policy-file tools/catalogue_source_policy.json
-              --source-mode "${MANUAL_SOURCE_MODE}"
-              --baseline-csv app/src/main/assets/anime_full_dataset.csv
-              --cedya77-cache-dir "${CACHE_DIR}"
-              --output-dir "${OUT_DIR}"
-              --report-out "${REPORT_FILE}"
-              --package-id "${PACKAGE_ID:-synthetic-delta}"
-              --package-version "${PACKAGE_VERSION:-1}"
-              --min-app-version-code "${MIN_APP_VERSION:-3}"
-              --release-channel "${EFFECTIVE_CHANNEL}"
-              --owner "${OWNER}"
-              --repository "${REPO}"
-              --notes "${RELEASE_NOTES:-Controlled incremental catalogue update package.}"
-              --published-at "${PUBLISHED_AT}"
-              --production-approval-var "${PROD_APPROVAL_VAR:-}"
-              --manual-confirm-phrase "${CONFIRM_PROD:-}"
-              --write-snapshot-state
-            )
-            if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
-              ARGS+=(--current "${CURRENT_SNAPSHOT}")
-            else
-              ARGS+=(--auto-sequence)
-            fi
-            if [ "${DRY_RUN:-true}" = "false" ]; then
-              ARGS+=(--no-dry-run)
-            else
-              ARGS+=(--dry-run)
-            fi
-            if [ -n "${MAX_APP_VERSION:-}" ]; then
-              ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
-            fi
-            if [ -n "${RELEASE_TAG:-}" ]; then
-              ARGS+=(--release-tag "${RELEASE_TAG}")
-            fi
-            IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS:-}"
-            if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
-              for prev in "${PREV_ARRAY[@]}"; do
-                trimmed="$(printf '%s' "${prev}" | xargs)"
-                if [ -n "${trimmed}" ]; then
-                  ARGS+=(--previous "${trimmed}")
-                fi
-              done
-            fi
+            ARGS+=(--catalogue-csv "${CATALOGUE_CSV:-catalogue/animend_catalogue.csv}" --auto-sequence)
+          fi
+
+          if [ "${DRY_RUN:-true}" = "false" ]; then
+            ARGS+=(--no-dry-run)
+          else
+            ARGS+=(--dry-run)
+          fi
+          if [ -n "${MAX_APP_VERSION:-}" ]; then
+            ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
+          fi
+          if [ -n "${RELEASE_TAG:-}" ]; then
+            ARGS+=(--release-tag "${RELEASE_TAG}")
+          fi
+          IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS:-}"
+          if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
+            for prev in "${PREV_ARRAY[@]}"; do
+              trimmed="$(printf '%s' "${prev}" | xargs)"
+              if [ -n "${trimmed}" ]; then
+                ARGS+=(--previous "${trimmed}")
+              fi
+            done
           fi
 
           python3 tools/catalog_publisher.py plan "${ARGS[@]}" > /dev/null
@@ -235,12 +208,12 @@ jobs:
             exit 1
           fi
 
-          if [ "${TRIGGER_TYPE}" = "manual" ] && [ "${DRY_RUN:-true}" = "false" ] && [ "${EFFECTIVE_CHANNEL}" = "production" ] && [ "${OUTCOME}" = "blocked" ]; then
+          if [ "${DRY_RUN:-true}" = "false" ] && [ "${EFFECTIVE_CHANNEL}" = "production" ] && [ "${OUTCOME}" = "blocked" ]; then
             echo "::error::Production catalogue publication blocked: ${OUTCOME_REASON}"
             exit 1
           fi
 
-          # When no real source delta was generated (e.g., weekly blocked/no-source check),
+          # When no real delta was generated (e.g., unchanged CSV dry-run),
           # run a synthetic dry-run self-verification in temp space to confirm schema & checksum generation remain healthy.
           if [ ! -f "${OUT_DIR}/animend-catalog-manifest.json" ]; then
             SELF_TEST_DIR="${RUNNER_TEMP}/catalog_self_test"
@@ -256,7 +229,7 @@ jobs:
               --release-channel test \
               --owner "${OWNER}" \
               --repository "${REPO}" \
-              --notes "Weekly dry-run toolchain self-check (not published)." > /dev/null
+              --notes "Dry-run toolchain self-check (not published)." > /dev/null
             python3 tools/catalog_publisher.py validate --output-dir "${SELF_TEST_DIR}" > /dev/null
             echo "- **Toolchain Self-Check (synthetic dry-run):** \`passed\`" >> "${GITHUB_STEP_SUMMARY}"
           fi
@@ -298,8 +271,8 @@ jobs:
       - name: Re-verify safeguards, regenerate deterministically, and validate assets
         id: build_assets
         env:
-          EVENT_NAME: ${{ github.event_name }}
           SOURCE_MODE: ${{ inputs.source_mode }}
+          CATALOGUE_CSV: ${{ inputs.catalogue_csv }}
           PREVIOUS_SNAPSHOTS: ${{ inputs.previous_snapshots }}
           CURRENT_SNAPSHOT: ${{ inputs.current_snapshot }}
           PACKAGE_ID: ${{ inputs.package_id }}
@@ -312,93 +285,67 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           CONFIRM_PROD: ${{ inputs.confirm_production_publish }}
           PROD_APPROVAL_VAR: ${{ vars.CATALOG_PRODUCTION_PUBLISHING_APPROVED }}
-          CONFIGURED_SOURCE_SNAPSHOT: ${{ vars.CATALOG_SOURCE_SNAPSHOT_PATH }}
           PUBLISHED_AT: ${{ needs.plan-and-validate.outputs.published_at }}
           REPO_FULL: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           OUT_DIR="${RUNNER_TEMP}/catalog_release_assets"
-          CACHE_DIR="${RUNNER_TEMP}/cedya77_release_cache"
           REPORT_FILE="${RUNNER_TEMP}/catalog_publish_report.json"
           rm -rf "${OUT_DIR}" "${REPORT_FILE}"
-          mkdir -p "${OUT_DIR}" "${CACHE_DIR}"
+          mkdir -p "${OUT_DIR}"
 
           OWNER="${REPO_FULL%%/*}"
           REPO="${REPO_FULL#*/}"
 
-          if [ "${EVENT_NAME}" = "schedule" ]; then
-            ARGS=(
-              --trigger-type scheduled
-              --policy-file tools/catalogue_source_policy.json
-              --source-mode auto
-              --baseline-csv app/src/main/assets/anime_full_dataset.csv
-              --cedya77-cache-dir "${CACHE_DIR}"
-              --output-dir "${OUT_DIR}"
-              --report-out "${REPORT_FILE}"
-              --package-id "catalog-delta"
-              --package-version "1"
-              --min-app-version-code "3"
-              --release-channel production
-              --owner "${OWNER}"
-              --repository "${REPO}"
-              --notes "Automated weekly incremental catalogue update."
-              --published-at "${PUBLISHED_AT}"
-              --no-dry-run
-              --production-approval-var "${PROD_APPROVAL_VAR:-}"
-              --auto-sequence
-              --write-snapshot-state
-            )
-            if [ -n "${CONFIGURED_SOURCE_SNAPSHOT:-}" ]; then
-              ARGS+=(--current "${CONFIGURED_SOURCE_SNAPSHOT}")
-            fi
+          if [ "${DRY_RUN:-true}" = "true" ]; then
+            echo "::error::Refusing to publish while dry_run=true."
+            exit 1
+          fi
+
+          MANUAL_SOURCE_MODE="${SOURCE_MODE:-wikidata}"
+          ARGS=(
+            --trigger-type manual
+            --policy-file tools/catalogue_source_policy.json
+            --source-mode "${MANUAL_SOURCE_MODE}"
+            --baseline-csv app/src/main/assets/anime_full_dataset.csv
+            --id-registry catalogue/animend_ids.csv
+            --output-dir "${OUT_DIR}"
+            --report-out "${REPORT_FILE}"
+            --package-id "${PACKAGE_ID:-catalog-delta}"
+            --package-version "${PACKAGE_VERSION:-1}"
+            --min-app-version-code "${MIN_APP_VERSION:-3}"
+            --release-channel "${RELEASE_CHANNEL}"
+            --owner "${OWNER}"
+            --repository "${REPO}"
+            --notes "${RELEASE_NOTES:-Wikidata CC0 incremental catalogue update.}"
+            --published-at "${PUBLISHED_AT}"
+            --no-dry-run
+            --production-approval-var "${PROD_APPROVAL_VAR:-}"
+            --manual-confirm-phrase "${CONFIRM_PROD:-}"
+            --write-snapshot-state
+          )
+
+          if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
+            ARGS+=(--current "${CURRENT_SNAPSHOT}")
           else
-            if [ "${DRY_RUN:-true}" = "true" ]; then
-              echo "::error::Refusing to publish while dry_run=true."
-              exit 1
-            fi
-            MANUAL_SOURCE_MODE="${SOURCE_MODE:-snapshot}"
-            ARGS=(
-              --trigger-type manual
-              --policy-file tools/catalogue_source_policy.json
-              --source-mode "${MANUAL_SOURCE_MODE}"
-              --baseline-csv app/src/main/assets/anime_full_dataset.csv
-              --cedya77-cache-dir "${CACHE_DIR}"
-              --output-dir "${OUT_DIR}"
-              --report-out "${REPORT_FILE}"
-              --package-id "${PACKAGE_ID:-synthetic-delta}"
-              --package-version "${PACKAGE_VERSION:-1}"
-              --min-app-version-code "${MIN_APP_VERSION:-3}"
-              --release-channel "${RELEASE_CHANNEL}"
-              --owner "${OWNER}"
-              --repository "${REPO}"
-              --notes "${RELEASE_NOTES:-Controlled incremental catalogue update package.}"
-              --published-at "${PUBLISHED_AT}"
-              --no-dry-run
-              --production-approval-var "${PROD_APPROVAL_VAR:-}"
-              --manual-confirm-phrase "${CONFIRM_PROD:-}"
-              --write-snapshot-state
-            )
-            if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
-              ARGS+=(--current "${CURRENT_SNAPSHOT}")
-            else
-              ARGS+=(--auto-sequence)
-            fi
-            if [ -n "${MAX_APP_VERSION:-}" ]; then
-              ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
-            fi
-            if [ -n "${RELEASE_TAG:-}" ]; then
-              ARGS+=(--release-tag "${RELEASE_TAG}")
-            fi
-            IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS:-}"
-            if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
-              for prev in "${PREV_ARRAY[@]}"; do
-                trimmed="$(printf '%s' "${prev}" | xargs)"
-                if [ -n "${trimmed}" ]; then
-                  ARGS+=(--previous "${trimmed}")
-                fi
-              done
-            fi
+            ARGS+=(--catalogue-csv "${CATALOGUE_CSV:-catalogue/animend_catalogue.csv}" --auto-sequence)
+          fi
+
+          if [ -n "${MAX_APP_VERSION:-}" ]; then
+            ARGS+=(--max-app-version-code "${MAX_APP_VERSION}")
+          fi
+          if [ -n "${RELEASE_TAG:-}" ]; then
+            ARGS+=(--release-tag "${RELEASE_TAG}")
+          fi
+          IFS=',' read -r -a PREV_ARRAY <<< "${PREVIOUS_SNAPSHOTS:-}"
+          if [ "${MANUAL_SOURCE_MODE}" = "snapshot" ]; then
+            for prev in "${PREV_ARRAY[@]}"; do
+              trimmed="$(printf '%s' "${prev}" | xargs)"
+              if [ -n "${trimmed}" ]; then
+                ARGS+=(--previous "${trimmed}")
+              fi
+            done
           fi
 
           python3 tools/catalog_publisher.py plan "${ARGS[@]}" > /dev/null
@@ -442,7 +389,7 @@ jobs:
           REPO_FULL: ${{ github.repository }}
         run: |
           set -euo pipefail
-          NOTES_TEXT="${RELEASE_NOTES:-Automated weekly incremental catalogue update.}"
+          NOTES_TEXT="${RELEASE_NOTES:-Wikidata CC0 incremental catalogue update.}"
           NOTES_FILE="${RUNNER_TEMP}/catalog_release_notes.md"
           {
             echo "# AniMend Catalogue Sequence ${TARGET_SEQ} (${RELEASE_CHANNEL})"

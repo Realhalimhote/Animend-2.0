@@ -1,31 +1,26 @@
 # AniMend Catalogue Provenance & Licensing Status
 
-## 1. Bundled Baseline Dataset (`app/src/main/assets/anime_full_dataset.csv`)
-- **Role:** Ships inside the APK as the offline baseline database imported into Room (`8,248` valid records synced from `catalogue/animend_catalogue.csv`, IDs starting at `1000001`).
-- **Origin & License:** Generated from **Wikidata (CC0 1.0 Public Domain Dedication)** via `tools/collate_catalogue.py`.
-- **Record Scope:** Contains anime metadata entries; non-anime promotional/music entries (`Music`, `PV`, `CM`) are excluded from active incremental ingestion and remediation policies.
+## 1. Sole Approved Source: Wikidata (CC0 1.0)
+- **Source & License:** All catalogue metadata is derived from **Wikidata** (`https://www.wikidata.org/`) under **CC0 1.0 Public Domain Dedication (`CC0-1.0`)**, collated reproducibly by `tools/collate_catalogue.py` into `catalogue/animend_catalogue.csv`.
+- **Permanent Identifiers (`catalogue/animend_ids.csv`):**
+  - Every entry holds an immutable integer ID (`animend_id` starting at `1000001`), paired with its human-readable display code (`AM-000001+`) and `wikidata_qid`.
+  - Removed titles are never deleted destructively from user watchlists; incremental delta packages emit `deactivations` (`isActive = false`) while leaving personal `watchlist_entries` and backups intact.
+- **Excluded Sources:** MyAnimeList, AniList, Jikan, and anime-offline-database are completely removed and prohibited from both the bundled catalogue and incremental updates.
 
-## 2. Upstream Source Inspection: `cedya77/anime-offline-database`
-- **Repository:** `https://github.com/cedya77/anime-offline-database` (derived from `manami-project/anime-offline-database`).
-- **Release Distribution & Schema:** Upstream assets are published weekly as GitHub Release assets under rolling tag `latest` (and weekly tags `<YYYY>-<WW>`, e.g., `2026-49`), specifically `anime-offline-database.jsonl`, validated against `schemas/anime-offline-database.jsonl.schema.json`. Line 1 carries metadata (`$schema`, `license`, `repository`, `scoreRange`, `lastUpdate`); subsequent lines carry anime objects (`sources`, `title`, `type`, `episodes`, `status`, `animeSeason`, `picture`, `thumbnail`, `synonyms`, `studios`, `producers`, `relatedAnime`, `tags`, optional `duration` and `score`).
-- **License Terms Verified in Repository:**
-  - **Open Data Commons Open Database License (ODbL) v1.0** covering the compiled database (`LICENSE`).
-  - **Database Contents License (DbCL) v1.0** covering database contents.
-  - Requires clear attribution to **both** `cedya77/anime-offline-database` and `manami-project` when redistributed, Share-Alike obligations for adapted/derivative databases published publicly (meaning any publicly distributed adapted/merged database release assets must be offered under an ODbL v1.0-compatible license without DRM/TPM), and explicit upstream metadata caveats.
-- **Third-Party Metadata Provider & Artwork Caveats:**
-  - Upstream `README.md` explicitly notes: *"Individual metadata providers hold their own rights over the data they publish. This dataset records identifiers and the relationships between them."*
-  - Upstream `picture` and `thumbnail` URLs point to third-party provider CDNs (e.g., MyAnimeList/AniList CDNs) and are **not** covered by ODbL redistribution grants. Accordingly, AniMend's ingestion pipeline **strips `picture`/`thumbnail` (`coverUrl = null`)** and never redistributes cover image URLs.
-- **Audit State:** **Implemented & Validated in Dry-Run Mode; Automated Production Publication Remains Blocked Pending Maintainer Legal Sign-Off.**
-  - Required approvals before flipping `tools/catalogue_source_policy.json`:
-    1. Maintainer/legal confirmation of ODbL v1.0 Share-Alike compliance for published derivative delta/snapshot release assets (`animend-catalog-manifest.json`, `*-delta.json`, `animend-catalog-snapshot.json`).
-    2. Explicit verification of acceptable scope regarding third-party metadata provider terms (titles/episodes/statuses/tags extracted vs excluded).
-    3. Finalized user-facing attribution placement in `NOTICE.md` / in-app credits for `cedya77/anime-offline-database` and `manami-project`.
-    4. Setting `productionPublishingEnabled: true`, `provenanceAudit.status: "approved"`, all four verification flags to `true`, `approvedAt`/`approvedBy`, and repository variable `CATALOG_PRODUCTION_PUBLISHING_APPROVED = "true"`.
+## 2. Bundled Baseline Dataset (`app/src/main/assets/anime_full_dataset.csv`)
+- **Role:** Ships inside the APK as the offline baseline database imported into Room (`8,248` Wikidata CC0 records, IDs starting at `1000001`).
+- **Parity Guarantee:** Kept byte-for-byte identical to `catalogue/animend_catalogue.csv` (verified in unit tests).
+- **Record Scope & Content Controls:** Supports anime formats (`TV`, `Movie`, `OVA`, `ONA`, `Special`). Explicit-content titles are gated by user preferences (`explicit_genres`, `Hentai`/`Erotica`, `Rx`), and non-anime entries (`Music`, `PV`, `CM`) are excluded from active incremental ingestion.
 
-## 3. Repository Gate Enforcement
-- `tools/catalogue_source_policy.json` sets `productionPublishingEnabled: false`, `provenanceAudit.status: "blocked"`, `sourceSnapshot.sourceType: "cedya77"`, and `baselineCsvPath: "app/src/main/assets/anime_full_dataset.csv"`.
-- `.github/workflows/publish-catalogue.yml` runs automated `cedya77` acquisition, schema validation, reconciliation, and dry-run delta validation on the weekly schedule (Sunday 03:00 UTC), while blocking live production release creation and surfacing the exact `blocked` reason in `$GITHUB_STEP_SUMMARY`.
-- Synthetic fixtures (`tools/fixtures/snapshot_seq*.json`) are strictly prohibited from production releases by `tools/catalog_release_planner.py`.
+## 3. Manual Publishing Policy & Gate Enforcement
+- `tools/catalogue_source_policy.json` records `wikidata-cc0` (`CC0-1.0`) with `productionPublishingEnabled: true` and `provenanceAudit.status: "approved"`.
+- `.github/workflows/publish-catalogue.yml` runs strictly on **manual dispatch (`workflow_dispatch`)** with no scheduled `cron` trigger.
+- Live production GitHub Release publication requires:
+  1. `trigger_type == "manual"` (automated triggers are rejected by `tools/catalog_release_planner.py`).
+  2. Verified Wikidata `wikidata-cc0` / `CC0-1.0` source policy and validated `catalogue/animend_ids.csv` ID permanence.
+  3. Active-catalogue shrink guard passing (`<= 5%` drop relative to previous baseline/release).
+  4. Repository variable `CATALOG_PRODUCTION_PUBLISHING_APPROVED == "true"` and explicit confirmation phrase `PUBLISH_PRODUCTION_CATALOG` when `dry_run=false`.
+- Synthetic fixtures (`tools/fixtures/snapshot_seq*.json`) remain blocked from `production` releases and restricted to manual `test` dry-runs/prereleases.
 
 ## 4. Local Editorial Title Cards
-- Titles are rendered directly in Jetpack Compose with genre-tinted editorial title cards displaying title, format, primary genre, and release year; no external artwork lookup services are queried.
+- Titles across **Home**, **Discover**, **Watchlist**, and **Details** are rendered locally in Jetpack Compose as genre-tinted editorial title cards showing title, release year, format, and primary genre, with no external image lookups or artwork CDNs.

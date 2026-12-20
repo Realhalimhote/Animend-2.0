@@ -1,6 +1,6 @@
 # AniMend Developer Guide: Incremental Catalogue Updates, Releases & Architecture
 
-This document covers technical architecture, release workflows, backward compatibility rules, and build/test commands for AniMend (`com.drxgon.animend`, `Realhalimhote/Animend-2.0`).
+This document covers technical architecture, manual Wikidata CC0 release workflows, backward compatibility rules, and build/test commands for AniMend (`com.drxgon.animend`, `Realhalimhote/Animend-2.0`).
 
 ---
 
@@ -9,9 +9,10 @@ This document covers technical architecture, release workflows, backward compati
 - **Current Baseline:** App `versionCode = 4`, `versionName = "2.2"`, `minSdk = 24`, `targetSdk = 36`.
 - **Database (`AniMendDatabase`, Room schema v3):**
   - Exported schemas live in `app/schemas/com.example.data.local.AniMendDatabase/` (`2.json`, `3.json`).
-  - `MIGRATION_2_3` adds `franchiseId`, `installmentOrder`, `isActive` (`DEFAULT 1`), `supersededByAnimeId`, `metadataSource`, and `metadataUpdatedAt` to `anime`, plus `anime_relations`, `catalog_sync_state` (`id = 1`), and `applied_catalog_packages` without touching `watchlist_entries` or cached `coverUrl`s.
+  - `MIGRATION_2_3` adds `franchiseId`, `installmentOrder`, `isActive` (`DEFAULT 1`), `supersededByAnimeId`, `metadataSource`, and `metadataUpdatedAt` to `anime`, plus `anime_relations`, `catalog_sync_state` (`id = 1`), and `applied_catalog_packages` without touching `watchlist_entries`.
   - All active browse, FTS4/LIKE search, facet, and recommendation queries filter `isActive = 1`; personal `WatchlistDao`, detail lookup, and backup ID validation preserve deactivated entries.
-  - **Scope Policy:** Supported types are `TV`, `Movie`, `OVA`, `ONA`, `Special`. Non-anime entries (`Music`, `PV`, `CM`, `Promo`, `Promotional`, `Commercial`, `Advertising`) are excluded from active delta ingestion.
+  - **Scope & Content Filtering:** Supported formats are `TV`, `Movie`, `OVA`, `ONA`, `Special`. Non-anime entries (`Music`, `PV`, `CM`, `Promo`, `Promotional`, `Commercial`, `Advertising`) are excluded from active delta ingestion, and explicit-content filtering (`explicit_genres`, `Hentai`/`Erotica`, `Rx`) remains enforced across feeds and search.
+- **UI Presentation:** Cover art is drawn locally in Jetpack Compose as genre-tinted editorial title cards (title, release year, format, and primary genre), and generated one-line Wikidata synopses render as compact facts summaries.
 
 ---
 
@@ -27,7 +28,7 @@ Implemented by `CatalogDeltaStreamParser`, `CatalogDeltaCodec`, `CatalogDeltaApp
   - `counts`: `{ inserts, patches, deactivations, relations }`
   - `releaseNotes`
 - `operations`: `{ inserts, patches, deactivations, relations }`
-- **Preservation Guarantees:** Applied atomically in a single Room transaction (`minSdk 24+`), preserving `watchlist_entries`, `UserPreferences` (DataStore), and locally cached `coverUrl` values when `coverUrl` is omitted or explicitly `null`.
+- **Preservation Guarantees:** Applied atomically in a single Room transaction (`minSdk 24+`), preserving `watchlist_entries`, `UserPreferences` (DataStore), and any legacy nullable columns (`coverUrl` is emitted as `null` for Wikidata rows and omitted from sparse patches).
 
 ### Remote Release Manifest (`animend-catalog-manifest` v1)
 Implemented by `RemoteCatalogManifestParser` and `RemoteCatalogManifestCodec`:
@@ -57,49 +58,39 @@ Implemented by `RemoteCatalogManifestParser` and `RemoteCatalogManifestCodec`:
    - Standard metadata patches, new entries, deactivations, and `anime_relations` updates target `minAppVersionCode = 3` (leaving `maxAppVersionCode = null`) so existing installs continue receiving catalogue updates without reinstalling the app.
 2. **Multi-Base Cumulative Manifests:**
    - `CatalogUpdateCoordinator` selects the descriptor matching `pkg.requiredBaseSequence == localCurrentCatalogVersion`.
-   - When publishing sequence `N > 2` (e.g., `seq 3`), pass all still-supported prior snapshots to `tools/catalog_publisher.py generate --previous seq1.json --previous seq2.json --current seq3.json` so baseline installs still at `seq 1` and upgraded installs at `seq 2` can both upgrade directly to `seq 3` from the latest release.
+   - When publishing sequence `N > 2` (e.g., `seq 3`), recovered prior snapshots plus the bundled baseline CSV (`seq 1`) are passed to `tools/catalog_publisher.py` so both fresh APK installs (`seq 1`) and intermediate installs (`seq 2`) upgrade directly to `seq 3` from the latest release.
 3. **When an APK Upgrade Is Required:**
    - Any future catalogue change introducing new Room columns, new `AnimeRelationType` enum values, or `deltaFormatVersion > 1` **must** raise `minAppVersionCode` in both the delta manifest and remote manifest to the first APK `versionCode` supporting those changes (e.g., `5+`).
-   - Older clients (`versionCode 3` or `4`) cleanly reject incompatible packages with `CatalogUpdateFailure.IncompatibleAppVersion` without mutating Room data or sequence state, while legacy maintenance packages can optionally cap `maxAppVersionCode`.
 
 ---
 
-## 4. Generating, Acquiring, Reconciling, and Publishing Catalogue Updates
+## 4. Generating and Publishing Updates from Wikidata (CC0)
 
-### Upstream Acquisition & Initial CSV Reconciliation (`tools/cedya77_source.py`)
-AniMend integrates with [`cedya77/anime-offline-database`](https://github.com/cedya77/anime-offline-database) via standard-library-only Python modules (`tools/cedya77_source.py`, `tools/catalog_publisher.py`, `tools/catalog_release_planner.py`):
-- **Upstream Release Retrieval (`fetch-cedya77`):**
-  - Queries GitHub Release metadata (`releases/tags/latest`) to inspect asset digest (`sha256`), size, release tag, and JSONL line-1 metadata (`$schema` revision tag e.g. `2026-49`, `lastUpdate`, `repository`, `license`).
-  - Compares the remote asset SHA-256 against `sourceMetadata.upstreamAssetSha256` from the latest recovered GitHub Release snapshot and skips downloading the full `anime-offline-database.jsonl` asset (`~61.5 MB`) whenever unchanged.
-  - Downloads via bounded HTTPS streaming to a temp file, verifies byte size and SHA-256, validates every entry against `schemas/anime-offline-database.jsonl.schema.json`, and cleans temporary files on any failure without disturbing previously valid snapshots.
-- **Identifier, Scope & Status Normalization:**
-  - Matches records strictly via `myanimelist.net/anime/<id>` in `sources`; entries lacking a MAL ID (`7,572` in `2026-49`) or listing multiple distinct MAL IDs (`16` ambiguous entries) are tracked in the reconciliation report and skipped safely rather than invented or merged arbitrarily.
-  - Preserves exact airing statuses (`FINISHED -> "Finished Airing"`, `ONGOING -> "Currently Airing"`, `UPCOMING -> "Not yet aired"`, `UNKNOWN -> null`) and seasons (`UNDEFINED -> null`), without fabricating missing premiere years or episode counts (`episodes == 0 -> null`).
-  - Excludes `UNKNOWN` types as well as non-anime `Music` / `PV` / `CM` / `Promotional` / `Advertisement` entries folded under cedya77 `SPECIAL` (or `pv`/`cm`/`commercial` tags), while keeping genuine `TV`/`Movie`/`OVA`/`ONA`/`Special` anime (including music-themed TV/Movie series).
-  - Sets `coverUrl = null` on all ingested records so third-party artwork CDN URLs are never redistributed.
-- **Initial CSV Reconciliation (`reconcile-initial`):**
-  - Parses `app/src/main/assets/anime_full_dataset.csv` identically to `AnimeCsvParser` (`8,248` valid Wikidata CC0 baseline entries).
-  - Preserves all bundled CSV records intact (never removes CSV-only records and never overwrites curated CSV metadata on overlap, logging status/type/title conflicts cleanly in the report) while adding eligible missing entries.
-  - Because Android APK installs initialize Room from the bundled CSV at `catalogSequence = 1`, the planner publishes initial enrichment from sequence `1` onward, and subsequent weekly runs recover prior sequences to emit cumulative multi-base deltas.
+### Collated Wikidata Source (`catalogue/animend_catalogue.csv` & `catalogue/animend_ids.csv`)
+- `tools/collate_catalogue.py` collates **Wikidata (CC0 1.0)** entries into `catalogue/animend_catalogue.csv` and assigns permanent IDs in `catalogue/animend_ids.csv` (`animend_id` integers `1000001+` paired with display codes `AM-000001+` and `wikidata_qid`).
+- **Contract Alignment with Android:** Because Android's `AnimeEntity.animeId` and `CatalogDeltaStreamParser` use positive integer primary keys (`anime_id` starting at `1000001`), CSV ingestion and delta JSON carry the permanent integer `animend_id` (`1000001+`) while normalizing CSV `season` values to match `AnimeCsvParser.kt`.
+- **Immutable IDs & Soft Deactivations:** Every active `anime_id` is verified against `catalogue/animend_ids.csv`. Existing IDs never change; titles removed from `catalogue/animend_catalogue.csv` emit `operations.deactivations` (`isActive = false`) so user watchlists stay intact.
+- **5% Shrink Guard:** If active eligible entries drop by more than `5%` (`SHRINK_LIMIT = 0.05`) compared to the latest baseline or previous published release, `catalog_publisher.py` and `catalog_release_planner.py` fail closed and block publication.
 
 ### Local Publisher CLI (`tools/catalog_publisher.py`)
 Python 3.9+ standard library only (zero external dependencies).
 
 ```bash
-# Run all publisher, weekly planner, and cedya77 acquisition/reconciliation unit tests
+# Run all catalogue collation, publisher, planner, and shrink-guard Python tests
 python3 -m unittest discover -s tools -p "test_*.py" -v
 
-# Fetch & verify latest cedya77 JSONL release locally
-python3 tools/catalog_publisher.py fetch-cedya77 \
-  --dest build/cedya77_cache/anime-offline-database.jsonl
-
-# Run initial CSV reconciliation against a downloaded cedya77 JSONL snapshot
-python3 tools/catalog_publisher.py reconcile-initial \
-  --csv app/src/main/assets/anime_full_dataset.csv \
-  --jsonl build/cedya77_cache/anime-offline-database.jsonl \
-  --snapshot-out build/tmp_reconcile/reconciled_baseline_seq1.json \
-  --report-out build/tmp_reconcile/reconciliation_report.json \
-  --markdown-out build/tmp_reconcile/reconciliation_report.md
+# Plan & dry-run a delta package directly from catalogue/animend_catalogue.csv against the bundled baseline
+python3 tools/catalog_publisher.py plan \
+  --trigger-type manual \
+  --source-mode wikidata \
+  --catalogue-csv catalogue/animend_catalogue.csv \
+  --baseline-csv app/src/main/assets/anime_full_dataset.csv \
+  --id-registry catalogue/animend_ids.csv \
+  --output-dir build/tmp_catalog_dist \
+  --report-out build/tmp_catalog_report.json \
+  --dry-run \
+  --auto-sequence \
+  --write-snapshot-state
 
 # Generate and validate a controlled synthetic test delta (seq 1 -> 2)
 python3 tools/catalog_publisher.py generate \
@@ -115,20 +106,19 @@ python3 tools/catalog_publisher.py generate \
 python3 tools/catalog_publisher.py validate --output-dir build/tmp_catalog_dist
 ```
 
-### Dedicated GitHub Actions Workflow (`.github/workflows/publish-catalogue.yml`)
-- **Separated from APK builds:** APK builds live in `.github/workflows/build-apk.yml`; catalogue updates run via `publish-catalogue.yml` independently without requiring an APK rebuild.
-- **Weekly Schedule + Manual Dispatch:**
-  - `schedule`: Runs every **Sunday at 03:00 UTC** (`cron: "0 3 * * 0"`) with `--source-mode auto`, automatically fetching/validating `cedya77/anime-offline-database` in runner temp space (unless overridden by `vars.CATALOG_SOURCE_SNAPSHOT_PATH`).
-  - `workflow_dispatch`: Preserves manual `snapshot` synthetic dry-run (`dry_run: true`, `release_channel: test`) testing inputs and exposes optional `source_mode: cedya77` for on-demand acquisition dry-runs.
-  - `concurrency`: Uses group `animend-catalog-publisher-${{ github.ref }}` with `cancel-in-progress: false` so runs never overlap or abort mid-publish.
-- **Licensing & Provenance Gate (`tools/catalogue_source_policy.json`):**
-  - Production publishing stays **`blocked`** by default until `productionPublishingEnabled: true`, `provenanceAudit.status: "approved"`, all four verification flags (`redistributionRightsVerified`, `attributionRequirementsVerified`, `provenanceVerified`, `noticeUpdated`), and attribution/legal sign-off are committed in `tools/catalogue_source_policy.json`.
-  - Scheduled runs automatically default to validation/dry-run mode while the licensing gate is closed and surface upstream status, reconciliation counts, and the exact `blocked` reason in `$GITHUB_STEP_SUMMARY`.
-  - Activating live production publishing also requires repository variable `vars.CATALOG_PRODUCTION_PUBLISHING_APPROVED == 'true'` (plus `confirm_production_publish = PUBLISH_PRODUCTION_CATALOG` on manual production dispatches). Synthetic fixture paths or `"synthetic-fixture"` records are rejected on production.
-- **Cross-Run State Recovery & No-Op Skipping:**
-  - Published catalogue releases attach `animend-catalog-snapshot.json` (preserving `sourceMetadata` with `upstreamRevision` and `upstreamAssetSha256`) and `animend-catalog-snapshot.sha256` alongside `animend-catalog-manifest.json` and `*-delta.json` so subsequent weekly runs reliably recover prior snapshots and monotonic sequences directly from GitHub Releases.
-  - Identical upstream SHA-256 digests or zero meaningful anime/relation diffs skip delta generation and publication cleanly (`publicationOutcome: skipped` or `blocked` when provenance gate is closed).
-- **Least Privilege & Isolation:** Top-level job uses `contents: read`; `publish-catalogue-release` (`contents: write`) executes only when `should_publish == 'true'`, keeps `catalog-test-seq-*` prereleases isolated from `catalog-seq-*` production releases, and refuses to overwrite any existing release tag.
+### Manual-Only GitHub Actions Workflow (`.github/workflows/publish-catalogue.yml`)
+- **Separated from APK builds:** APK builds live in `.github/workflows/build-apk.yml`; catalogue updates run manually via `publish-catalogue.yml` without rebuilding the APK.
+- **Manual Dispatch Only (`workflow_dispatch`):**
+  - No `schedule:` / `cron` triggers exist; every catalogue release is triggered explicitly by a maintainer.
+  - Supports `source_mode: wikidata` (default, ingesting `catalogue/animend_catalogue.csv` + `catalogue/animend_ids.csv`) and `source_mode: snapshot` (for explicit fixture/JSON testing).
+  - `concurrency`: Uses group `animend-catalog-publisher-${{ github.ref }}` with `cancel-in-progress: false`.
+- **Provenance Gate & Publication Safeguards:**
+  - `tools/catalogue_source_policy.json` authorizes only `wikidata-cc0` (`CC0-1.0`).
+  - Live `production` publishing (`dry_run=false`) requires repository variable `vars.CATALOG_PRODUCTION_PUBLISHING_APPROVED == 'true'` plus confirmation phrase `PUBLISH_PRODUCTION_CATALOG`, and rejects synthetic fixtures.
+  - Identical snapshots skip publication cleanly (`publicationOutcome: skipped`), and drops >5% abort cleanly (`shrink_guard_blocked`).
+- **Cross-Run State Recovery & Least Privilege:**
+  - Published releases attach `animend-catalog-snapshot.json` + `animend-catalog-snapshot.sha256` alongside `animend-catalog-manifest.json` and `*-delta.json` for deterministic SHA-256-verified sequence recovery on future manual runs.
+  - Validation job uses `contents: read`; `publish-catalogue-release` (`contents: write`) runs only when `should_publish == 'true'`, keeps `catalog-test-seq-*` isolated from `catalog-seq-*`, and refuses to overwrite existing tags.
 
 ---
 

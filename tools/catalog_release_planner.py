@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Weekly schedule planner, licensing/provenance gate, and cross-run state recovery
-for AniMend's incremental catalogue publisher.
+Manual release planner, Wikidata (CC0) licensing/provenance gate, shrink guard,
+and cross-run state recovery for AniMend's incremental catalogue publisher.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import catalog_publisher as pub
-import cedya77_source as cedya77
 
 
 DEFAULT_MAX_BASE_SNAPSHOTS = 4
@@ -62,10 +61,12 @@ def _fail_closed_policy(reason: str) -> Dict[str, Any]:
             "approvedBy": None,
         },
         "sourceSnapshot": {
-            "sourceType": "snapshot",
+            "sourceType": "wikidata",
             "snapshotPath": None,
             "baselineSnapshotPath": None,
-            "baselineCsvPath": str(cedya77.DEFAULT_BASELINE_CSV_PATH),
+            "catalogueCsvPath": str(pub.DEFAULT_CATALOGUE_CSV_PATH),
+            "baselineCsvPath": str(pub.DEFAULT_BASELINE_CSV_PATH),
+            "idRegistryPath": str(pub.DEFAULT_ID_REGISTRY_PATH),
             "maxSupportedBaseSnapshots": DEFAULT_MAX_BASE_SNAPSHOTS,
         },
     }
@@ -99,6 +100,8 @@ def evaluate_provenance_gate(
     audit = policy.get("provenanceAudit") if isinstance(policy.get("provenanceAudit"), dict) else {}
     policy_enabled = policy.get("productionPublishingEnabled") is True
     audit_status = str(audit.get("status") or "blocked").strip().lower()
+    source_id = str(audit.get("sourceId") or "").strip()
+    license_id = str(audit.get("licenseId") or "").strip()
     rights_ok = audit.get("redistributionRightsVerified") is True
     attrib_ok = audit.get("attributionRequirementsVerified") is True
     prov_ok = audit.get("provenanceVerified") is True
@@ -128,15 +131,24 @@ def evaluate_provenance_gate(
         blockers.append("noticeUpdated is false")
     if not metadata_complete:
         blockers.append("provenanceAudit approval metadata (sourceId/sourceName/licenseId/approvedAt/approvedBy) is incomplete")
+    if source_id != pub.APPROVED_WIKIDATA_SOURCE_ID or license_id != pub.APPROVED_WIKIDATA_LICENSE_ID:
+        blockers.append(
+            f"only approved Wikidata CC0 source ('{pub.APPROVED_WIKIDATA_SOURCE_ID}' / '{pub.APPROVED_WIKIDATA_LICENSE_ID}') "
+            f"is permitted for production publishing (got sourceId='{source_id}', licenseId='{license_id}')"
+        )
 
     provenance_gate_cleared = len(blockers) == 0
 
     activation_blockers: List[str] = []
+    if trigger_type != "manual":
+        activation_blockers.append(
+            f"trigger_type='{trigger_type}' is not allowed; catalogue publishing is manual-only"
+        )
     if is_synthetic:
         activation_blockers.append("synthetic fixtures/records cannot be used for production catalogue updates")
     if str(production_approval_var or "").strip().lower() != "true":
         activation_blockers.append("CATALOG_PRODUCTION_PUBLISHING_APPROVED is not set to 'true'")
-    if trigger_type == "manual" and channel == "production" and not dry_run:
+    if channel == "production" and not dry_run:
         if str(manual_confirm_phrase or "").strip() != pub.PRODUCTION_CONFIRM_PHRASE:
             activation_blockers.append(
                 f"confirm_production_publish does not match '{pub.PRODUCTION_CONFIRM_PHRASE}'"
@@ -150,7 +162,7 @@ def evaluate_provenance_gate(
         return {
             "provenanceStatus": "approved" if provenance_gate_cleared else "blocked",
             "provenanceReason": (
-                f"Approved source '{audit.get('sourceId')}'."
+                f"Approved source '{audit.get('sourceId')}' ({audit.get('licenseId')})."
                 if provenance_gate_cleared
                 else "; ".join(blockers)
             ),
@@ -161,7 +173,7 @@ def evaluate_provenance_gate(
             "liveBlockReason": None if not dry_run else "Dry-run mode is enabled.",
         }
 
-    # Production channel (manual or scheduled)
+    # Production channel (manual only)
     allowed_live = (not dry_run) and provenance_gate_cleared and explicit_activation_granted
     live_reason: Optional[str] = None
     if all_blockers:
@@ -250,7 +262,7 @@ def recover_previous_state_from_releases(
     if not matching:
         if fallback_baseline_path is not None and fallback_baseline_path.is_file():
             try:
-                baseline_snap = pub.load_snapshot(fallback_baseline_path)
+                baseline_snap = pub.load_snapshot_or_csv(fallback_baseline_path)
             except pub.CatalogPublisherError as exc:
                 return {
                     "status": "corrupted",
@@ -363,7 +375,7 @@ def recover_previous_state_from_releases(
         and len(base_snapshots) < max(1, max_base_snapshots)
     ):
         try:
-            baseline_snap = pub.load_snapshot(fallback_baseline_path)
+            baseline_snap = pub.load_snapshot_or_csv(fallback_baseline_path)
             if baseline_snap["catalogSequence"] < highest_seq and baseline_snap["catalogSequence"] not in seen_seqs:
                 seen_seqs.add(baseline_snap["catalogSequence"])
                 base_snapshots.append(baseline_snap)
@@ -410,7 +422,7 @@ def run_publisher_plan(
     owner: str = "Realhalimhote",
     repository: str = "Animend-2.0",
     download_base_url: Optional[str] = None,
-    notes: str = "Automated incremental catalogue update.",
+    notes: str = "Wikidata CC0 incremental catalogue update.",
     published_at: Optional[str] = None,
     dry_run: bool = True,
     production_approval_var: str = "",
@@ -419,12 +431,12 @@ def run_publisher_plan(
     auto_sequence: bool = False,
     write_snapshot_state: bool = True,
     asset_fetcher: Optional[Callable[[str], bytes]] = None,
-    source_mode: str = "snapshot",
+    source_mode: str = "auto",
+    catalogue_csv_path: Optional[Path] = None,
     baseline_csv_path: Optional[Path] = None,
-    cedya77_cache_dir: Optional[Path] = None,
-    cedya77_acquirer: Optional[Callable[..., Dict[str, Any]]] = None,
+    id_registry_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    effective_channel = "production" if trigger_type == "scheduled" else release_channel
+    effective_channel = release_channel
     policy, policy_err = load_source_policy(policy_path)
     src_cfg = policy.get("sourceSnapshot") if isinstance(policy.get("sourceSnapshot"), dict) else {}
 
@@ -436,30 +448,90 @@ def run_publisher_plan(
     if resolved_baseline_path is None and _is_non_blank_str(src_cfg.get("baselineSnapshotPath")):
         resolved_baseline_path = Path(str(src_cfg["baselineSnapshotPath"]).strip())
 
+    resolved_catalogue_csv_path = catalogue_csv_path
+    if resolved_catalogue_csv_path is None and _is_non_blank_str(src_cfg.get("catalogueCsvPath")):
+        resolved_catalogue_csv_path = Path(str(src_cfg["catalogueCsvPath"]).strip())
+
     resolved_csv_path = baseline_csv_path
     if resolved_csv_path is None and _is_non_blank_str(src_cfg.get("baselineCsvPath")):
         resolved_csv_path = Path(str(src_cfg["baselineCsvPath"]).strip())
 
+    resolved_id_registry_path = id_registry_path
+    if resolved_id_registry_path is None and _is_non_blank_str(src_cfg.get("idRegistryPath")):
+        resolved_id_registry_path = Path(str(src_cfg["idRegistryPath"]).strip())
+
     cfg_source_type = str(src_cfg.get("sourceType") or "").strip().lower()
     if source_mode == "auto":
         if resolved_current_path is not None:
-            resolved_source_mode = "snapshot"
-        elif cfg_source_type == "cedya77":
-            resolved_source_mode = "cedya77"
+            if resolved_current_path.suffix.lower() == ".csv":
+                resolved_source_mode = "wikidata"
+                resolved_catalogue_csv_path = resolved_current_path
+            else:
+                resolved_source_mode = "snapshot"
+        elif cfg_source_type == "wikidata" or resolved_catalogue_csv_path is not None:
+            resolved_source_mode = "wikidata"
         else:
             resolved_source_mode = "snapshot"
     else:
         resolved_source_mode = source_mode
+        if (
+            resolved_source_mode == "wikidata"
+            and catalogue_csv_path is None
+            and resolved_current_path is not None
+            and resolved_current_path.suffix.lower() == ".csv"
+        ):
+            resolved_catalogue_csv_path = resolved_current_path
+
+    if resolved_source_mode == "wikidata" and resolved_catalogue_csv_path is None:
+        resolved_catalogue_csv_path = pub.DEFAULT_CATALOGUE_CSV_PATH
 
     max_bases = src_cfg.get("maxSupportedBaseSnapshots", DEFAULT_MAX_BASE_SNAPSHOTS)
     if isinstance(max_bases, bool) or not isinstance(max_bases, int) or max_bases < 1:
         max_bases = DEFAULT_MAX_BASE_SNAPSHOTS
 
-    # Load explicit snapshot if in snapshot mode
+    effective_source_path = (
+        resolved_catalogue_csv_path
+        if resolved_source_mode == "wikidata"
+        else resolved_current_path
+    )
+
     current_snap: Optional[Dict[str, Any]] = None
     source_availability = "missing"
     source_error: Optional[str] = None
-    if resolved_source_mode == "snapshot":
+    upstream_summary: Optional[Dict[str, Any]] = None
+
+    if resolved_source_mode == "wikidata":
+        if resolved_catalogue_csv_path is not None and resolved_catalogue_csv_path.is_file():
+            try:
+                reg_to_check = (
+                    resolved_id_registry_path
+                    if resolved_id_registry_path is not None and resolved_id_registry_path.is_file()
+                    else None
+                )
+                current_snap = pub.load_wikidata_csv_snapshot(
+                    csv_path=resolved_catalogue_csv_path,
+                    catalog_sequence=1,
+                    metadata_source=pub.APPROVED_WIKIDATA_SOURCE_ID,
+                    metadata_updated_at_ms=0,
+                    id_registry_path=reg_to_check,
+                )
+                source_availability = "available"
+                meta = current_snap.get("sourceMetadata") or {}
+                upstream_summary = {
+                    "sourceId": pub.APPROVED_WIKIDATA_SOURCE_ID,
+                    "sourceName": "Wikidata (CC0 1.0)",
+                    "licenseId": pub.APPROVED_WIKIDATA_LICENSE_ID,
+                    "csvPath": str(resolved_catalogue_csv_path),
+                    "csvSha256": meta.get("csvSha256"),
+                    "totalRows": meta.get("totalRows"),
+                    "activeEligibleCount": pub.count_active_included_entries(current_snap),
+                }
+            except pub.CatalogPublisherError as exc:
+                source_availability = "invalid"
+                source_error = str(exc)
+        else:
+            source_error = f"Wikidata catalogue CSV file not found: {resolved_catalogue_csv_path}"
+    elif resolved_source_mode == "snapshot":
         if resolved_current_path is not None:
             if resolved_current_path.is_file():
                 try:
@@ -476,47 +548,28 @@ def run_publisher_plan(
                 source_error = f"Configured source snapshot file not found: {resolved_current_path}"
         else:
             source_error = "No catalogue source snapshot path is configured."
+    else:
+        source_availability = "invalid"
+        source_error = f"Unsupported source_mode '{resolved_source_mode}'."
 
-    prelim_gate = evaluate_provenance_gate(
+    gate = evaluate_provenance_gate(
         policy=policy,
         channel=effective_channel,
         trigger_type=trigger_type,
-        current_snapshot_path=resolved_current_path,
+        current_snapshot_path=effective_source_path,
         current_snapshot_data=current_snap,
         production_approval_var=production_approval_var,
         manual_confirm_phrase=manual_confirm_phrase,
         dry_run=dry_run,
     )
 
-    # Scheduled runs default to dry-run whenever the production gate or explicit approval is closed.
-    effective_dry_run = dry_run
-    if trigger_type == "scheduled":
-        effective_dry_run = not (
-            prelim_gate["provenanceGateCleared"] and prelim_gate["explicitActivationGranted"]
-        )
-
-    gate = evaluate_provenance_gate(
-        policy=policy,
-        channel=effective_channel,
-        trigger_type=trigger_type,
-        current_snapshot_path=resolved_current_path,
-        current_snapshot_data=current_snap,
-        production_approval_var=production_approval_var,
-        manual_confirm_phrase=manual_confirm_phrase,
-        dry_run=effective_dry_run,
-    )
-
     report: Dict[str, Any] = {
         "triggerType": trigger_type,
         "releaseChannel": effective_channel,
         "sourceMode": resolved_source_mode,
-        "dryRun": effective_dry_run,
+        "dryRun": dry_run,
         "sourceAvailability": source_availability,
-        "sourcePath": (
-            str(resolved_current_path)
-            if resolved_current_path is not None
-            else (cedya77.CEDYA77_EXPECTED_REPOSITORY if resolved_source_mode == "cedya77" else None)
-        ),
+        "sourcePath": str(effective_source_path) if effective_source_path is not None else None,
         "sourceIsSynthetic": gate["sourceIsSynthetic"],
         "provenanceStatus": gate["provenanceStatus"],
         "provenanceReason": policy_err or gate["provenanceReason"],
@@ -536,11 +589,17 @@ def run_publisher_plan(
         "outcomeReason": "",
         "manifestSha256": None,
         "packages": [],
-        "upstreamSource": None,
-        "reconciliationReport": None,
+        "upstreamSource": upstream_summary,
     }
 
-    if resolved_source_mode == "snapshot" and (source_availability != "available" or current_snap is None):
+    if trigger_type != "manual":
+        report["publicationOutcome"] = "blocked"
+        report["outcomeReason"] = (
+            f"Automated trigger_type='{trigger_type}' is disabled; catalogue publishing is manual-only."
+        )
+        return report
+
+    if source_availability != "available" or current_snap is None:
         if effective_channel == "production" and not gate["provenanceGateCleared"]:
             report["publicationOutcome"] = "blocked"
             report["outcomeReason"] = f"Provenance/licensing gate closed ({report['provenanceReason']}); {source_error}"
@@ -553,12 +612,12 @@ def run_publisher_plan(
             report["outcomeReason"] = source_error or "No source snapshot available."
         return report
 
-    # Resolve previous snapshot(s) before cedya77 acquisition so upstream digest checks can short-circuit cleanly
+    # Resolve previous snapshot(s)
     prev_snaps: List[Dict[str, Any]] = []
     highest_existing_seq = 0
     if previous_paths:
         try:
-            prev_snaps = [pub.load_snapshot(p) for p in previous_paths]
+            prev_snaps = [pub.load_snapshot_or_csv(p) for p in previous_paths]
             prev_snaps.sort(key=lambda s: s["catalogSequence"])
             report["previousStateStatus"] = "manual_input"
             report["previousSequence"] = prev_snaps[-1]["catalogSequence"]
@@ -569,12 +628,17 @@ def run_publisher_plan(
             report["outcomeReason"] = str(exc)
             return report
     else:
+        fallback_for_recovery = (
+            resolved_baseline_path
+            if resolved_baseline_path is not None
+            else (resolved_csv_path if resolved_source_mode == "wikidata" else None)
+        )
         recovered = recover_previous_state_from_releases(
             releases=releases,
             channel=effective_channel,
             asset_fetcher=asset_fetcher,
             max_base_snapshots=max_bases,
-            fallback_baseline_path=resolved_baseline_path,
+            fallback_baseline_path=fallback_for_recovery,
         )
         report["previousStateStatus"] = recovered["status"]
         report["previousReleaseTag"] = recovered["latestReleaseTag"]
@@ -587,7 +651,7 @@ def run_publisher_plan(
         if recovered["latestSnapshot"] is not None:
             prev_snaps = recovered["baseSnapshots"]
             report["previousSequence"] = recovered["latestSnapshot"]["catalogSequence"]
-        elif resolved_source_mode == "snapshot":
+        else:
             report["snapshotComparison"] = "skipped_missing_baseline"
             if not gate["provenanceGateCleared"]:
                 report["publicationOutcome"] = "blocked"
@@ -597,135 +661,6 @@ def run_publisher_plan(
             else:
                 report["publicationOutcome"] = "skipped"
                 report["outcomeReason"] = recovered["error"] or "No previous release or baseline snapshot available."
-            return report
-
-    if resolved_source_mode == "cedya77" and current_snap is None:
-        cedya_cfg = src_cfg.get("cedya77") if isinstance(src_cfg.get("cedya77"), dict) else {}
-        rel_api_url = str(cedya_cfg.get("releaseApiUrl") or cedya77.CEDYA77_RELEASES_API_URL).strip()
-        asset_name = str(cedya_cfg.get("assetName") or cedya77.CEDYA77_ASSET_NAME).strip()
-        cache_dir = cedya77_cache_dir or (output_dir / "_cedya77_cache")
-        jsonl_dest = cache_dir / asset_name
-
-        known_prev_sha: Optional[str] = None
-        if prev_snaps:
-            prev_src_meta = prev_snaps[-1].get("sourceMetadata")
-            if isinstance(prev_src_meta, dict) and _is_non_blank_str(prev_src_meta.get("upstreamAssetSha256")):
-                known_prev_sha = str(prev_src_meta["upstreamAssetSha256"]).strip().lower()
-
-        acquirer_fn = cedya77_acquirer or cedya77.acquire_cedya77_jsonl
-        try:
-            acq = acquirer_fn(
-                dest_path=jsonl_dest,
-                release_api_url=rel_api_url,
-                asset_name=asset_name,
-                known_previous_sha256=known_prev_sha,
-            )
-        except pub.CatalogPublisherError as exc:
-            report["sourceAvailability"] = "unavailable"
-            report["snapshotComparison"] = "skipped_upstream_error"
-            report["shouldPublish"] = False
-            report["publicationOutcome"] = "failed"
-            report["outcomeReason"] = f"Upstream cedya77 acquisition/validation failed cleanly without altering baseline: {exc}"
-            return report
-
-        report["sourceAvailability"] = "available"
-        rel_meta = acq.get("releaseMetadata") or {}
-        if acq.get("status") == "unchanged_remote" and prev_snaps:
-            report["upstreamSource"] = {
-                "repository": cedya77.CEDYA77_EXPECTED_REPOSITORY,
-                "releaseTag": rel_meta.get("releaseTag"),
-                "publishedAt": rel_meta.get("publishedAt"),
-                "assetSha256": acq.get("fileSha256"),
-                "downloaded": False,
-                "skippedReason": "upstream_digest_unchanged",
-            }
-            report["snapshotComparison"] = "no_changes"
-            report["changesDetected"] = False
-            report["deltaValidationStatus"] = "skipped"
-            report["shouldPublish"] = False
-            if effective_channel == "production" and not gate["provenanceGateCleared"] and trigger_type == "scheduled":
-                report["publicationOutcome"] = "blocked"
-                report["outcomeReason"] = (
-                    f"Upstream cedya77 asset digest unchanged ({acq.get('fileSha256')}) vs seq {prev_snaps[-1]['catalogSequence']}; "
-                    f"production publishing is also blocked ({report['provenanceReason']})."
-                )
-            else:
-                report["publicationOutcome"] = "skipped"
-                report["outcomeReason"] = (
-                    f"Upstream cedya77 asset digest unchanged ({acq.get('fileSha256')}) vs seq {prev_snaps[-1]['catalogSequence']}; "
-                    "skipped full download and delta generation."
-                )
-            return report
-
-        parsed_up = acq.get("parsedUpstream")
-        if parsed_up is None:
-            parsed_up = cedya77.parse_cedya77_jsonl(Path(acq["path"]), strict_entries=True)
-
-        report["upstreamSource"] = {
-            "repository": cedya77.CEDYA77_EXPECTED_REPOSITORY,
-            "revision": parsed_up["revision"],
-            "lastUpdate": parsed_up["metadata"]["lastUpdate"],
-            "assetSha256": rel_meta.get("assetSha256") or parsed_up["fileSha256"],
-            "downloaded": bool(acq.get("downloaded", True)),
-            "totalRecords": parsed_up["totalEntries"],
-            "validSchemaRecords": parsed_up["validSchemaEntries"],
-            "noMalIdRecords": parsed_up["noMalIdCount"],
-            "multiMalIdRecords": len(parsed_up["multiMalRecords"]),
-            "duplicateMalIdRecords": len(parsed_up["duplicateMalRecords"]),
-            "excludedTotal": parsed_up["excludedTotal"],
-            "eligibleCount": len(parsed_up["eligibleEntriesById"]),
-        }
-
-        if prev_snaps:
-            seen_prev_seqs = {s["catalogSequence"] for s in prev_snaps}
-            if (
-                resolved_csv_path is not None
-                and resolved_csv_path.is_file()
-                and 1 not in seen_prev_seqs
-                and highest_existing_seq >= 2
-                and len(prev_snaps) < max_bases
-            ):
-                csv_base = cedya77.load_csv_baseline_entries(resolved_csv_path, metadata_updated_at_ms=0)
-                prev_snaps = [
-                    {
-                        "catalogSequence": 1,
-                        "entriesById": csv_base["entriesById"],
-                        "relationsByKey": {},
-                    },
-                    *prev_snaps,
-                ]
-            current_snap = cedya77.build_weekly_snapshot_from_cedya77(
-                previous_snapshot=prev_snaps[-1],
-                parsed_upstream=parsed_up,
-                release_metadata=rel_meta,
-            )
-            current_snap["catalogSequence"] = prev_snaps[-1]["catalogSequence"] + 1
-        elif resolved_csv_path is not None and resolved_csv_path.is_file():
-            csv_base = cedya77.load_csv_baseline_entries(resolved_csv_path, metadata_updated_at_ms=0)
-            csv_seq1 = {
-                "catalogSequence": 1,
-                "entriesById": csv_base["entriesById"],
-                "relationsByKey": {},
-            }
-            recon = cedya77.reconcile_csv_and_cedya77(
-                csv_path=resolved_csv_path,
-                jsonl_path=Path(acq["path"]),
-                target_sequence=2,
-            )
-            prev_snaps = [csv_seq1]
-            current_snap = recon["snapshot"]
-            current_snap["sourceMetadata"]["upstreamAssetSha256"] = rel_meta.get("assetSha256") or parsed_up["fileSha256"]
-            report["previousStateStatus"] = "reconciled_csv_baseline"
-            report["previousSequence"] = 1
-            report["reconciliationReport"] = recon["report"]
-        else:
-            report["snapshotComparison"] = "skipped_missing_baseline"
-            report["publicationOutcome"] = "blocked" if not gate["provenanceGateCleared"] else "skipped"
-            report["outcomeReason"] = (
-                f"Provenance gate closed ({report['provenanceReason']}); no previous release or CSV baseline snapshot available."
-                if not gate["provenanceGateCleared"]
-                else "No previous release, baseline snapshot, or bundled CSV baseline available."
-            )
             return report
 
     assert current_snap is not None
@@ -744,6 +679,17 @@ def run_publisher_plan(
         if _find_asset(rel, pub.MANIFEST_ASSET_NAME) is not None:
             highest_existing_seq = max(highest_existing_seq, _extract_tag_sequence(tag))
 
+    # Enforce 5% shrink guard before producing or publishing any delta
+    try:
+        pub.check_shrink_guard(latest_prev, current_snap, limit=pub.SHRINK_LIMIT)
+    except pub.CatalogPublisherError as exc:
+        report["snapshotComparison"] = "shrink_guard_blocked"
+        report["deltaValidationStatus"] = "failed"
+        report["shouldPublish"] = False
+        report["publicationOutcome"] = "failed"
+        report["outcomeReason"] = str(exc)
+        return report
+
     # Semantic snapshot comparison
     changes_detected, latest_ops = pub.has_meaningful_changes(latest_prev, current_snap)
     report["changesDetected"] = changes_detected
@@ -758,24 +704,19 @@ def run_publisher_plan(
         report["snapshotComparison"] = "no_changes"
         report["deltaValidationStatus"] = "skipped"
         report["shouldPublish"] = False
-        if effective_channel == "production" and not gate["provenanceGateCleared"] and trigger_type == "scheduled":
-            report["publicationOutcome"] = "blocked"
-            report["outcomeReason"] = (
-                f"No meaningful changes vs seq {latest_prev['catalogSequence']}; production publishing is also blocked ({report['provenanceReason']})."
-            )
-        else:
-            report["publicationOutcome"] = "skipped"
-            report["outcomeReason"] = (
-                f"Unchanged snapshot relative to sequence {latest_prev['catalogSequence']} (no meaningful anime or relation changes detected)."
-            )
+        report["publicationOutcome"] = "skipped"
+        report["outcomeReason"] = (
+            f"Unchanged snapshot relative to sequence {latest_prev['catalogSequence']} "
+            "(no meaningful anime or relation changes detected)."
+        )
         return report
 
     report["snapshotComparison"] = "changes_detected"
 
     # Resolve target sequence
     min_next_seq = max(latest_prev["catalogSequence"], highest_existing_seq) + 1
-    if auto_sequence and current_snap["catalogSequence"] < min_next_seq:
-        resolved_target_seq = min_next_seq
+    if auto_sequence or resolved_source_mode == "wikidata":
+        resolved_target_seq = max(current_snap["catalogSequence"], min_next_seq)
     else:
         resolved_target_seq = current_snap["catalogSequence"]
 
@@ -855,6 +796,7 @@ def render_markdown_summary(report: Dict[str, Any]) -> str:
     lines = [
         "### AniMend Catalogue Publisher Report",
         f"- **Trigger Type:** `{report.get('triggerType')}`",
+        f"- **Source Mode:** `{report.get('sourceMode')}`",
         f"- **Channel / Effective Dry Run:** `{report.get('releaseChannel')}` (dry_run=`{str(report.get('dryRun')).lower()}`)",
         f"- **Source Availability:** `{report.get('sourceAvailability')}` ({report.get('sourcePath') or 'none configured'})",
         f"- **Provenance & Licensing Gate:** `{report.get('provenanceStatus')}` — {report.get('provenanceReason')}",
@@ -868,28 +810,8 @@ def render_markdown_summary(report: Dict[str, Any]) -> str:
     if report.get("upstreamSource"):
         up = report["upstreamSource"]
         lines.append(
-            f"- **Upstream Source (`{up.get('repository')}`):** rev=`{up.get('revision') or up.get('releaseTag')}`, "
-            f"sha256=`{up.get('assetSha256') or 'n/a'}`, downloaded=`{up.get('downloaded')}`"
-        )
-    if report.get("reconciliationReport"):
-        rr = report["reconciliationReport"]["reconciliation"]
-        lines.append(
-            f"- **Initial CSV Reconciliation:** matched=`{rr['matchedExistingCount']}`, "
-            f"added=`{rr['newlyAddedEligibleCount']}`, excluded=`{rr['missingExcludedByScopeCount']}`, "
-            f"finalTotal=`{rr['finalReconciledTotalCount']}`"
-        )
-    if report.get("upstreamSource"):
-        up = report["upstreamSource"]
-        lines.append(
-            f"- **Upstream Source (`{up.get('repository')}`):** rev=`{up.get('revision') or up.get('releaseTag')}`, "
-            f"sha256=`{up.get('assetSha256') or 'n/a'}`, downloaded=`{up.get('downloaded')}`"
-        )
-    if report.get("reconciliationReport"):
-        rr = report["reconciliationReport"]["reconciliation"]
-        lines.append(
-            f"- **Initial CSV Reconciliation:** matched=`{rr['matchedExistingCount']}`, "
-            f"added=`{rr['newlyAddedEligibleCount']}`, excluded=`{rr['missingExcludedByScopeCount']}`, "
-            f"finalTotal=`{rr['finalReconciledTotalCount']}`"
+            f"- **Approved Source (`{up.get('sourceName') or up.get('sourceId')}` / `{up.get('licenseId')}`):** "
+            f"activeEntries=`{up.get('activeEligibleCount')}`, sha256=`{up.get('csvSha256') or 'n/a'}`"
         )
     if report.get("releaseTag"):
         lines.append(f"- **Target Release Tag / Sequence:** `{report.get('releaseTag')}` (seq `{report.get('targetSequence')}`)")
