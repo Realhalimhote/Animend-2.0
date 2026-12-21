@@ -46,6 +46,7 @@ class FakeWikidata:
         p4086_qids: Optional[List[str]] = None,
         details: Optional[Dict[str, List[Dict[str, Any]]]] = None,
         title_fallbacks: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+        date_modified: Optional[Dict[str, str]] = None,
         source_works: Optional[Dict[str, List[str]]] = None,
         source_details: Optional[Dict[str, Dict[str, List[str]]]] = None,
         magazine_details: Optional[Dict[str, Dict[str, List[str]]]] = None,
@@ -56,6 +57,7 @@ class FakeWikidata:
         self.p4086_qids = p4086_qids or []
         self.details = details or {}
         self.title_fallbacks = title_fallbacks or {}
+        self.date_modified = date_modified or {}
         self.source_works = source_works or {}
         self.source_details = source_details or {}
         self.magazine_details = magazine_details or {}
@@ -90,6 +92,17 @@ class FakeWikidata:
                 ]
             )
         qids = self._query_qids(query)
+        if "schema:dateModified" in query:
+            return _sparql_response(
+                [
+                    {
+                        "item": _uri(f"http://www.wikidata.org/entity/{qid}"),
+                        "modified": _b(self.date_modified[qid]),
+                    }
+                    for qid in qids
+                    if qid in self.date_modified
+                ]
+            )
         if 'BIND("label" AS ?prop)' in query:
             bindings: List[Dict[str, Any]] = []
             for qid in qids:
@@ -1656,6 +1669,411 @@ class CollateCatalogueTests(unittest.TestCase):
         ]
         for raw, expected in cases:
             self.assertEqual(cc.strip_wiki_disambiguation(raw), expected, raw)
+
+    def test_auto_mode_selection_and_corrupt_state_fallback(self) -> None:
+        t0 = dt.datetime(2026, 6, 1, 4, 0, tzinfo=dt.timezone.utc)
+        fake = FakeWikidata(
+            class_members=[("Q10", "Q63952888"), ("Q20", "Q20650540")],
+            details={
+                "Q10": _make_item_bindings(
+                    "Q10", en="Alpha", classes=[("Q63952888", "anime television series")], sitelinks=50
+                ),
+                "Q20": _make_item_bindings(
+                    "Q20", en="Beta", classes=[("Q20650540", "anime film")], sitelinks=30
+                ),
+            },
+            date_modified={
+                "Q10": "2026-05-01T00:00:00Z",
+                "Q20": "2026-05-01T00:00:00Z",
+            },
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            state_path = cat_dir / cc.STATE_FILENAME
+
+            # 1. Missing state -> auto picks full and writes state.
+            s1 = cc.run_collate(
+                cat_dir, sparql_fn=fake, now_utc=t0, script_fingerprint="fp-v1"
+            )
+            self.assertEqual(s1["mode"], "full")
+            self.assertIn("collation_state.json is missing", s1["mode_reason"])
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state["script_fingerprint"], "fp-v1")
+            self.assertEqual(state["last_run_utc"], "2026-06-01T04:00:00Z")
+            self.assertEqual(state["last_full_refresh_utc"], "2026-06-01T04:00:00Z")
+            self.assertEqual(state["discovered_qid_count"], 2)
+            self.assertEqual(state["manual_qids"], [])
+
+            # 2. Valid state, same fingerprint, 7 days old -> auto picks incremental and preserves last_full_refresh_utc.
+            t7 = t0 + dt.timedelta(days=7)
+            s2 = cc.run_collate(
+                cat_dir, sparql_fn=fake, now_utc=t7, script_fingerprint="fp-v1"
+            )
+            self.assertEqual(s2["mode"], "incremental")
+            state2 = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state2["last_run_utc"], "2026-06-08T04:00:00Z")
+            self.assertEqual(state2["last_full_refresh_utc"], "2026-06-01T04:00:00Z")
+
+            # 3. Fingerprint changed -> auto picks full and resets last_full_refresh_utc.
+            t10 = t0 + dt.timedelta(days=10)
+            s3 = cc.run_collate(
+                cat_dir, sparql_fn=fake, now_utc=t10, script_fingerprint="fp-v2"
+            )
+            self.assertEqual(s3["mode"], "full")
+            self.assertIn("fingerprint changed", s3["mode_reason"])
+            state3 = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(state3["last_full_refresh_utc"], "2026-06-11T04:00:00Z")
+
+            # 4. Last full refresh older than 28 days -> auto picks full.
+            t39 = t10 + dt.timedelta(days=29)
+            s4 = cc.run_collate(
+                cat_dir, sparql_fn=fake, now_utc=t39, script_fingerprint="fp-v2"
+            )
+            self.assertEqual(s4["mode"], "full")
+            self.assertIn("28 days", s4["mode_reason"])
+
+            # 5. Corrupt state file -> auto falls back to full cleanly.
+            state_path.write_text("{not valid json", encoding="utf-8")
+            s5 = cc.run_collate(
+                cat_dir, sparql_fn=fake, now_utc=t39 + dt.timedelta(days=1), script_fingerprint="fp-v2"
+            )
+            self.assertEqual(s5["mode"], "full")
+            self.assertIn("unreadable", s5["mode_reason"])
+
+    def test_incremental_fetch_scope_byte_exact_removed_id_and_todo_manual(self) -> None:
+        t0 = dt.datetime(2026, 6, 10, 4, 0, tzinfo=dt.timezone.utc)
+        t1 = t0 + dt.timedelta(days=7)  # cutoff = 2026-06-07T04:00:00Z
+
+        # 21 valid items so dropping 1 removed item stays under the 5% shrink guard (1/21 = 4.76%).
+        base_members = [(f"Q{i}", "Q63952888") for i in range(1, 22)] + [("Q99", "Q999999")]
+        base_details = {
+            f"Q{i}": _make_item_bindings(
+                f"Q{i}",
+                en=f"Show {i}",
+                classes=[("Q63952888", "anime television series")],
+                episodes=["12"],
+                sitelinks=100 - i,
+            )
+            for i in range(1, 22)
+        }
+        base_details["Q99"] = _make_item_bindings(
+            "Q99", en="Held Back Initially", classes=[("Q999999", "unknown")], sitelinks=5
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            fake1 = FakeWikidata(class_members=base_members, details=base_details)
+            cc.run_collate(
+                cat_dir, sparql_fn=fake1, now_utc=t0, script_fingerprint="fp-inc"
+            )
+            # Capture exact raw lines for unchanged rows before run 2.
+            _, prev_raw_by_id, err = cc.load_previous_catalogue(cat_dir / "animend_catalogue.csv")
+            self.assertIsNone(err)
+            _, prev_ids = _read_csv_dicts(cat_dir / "animend_ids.csv")
+            qid_to_id = {r["wikidata_qid"]: int(r["animend_id"]) for r in prev_ids}
+
+            # Add manual override on Q4 (should force Q4 into changed set).
+            m_q4 = {c: "" for c in cc.MANUAL_COLUMNS}
+            m_q4["wikidata_qid"] = "Q4"
+            m_q4["episodes"] = "24"
+            _write_manual(
+                cat_dir / "manual.csv",
+                cc.MANUAL_COLUMNS,
+                [[m_q4[c] for c in cc.MANUAL_COLUMNS]],
+            )
+
+            # Run 2 changes:
+            # - Q2: modified AFTER cutoff (episodes 12 -> 13)
+            # - Q3: modified BEFORE cutoff (must NOT be fetched)
+            # - Q4: manual.csv row (must be fetched)
+            # - Q21: REMOVED from discovery (dropped from catalogue, kept in animend_ids.csv)
+            # - Q99: was in todo.csv, now valid TV class (re-evaluated & included)
+            # - Q200: brand new QID (not in animend_ids.csv)
+            run2_members = [(f"Q{i}", "Q63952888") for i in range(1, 21)] + [
+                ("Q99", "Q63952888"),
+                ("Q200", "Q20650540"),
+            ]
+            run2_details = dict(base_details)
+            run2_details["Q2"] = _make_item_bindings(
+                "Q2",
+                en="Show 2 Updated",
+                classes=[("Q63952888", "anime television series")],
+                episodes=["13"],
+                sitelinks=98,
+            )
+            run2_details["Q99"] = _make_item_bindings(
+                "Q99",
+                en="Previously Held Back",
+                classes=[("Q63952888", "anime television series")],
+                episodes=["6"],
+                sitelinks=5,
+            )
+            run2_details["Q200"] = _make_item_bindings(
+                "Q200",
+                en="Brand New Movie",
+                classes=[("Q20650540", "anime film")],
+                sitelinks=12,
+            )
+            date_mod = {f"Q{i}": "2026-06-01T00:00:00Z" for i in range(1, 21)}
+            date_mod["Q2"] = "2026-06-09T00:00:00Z"  # inside window (> 2026-06-07T04:00Z)
+            date_mod["Q3"] = "2026-06-07T03:59:59Z"  # outside window
+
+            fake2 = FakeWikidata(
+                class_members=run2_members,
+                details=run2_details,
+                date_modified=date_mod,
+            )
+            summary2 = cc.run_collate(
+                cat_dir, sparql_fn=fake2, now_utc=t1, script_fingerprint="fp-inc"
+            )
+            self.assertEqual(summary2["mode"], "incremental")
+
+            # Verify detail query fetched ONLY Q2, Q4, Q99, Q200.
+            detail_queries = [q for q in fake2.queries if 'BIND("label" AS ?prop)' in q]
+            fetched_detail_qids = [
+                q for dq in detail_queries for q in FakeWikidata._query_qids(dq)
+            ]
+            self.assertEqual(sorted(fetched_detail_qids, key=lambda x: int(x[1:])), ["Q2", "Q4", "Q99", "Q200"])
+
+            # Verify unchanged rows (e.g. Q1, Q3, Q5..Q20) are byte-identical raw CSV records.
+            _, curr_raw_by_id, err2 = cc.load_previous_catalogue(cat_dir / "animend_catalogue.csv")
+            self.assertIsNone(err2)
+            for i in [1, 3, *range(5, 21)]:
+                aid = qid_to_id[f"Q{i}"]
+                self.assertEqual(curr_raw_by_id[aid], prev_raw_by_id[aid], f"Row Q{i} drifted")
+
+            # Verify Q21 was dropped from catalogue BUT retained in animend_ids.csv (never reused).
+            removed_id = qid_to_id["Q21"]
+            self.assertNotIn(removed_id, curr_raw_by_id)
+            _, curr_ids = _read_csv_dicts(cat_dir / "animend_ids.csv")
+            curr_id_by_qid = {r["wikidata_qid"]: int(r["animend_id"]) for r in curr_ids}
+            self.assertEqual(curr_id_by_qid["Q21"], removed_id)
+            self.assertNotEqual(curr_id_by_qid["Q200"], removed_id)
+            self.assertGreater(curr_id_by_qid["Q200"], removed_id)
+
+            # Verify Q1..Q20 kept their exact permanent IDs.
+            for i in range(1, 21):
+                self.assertEqual(curr_id_by_qid[f"Q{i}"], qid_to_id[f"Q{i}"])
+
+            # Verify todo.csv emptied after Q99 resolved.
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            self.assertEqual(todo_rows, [])
+
+            # Verify manual_qids saved in state and report contains mode + run changes + timing.
+            state2 = json.loads((cat_dir / cc.STATE_FILENAME).read_text(encoding="utf-8"))
+            self.assertEqual(state2["manual_qids"], ["Q4"])
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("**Mode used:** incremental", report)
+            self.assertIn("## Run Changes", report)
+            self.assertIn("| Changed | 2 |", report)
+            self.assertIn("| New | 2 |", report)
+            self.assertIn("| Removed | 1 |", report)
+            self.assertIn("| Unchanged | 18 |", report)
+            self.assertIn("## Run Timing", report)
+            self.assertIn("Date modified check", report)
+
+            # Run 3: remove Q4 from manual.csv -> previous manual_qids must still trigger Q4 re-evaluation!
+            _write_manual(cat_dir / "manual.csv", cc.MANUAL_COLUMNS, [])
+            fake3 = FakeWikidata(
+                class_members=run2_members,
+                details=run2_details,
+                date_modified=date_mod,
+            )
+            cc.run_collate(
+                cat_dir, sparql_fn=fake3, now_utc=t1 + dt.timedelta(days=7), script_fingerprint="fp-inc"
+            )
+            dq3 = [
+                q
+                for dq in fake3.queries
+                if 'BIND("label" AS ?prop)' in dq
+                for q in FakeWikidata._query_qids(dq)
+            ]
+            self.assertIn("Q4", dq3)
+            _, rows3 = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            q4_row3 = next(r for r in rows3 if int(r["anime_id"]) == curr_id_by_qid["Q4"])
+            self.assertEqual(q4_row3["episodes"], "12")
+
+    def test_incremental_equals_full_on_one_changed_item(self) -> None:
+        t0 = dt.datetime(2026, 6, 1, 4, 0, tzinfo=dt.timezone.utc)
+        t1 = t0 + dt.timedelta(days=7)
+        members = [(f"Q{i}", "Q63952888") for i in range(1, 6)]
+        details_v1 = {
+            f"Q{i}": _make_item_bindings(
+                f"Q{i}",
+                en=f"Series {i}",
+                classes=[("Q63952888", "anime television series")],
+                episodes=["12"],
+                sitelinks=100 - i * 10,
+            )
+            for i in range(1, 6)
+        }
+        details_v2 = dict(details_v1)
+        details_v2["Q3"] = _make_item_bindings(
+            "Q3",
+            en="Series 3 Revised",
+            classes=[("Q63952888", "anime television series")],
+            episodes=["24"],
+            sitelinks=70,
+        )
+        date_mod = {f"Q{i}": "2026-05-01T00:00:00Z" for i in range(1, 6)}
+        date_mod["Q3"] = "2026-06-06T00:00:00Z"
+
+        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+            dir_inc = Path(tmp1) / "catalogue"
+            dir_full = Path(tmp2) / "catalogue"
+
+            cc.run_collate(
+                dir_inc,
+                sparql_fn=FakeWikidata(class_members=members, details=details_v1),
+                now_utc=t0,
+                script_fingerprint="fp-eq",
+            )
+            cc.run_collate(
+                dir_full,
+                sparql_fn=FakeWikidata(class_members=members, details=details_v1),
+                now_utc=t0,
+                script_fingerprint="fp-eq",
+            )
+
+            s_inc = cc.run_collate(
+                dir_inc,
+                sparql_fn=FakeWikidata(
+                    class_members=members, details=details_v2, date_modified=date_mod
+                ),
+                now_utc=t1,
+                script_fingerprint="fp-eq",
+            )
+            s_full = cc.run_collate(
+                dir_full,
+                sparql_fn=FakeWikidata(class_members=members, details=details_v2),
+                now_utc=t1,
+                mode="full",
+                script_fingerprint="fp-eq",
+            )
+            self.assertEqual(s_inc["mode"], "incremental")
+            self.assertEqual(s_full["mode"], "full")
+            self.assertEqual(
+                (dir_inc / "animend_catalogue.csv").read_bytes(),
+                (dir_full / "animend_catalogue.csv").read_bytes(),
+            )
+            self.assertEqual(
+                (dir_inc / "animend_ids.csv").read_bytes(),
+                (dir_full / "animend_ids.csv").read_bytes(),
+            )
+
+    def test_shrink_guard_blocks_incremental_without_writing_state_or_csv(self) -> None:
+        t0 = dt.datetime(2026, 6, 1, 4, 0, tzinfo=dt.timezone.utc)
+        t1 = t0 + dt.timedelta(days=7)
+        members = [(f"Q{i}", "Q63952888") for i in range(1, 21)]
+        details = {
+            f"Q{i}": _make_item_bindings(
+                f"Q{i}", en=f"Item {i}", classes=[("Q63952888", "anime television series")]
+            )
+            for i in range(1, 21)
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            cc.run_collate(
+                cat_dir,
+                sparql_fn=FakeWikidata(class_members=members, details=details),
+                now_utc=t0,
+                script_fingerprint="fp-sg",
+            )
+            cat_before = (cat_dir / "animend_catalogue.csv").read_bytes()
+            state_before = (cat_dir / cc.STATE_FILENAME).read_bytes()
+
+            # Drop 2 of 20 items (10% > 5% limit).
+            shrunk_members = members[:18]
+            with self.assertRaises(cc.CollationError):
+                cc.run_collate(
+                    cat_dir,
+                    sparql_fn=FakeWikidata(class_members=shrunk_members, details=details),
+                    now_utc=t1,
+                    script_fingerprint="fp-sg",
+                )
+            self.assertEqual((cat_dir / "animend_catalogue.csv").read_bytes(), cat_before)
+            self.assertEqual((cat_dir / cc.STATE_FILENAME).read_bytes(), state_before)
+
+    def test_stable_popularity_hysteresis_and_full_unchanged_zero_changes(self) -> None:
+        # Unit check for ±100 threshold.
+        self.assertEqual(cc.apply_stable_popularity(150, "50"), "50")     # diff == 100 -> keep
+        self.assertEqual(cc.apply_stable_popularity(151, "50"), "151")    # diff == 101 -> update
+        self.assertEqual(cc.apply_stable_popularity(1, "101"), "101")     # diff == 100 -> keep
+        self.assertEqual(cc.apply_stable_popularity(1, "102"), "1")       # diff == 101 -> update
+        self.assertEqual(cc.apply_stable_popularity(42, ""), "42")        # new title -> computed
+
+        t0 = dt.datetime(2026, 6, 1, 4, 0, tzinfo=dt.timezone.utc)
+        # 120 items so we can trigger a >100 rank shift on Q1 and a small shift on Q2.
+        members = [(f"Q{i}", "Q63952888") for i in range(1, 121)]
+        details_v1 = {
+            f"Q{i}": _make_item_bindings(
+                f"Q{i}",
+                en=f"Title {i:03d}",
+                classes=[("Q63952888", "anime television series")],
+                sitelinks=1000 - i,
+            )
+            for i in range(1, 121)
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            cc.run_collate(
+                cat_dir,
+                sparql_fn=FakeWikidata(class_members=members, details=details_v1),
+                now_utc=t0,
+                script_fingerprint="fp-pop",
+            )
+            # Full run on unchanged data produces zero changed rows.
+            s_same = cc.run_collate(
+                cat_dir,
+                sparql_fn=FakeWikidata(class_members=members, details=details_v1),
+                now_utc=t0 + dt.timedelta(days=30),
+                mode="full",
+                script_fingerprint="fp-pop",
+            )
+            self.assertEqual(s_same["changed"], 0)
+            self.assertEqual(s_same["new"], 0)
+            self.assertEqual(s_same["removed"], 0)
+            self.assertEqual(s_same["unchanged"], 120)
+
+            # Now: Q1 drops from rank 1 -> rank 120 (shift 119 > 100 -> updates to 120),
+            # Q2 moves from rank 2 -> rank 1 (shift 1 <= 100 -> keeps "2"),
+            # and Q999 is a brand new title with sitelinks=9999 -> gets computed rank 1.
+            details_v2 = dict(details_v1)
+            details_v2["Q1"] = _make_item_bindings(
+                "Q1", en="Title 001", classes=[("Q63952888", "anime television series")], sitelinks=1
+            )
+            details_v2["Q999"] = _make_item_bindings(
+                "Q999", en="New Hit", classes=[("Q63952888", "anime television series")], sitelinks=9999
+            )
+            cc.run_collate(
+                cat_dir,
+                sparql_fn=FakeWikidata(
+                    class_members=members + [("Q999", "Q63952888")],
+                    details=details_v2,
+                ),
+                now_utc=t0 + dt.timedelta(days=31),
+                mode="full",
+                script_fingerprint="fp-pop",
+            )
+            _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            _, id_rows = _read_csv_dicts(cat_dir / "animend_ids.csv")
+            id_by_qid = {r["wikidata_qid"]: r["animend_id"] for r in id_rows}
+            row_by_id = {r["anime_id"]: r for r in rows}
+
+            self.assertEqual(row_by_id[id_by_qid["Q999"]]["popularity"], "1")    # new title -> computed rank
+            self.assertEqual(row_by_id[id_by_qid["Q2"]]["popularity"], "2")      # small shift -> kept old value
+            self.assertEqual(row_by_id[id_by_qid["Q1"]]["popularity"], "121")    # big shift (1 -> 121) -> updated
+
+    def test_collate_workflow_has_mode_input_and_120m_timeout(self) -> None:
+        wf_path = TOOLS_DIR.parent / ".github" / "workflows" / "collate-catalogue.yml"
+        wf = wf_path.read_text(encoding="utf-8")
+        self.assertIn('cron: "0 4 * * 1"', wf)
+        self.assertIn("catalogue/manual.csv", wf)
+        self.assertIn("workflow_dispatch:", wf)
+        self.assertIn("mode:", wf)
+        self.assertIn("timeout-minutes: 120", wf)
+        self.assertIn('--mode "${{ inputs.mode || \'auto\' }}"', wf)
+        self.assertIn("git add catalogue/", wf)
 
 
 if __name__ == "__main__":

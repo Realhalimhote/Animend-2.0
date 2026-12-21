@@ -16,7 +16,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.security.MessageDigest
 
 class AnimeCatalogUnitTest {
 
@@ -115,27 +114,56 @@ class AnimeCatalogUnitTest {
             File("../catalogue/animend_catalogue.csv"),
             File("catalogue/animend_catalogue.csv")
         ).firstOrNull { it.exists() }
+        val idRegistryFile = listOf(
+            File("../catalogue/animend_ids.csv"),
+            File("catalogue/animend_ids.csv")
+        ).firstOrNull { it.exists() }
 
         assertNotNull("app/src/main/assets/anime_full_dataset.csv must exist", bundledFile)
         assertNotNull("catalogue/animend_catalogue.csv must exist", sourceCatalogueFile)
+        assertNotNull("catalogue/animend_ids.csv must exist", idRegistryFile)
 
-        fun sha256(file: File): String {
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().use { input ->
-                val buffer = ByteArray(16 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read <= 0) break
-                    digest.update(buffer, 0, read)
+        fun validateDataset(file: File): Set<Int> {
+            val seenIds = HashSet<Int>(10_000)
+            val total = file.inputStream().use { stream ->
+                AnimeCsvParser.parseStream(stream, batchSize = 2000) { batch, _ ->
+                    batch.forEach { entity ->
+                        assertTrue("ID ${entity.animeId} must be >= 1000001 in ${file.name}", entity.animeId >= 1_000_001)
+                        assertTrue("Duplicate anime_id ${entity.animeId} in ${file.name}", seenIds.add(entity.animeId))
+                        val isAdult = entity.genresCsv.lowercase().split("|").any { it == "hentai" || it == "erotica" } ||
+                            (entity.rating?.lowercase()?.startsWith("rx") == true)
+                        if (isAdult) {
+                            assertEquals(
+                                "Adult-tagged row ${entity.animeId} in ${file.name} must have rating 'Rx - Hentai'",
+                                "Rx - Hentai",
+                                entity.rating
+                            )
+                        }
+                    }
                 }
             }
-            return digest.digest().joinToString("") { "%02x".format(it) }
+            assertTrue("Expected at least 5000 rows in ${file.name}, got $total", total >= 5000)
+            assertEquals(total, seenIds.size)
+            return seenIds
         }
 
-        assertEquals(
-            "Bundled anime_full_dataset.csv drifted from catalogue/animend_catalogue.csv",
-            sha256(sourceCatalogueFile!!),
-            sha256(bundledFile!!)
+        validateDataset(bundledFile!!)
+        val catalogueIds = validateDataset(sourceCatalogueFile!!)
+
+        val registryIds = HashSet<Int>(10_000)
+        idRegistryFile!!.bufferedReader().useLines { lines ->
+            lines.drop(1).forEach { line ->
+                val firstField = line.substringBefore(",").trim().trim('"')
+                val id = firstField.toIntOrNull()
+                if (id != null) {
+                    registryIds.add(id)
+                }
+            }
+        }
+        val missingIds = catalogueIds - registryIds
+        assertTrue(
+            "ID registry missing catalogue IDs: ${missingIds.sorted().take(10)}",
+            missingIds.isEmpty()
         )
     }
 

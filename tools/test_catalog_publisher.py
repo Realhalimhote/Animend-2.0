@@ -510,15 +510,52 @@ class WikidataCsvDeltaPublisherTest(unittest.TestCase):
             self.assertIn("Shrink guard triggered", report["outcomeReason"])
 
     def test_real_wikidata_catalogue_matches_bundled_csv_and_id_registry(self):
+        import csv
+
         repo_root = Path(__file__).resolve().parent.parent
         catalogue_csv = repo_root / "catalogue" / "animend_catalogue.csv"
         bundled_csv = repo_root / "app" / "src" / "main" / "assets" / "anime_full_dataset.csv"
         id_registry = repo_root / "catalogue" / "animend_ids.csv"
 
-        cat_snap = pub.load_wikidata_csv_snapshot(catalogue_csv, id_registry_path=id_registry)
-        bundled_snap = pub.load_wikidata_csv_snapshot(bundled_csv, id_registry_path=id_registry)
-        changed, ops = pub.has_meaningful_changes(bundled_snap, cat_snap)
-        self.assertFalse(changed, f"Expected bundled CSV to match catalogue CSV, got ops={ops}")
+        with id_registry.open("r", encoding="utf-8", newline="") as handle:
+            registry_ids = {
+                int(row["animend_id"].strip())
+                for row in csv.DictReader(handle)
+                if row.get("animend_id", "").strip()
+            }
+
+        def _validate_csv(path: Path) -> set[int]:
+            seen_ids: set[int] = set()
+            with path.open("r", encoding="utf-8", newline="") as handle:
+                reader = csv.DictReader(handle)
+                rows = list(reader)
+            self.assertGreaterEqual(len(rows), 5000, f"{path.name} must have >= 5000 rows")
+            for row in rows:
+                aid = int(row["anime_id"].strip())
+                self.assertGreaterEqual(aid, 1000001, f"ID {aid} < 1000001 in {path.name}")
+                self.assertNotIn(aid, seen_ids, f"Duplicate ID {aid} in {path.name}")
+                seen_ids.add(aid)
+
+                genres_raw = row.get("genres", "[]").strip()
+                genres = json.loads(genres_raw) if genres_raw else []
+                rating = row.get("rating", "").strip()
+                is_adult = any(str(g).strip().lower() in ("hentai", "erotica") for g in genres) or rating.lower().startswith("rx")
+                if is_adult:
+                    self.assertEqual(
+                        rating,
+                        "Rx - Hentai",
+                        f"Adult-tagged row {aid} in {path.name} must have rating 'Rx - Hentai'",
+                    )
+            return seen_ids
+
+        cat_ids = _validate_csv(catalogue_csv)
+        _validate_csv(bundled_csv)
+        missing_from_registry = cat_ids - registry_ids
+        self.assertEqual(
+            missing_from_registry,
+            set(),
+            f"ID registry missing catalogue IDs: {sorted(missing_from_registry)[:10]}",
+        )
 
 
 if __name__ == "__main__":

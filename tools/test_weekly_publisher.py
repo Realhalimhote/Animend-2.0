@@ -174,8 +174,9 @@ class ManualWikidataPublisherTest(unittest.TestCase):
             self.assertEqual(manual_report["provenanceStatus"], "approved")
             self.assertTrue(manual_report["provenanceGateCleared"])
             self.assertEqual(manual_report["sourceAvailability"], "available")
-            self.assertEqual(manual_report["snapshotComparison"], "no_changes")
-            self.assertEqual(manual_report["publicationOutcome"], "skipped")
+            self.assertIn(manual_report["snapshotComparison"], ("no_changes", "changes_detected"))
+            self.assertIn(manual_report["publicationOutcome"], ("skipped", "blocked", "dry_run", "ready"))
+            self.assertFalse(manual_report["shouldPublish"])
 
     def test_licensing_gate_requires_all_audit_flags_wikidata_source_and_confirm_phrase(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -21,6 +21,7 @@ import argparse
 import csv
 import datetime as dt
 import email.utils
+import hashlib
 import json
 import os
 import re
@@ -44,6 +45,11 @@ DEFAULT_USER_AGENT = (
 BATCH_SIZE = 200
 FIRST_ANIMEND_ID = 1000001
 SHRINK_LIMIT = 0.05
+STATE_FILENAME = "collation_state.json"
+FULL_REFRESH_MAX_AGE_DAYS = 28
+MODIFIED_OVERLAP_DAYS = 3
+POPULARITY_STABILITY_THRESHOLD = 100
+VALID_MODES: Tuple[str, ...] = ("auto", "incremental", "full")
 
 OUTPUT_COLUMNS: List[str] = [
     "anime_id",
@@ -911,6 +917,74 @@ def fetch_title_fallback_data(
             ]
 
 
+def build_date_modified_query(qids: Sequence[str]) -> str:
+    """Fetch schema:dateModified timestamps for discovered QIDs in batches."""
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    return (
+        "SELECT DISTINCT ?item ?modified WHERE {\n"
+        f"  VALUES ?item {{ {values} }}\n"
+        "  ?item schema:dateModified ?modified .\n"
+        "}"
+    )
+
+
+def _format_utc_iso(ts: dt.datetime) -> str:
+    utc_ts = ts.astimezone(dt.timezone.utc) if ts.tzinfo else ts.replace(tzinfo=dt.timezone.utc)
+    return utc_ts.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _parse_utc_iso(raw: Any) -> Optional[dt.datetime]:
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def compute_script_fingerprint(script_path: Optional[Path] = None) -> str:
+    """Return the SHA-256 hex digest of tools/collate_catalogue.py."""
+    target = script_path or Path(__file__).resolve()
+    digest = hashlib.sha256()
+    with target.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def fetch_modified_dates(
+    qids: Sequence[str],
+    sparql_fn: Callable[[str], Dict[str, Any]],
+    batch_size: int = BATCH_SIZE,
+) -> Dict[str, dt.datetime]:
+    """Fetch schema:dateModified timestamps for ``qids`` in batches."""
+    result: Dict[str, dt.datetime] = {}
+    sorted_qids = _sorted_qids(qids)
+    for start in range(0, len(sorted_qids), batch_size):
+        batch = sorted_qids[start : start + batch_size]
+        data = sparql_fn(build_date_modified_query(batch))
+        for row in data.get("results", {}).get("bindings", []):
+            qid = _extract_qid(_binding_value(row, "item"))
+            raw_ts = _binding_value(row, "modified")
+            if not qid or not raw_ts:
+                continue
+            parsed = _parse_utc_iso(raw_ts)
+            if parsed is None:
+                continue
+            prev = result.get(qid)
+            if prev is None or parsed > prev:
+                result[qid] = parsed
+    return result
+
+
 def _extract_qid(uri: str) -> str:
     if not uri:
         return ""
@@ -1215,12 +1289,11 @@ def fetch_enrichment_data(
     return enrichment
 
 
-def fetch_wikidata_items(
+def discover_wikidata_qids(
     sparql_fn: Callable[[str], Dict[str, Any]],
-    batch_size: int = BATCH_SIZE,
     stage_timings: Optional[List[Tuple[str, float]]] = None,
-) -> Tuple[Dict[str, WikidataItem], Counter, EnrichmentData]:
-    """Fetch all anime QIDs, details, title fallbacks, and enrichment before writing."""
+) -> Tuple[List[str], Counter]:
+    """Run class and P4086 discovery queries (QIDs only)."""
     class_counts: Counter = Counter()
     discovered_qids: Set[str] = set()
 
@@ -1228,7 +1301,6 @@ def fetch_wikidata_items(
         if stage_timings is not None:
             stage_timings.append((stage_name, max(0.0, time.monotonic() - started)))
 
-    # 1. Target instance-of classes.
     t0 = time.monotonic()
     class_data = sparql_fn(build_class_discovery_query())
     for row in class_data.get("results", {}).get("bindings", []):
@@ -1240,7 +1312,6 @@ def fetch_wikidata_items(
                 class_counts[cls_qid] += 1
     _record_time("Class discovery", t0)
 
-    # 2. Items with property P4086 (discovery signal only; ID value not fetched).
     t0 = time.monotonic()
     p4086_data = sparql_fn(build_p4086_discovery_query())
     p4086_count = 0
@@ -1254,9 +1325,23 @@ def fetch_wikidata_items(
     _record_time("P4086 discovery", t0)
 
     sorted_qids = sorted(discovered_qids, key=lambda q: int(q[1:]))
+    return sorted_qids, class_counts
+
+
+def fetch_wikidata_details_for_qids(
+    target_qids: Sequence[str],
+    sparql_fn: Callable[[str], Dict[str, Any]],
+    batch_size: int = BATCH_SIZE,
+    stage_timings: Optional[List[Tuple[str, float]]] = None,
+) -> Tuple[Dict[str, WikidataItem], EnrichmentData]:
+    """Fetch details, title fallbacks, and enrichment only for ``target_qids``."""
+    sorted_qids = _sorted_qids(target_qids)
     items: Dict[str, WikidataItem] = {qid: WikidataItem(qid=qid) for qid in sorted_qids}
 
-    # 3. Fetch details in batches of 200 QIDs.
+    def _record_time(stage_name: str, started: float) -> None:
+        if stage_timings is not None:
+            stage_timings.append((stage_name, max(0.0, time.monotonic() - started)))
+
     t0 = time.monotonic()
     for start in range(0, len(sorted_qids), batch_size):
         batch = sorted_qids[start : start + batch_size]
@@ -1319,16 +1404,32 @@ def fetch_wikidata_items(
                         item.end_dates.append(parsed)
     _record_time("Item details", t0)
 
-    # 4. Fetch fallback title sources only for items missing both en and mul labels.
     t0 = time.monotonic()
     fetch_title_fallback_data(items, sparql_fn, batch_size=batch_size)
     _record_time("Title fallback", t0)
 
-    # 5. Fetch supplemental source-work, magazine, and franchise data.
     t0 = time.monotonic()
     enrichment = fetch_enrichment_data(items, sparql_fn, batch_size=batch_size)
     _record_time("Enrichment", t0)
 
+    return items, enrichment
+
+
+def fetch_wikidata_items(
+    sparql_fn: Callable[[str], Dict[str, Any]],
+    batch_size: int = BATCH_SIZE,
+    stage_timings: Optional[List[Tuple[str, float]]] = None,
+) -> Tuple[Dict[str, WikidataItem], Counter, EnrichmentData]:
+    """Fetch all anime QIDs, details, title fallbacks, and enrichment before writing."""
+    sorted_qids, class_counts = discover_wikidata_qids(
+        sparql_fn, stage_timings=stage_timings
+    )
+    items, enrichment = fetch_wikidata_details_for_qids(
+        sorted_qids,
+        sparql_fn,
+        batch_size=batch_size,
+        stage_timings=stage_timings,
+    )
     return items, class_counts, enrichment
 
 
@@ -2082,6 +2183,304 @@ def count_previous_catalogue_rows(path: Path) -> int:
         return sum(1 for row in reader if row and any(c.strip() for c in row))
 
 
+def _iter_raw_csv_records(text: str) -> List[Tuple[str, List[str]]]:
+    """Split RFC-4180 CSV text into (exact_raw_record, parsed_fields) pairs."""
+    records: List[Tuple[str, List[str]]] = []
+    n = len(text)
+    pos = 0
+    while pos < n:
+        start = pos
+        in_quotes = False
+        while pos < n:
+            ch = text[pos]
+            if in_quotes:
+                if ch == '"':
+                    if pos + 1 < n and text[pos + 1] == '"':
+                        pos += 2
+                        continue
+                    in_quotes = False
+                pos += 1
+            else:
+                if ch == '"':
+                    in_quotes = True
+                    pos += 1
+                elif ch == "\r":
+                    end = pos
+                    pos += 2 if pos + 1 < n and text[pos + 1] == "\n" else 1
+                    break
+                elif ch == "\n":
+                    end = pos
+                    pos += 1
+                    break
+                else:
+                    pos += 1
+        else:
+            if in_quotes:
+                raise ValueError("Unclosed quoted field in CSV.")
+            end = pos
+
+        raw_record = text[start:end]
+        if raw_record == "" and pos >= n:
+            continue
+        parsed = next(csv.reader([raw_record]), [])
+        records.append((raw_record, parsed))
+    return records
+
+
+def load_previous_catalogue(
+    path: Path,
+) -> Tuple[Dict[int, Dict[str, str]], Dict[int, str], Optional[str]]:
+    """Load previous animend_catalogue.csv with raw record text for byte-exact copy."""
+    if not path.exists():
+        return {}, {}, f"{path.name} is missing"
+    try:
+        text = path.read_text(encoding="utf-8")
+        records = _iter_raw_csv_records(text)
+    except (OSError, UnicodeDecodeError, ValueError, csv.Error) as exc:
+        return {}, {}, f"{path.name} unreadable ({exc})"
+    if not records:
+        return {}, {}, f"{path.name} is empty"
+    header = [c.strip().lstrip("\ufeff") for c in records[0][1]]
+    if header != OUTPUT_COLUMNS:
+        return {}, {}, f"{path.name} header does not match expected columns"
+
+    rows_by_id: Dict[int, Dict[str, str]] = {}
+    raw_by_id: Dict[int, str] = {}
+    for raw_record, fields in records[1:]:
+        if not fields or all(not cell.strip() for cell in fields):
+            continue
+        if len(fields) != len(OUTPUT_COLUMNS):
+            return {}, {}, f"{path.name} has malformed row width"
+        row_dict = dict(zip(OUTPUT_COLUMNS, fields))
+        try:
+            aid = int(row_dict["anime_id"].strip())
+        except ValueError:
+            return {}, {}, f"{path.name} has invalid anime_id {row_dict.get('anime_id')!r}"
+        if aid in rows_by_id:
+            return {}, {}, f"{path.name} has duplicate anime_id {aid}"
+        rows_by_id[aid] = row_dict
+        raw_by_id[aid] = raw_record
+    return rows_by_id, raw_by_id, None
+
+
+def load_previous_todo(path: Path) -> Tuple[Dict[str, Dict[str, str]], Optional[str]]:
+    """Load previous todo.csv keyed by wikidata_qid."""
+    if not path.exists():
+        return {}, None
+    try:
+        with path.open("r", encoding="utf-8", newline="") as f:
+            reader = csv.reader(f)
+            header = next(reader, None)
+            if header is None:
+                return {}, None
+            header_cols = [c.strip().lstrip("\ufeff") for c in header]
+            if header_cols != TODO_COLUMNS:
+                return {}, f"{path.name} header does not match expected columns"
+            by_qid: Dict[str, Dict[str, str]] = {}
+            for fields in reader:
+                if not fields or all(not cell.strip() for cell in fields):
+                    continue
+                if len(fields) != len(TODO_COLUMNS):
+                    return {}, f"{path.name} has malformed row width"
+                row_dict = dict(zip(TODO_COLUMNS, fields))
+                qid = row_dict.get("wikidata_qid", "").strip()
+                if qid and QID_RE.match(qid):
+                    by_qid[qid] = row_dict
+            return by_qid, None
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        return {}, f"{path.name} unreadable ({exc})"
+
+
+def load_collation_state(path: Path) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """Load and validate catalogue/collation_state.json."""
+    if not path.exists():
+        return None, f"{path.name} is missing"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return None, f"{path.name} unreadable ({exc})"
+    if not isinstance(data, dict):
+        return None, f"{path.name} root must be a JSON object"
+    last_run_dt = _parse_utc_iso(data.get("last_run_utc"))
+    if last_run_dt is None:
+        return None, f"{path.name} missing/invalid last_run_utc"
+    last_full_dt = _parse_utc_iso(data.get("last_full_refresh_utc"))
+    if last_full_dt is None:
+        return None, f"{path.name} missing/invalid last_full_refresh_utc"
+    fp = data.get("script_fingerprint")
+    if not isinstance(fp, str) or not fp.strip():
+        return None, f"{path.name} missing/invalid script_fingerprint"
+    manual_qids = data.get("manual_qids")
+    if not isinstance(manual_qids, list) or not all(isinstance(q, str) for q in manual_qids):
+        return None, f"{path.name} missing/invalid manual_qids"
+    disc_count = data.get("discovered_qid_count")
+    if not isinstance(disc_count, int) or isinstance(disc_count, bool) or disc_count < 0:
+        return None, f"{path.name} missing/invalid discovered_qid_count"
+    return (
+        {
+            "last_run_utc": data["last_run_utc"],
+            "last_full_refresh_utc": data["last_full_refresh_utc"],
+            "last_run_dt": last_run_dt,
+            "last_full_dt": last_full_dt,
+            "script_fingerprint": fp.strip(),
+            "manual_qids": [q.strip() for q in manual_qids if q.strip()],
+            "discovered_qid_count": disc_count,
+        },
+        None,
+    )
+
+
+def apply_stable_popularity(
+    computed_rank: int,
+    prev_popularity: str,
+    threshold: int = POPULARITY_STABILITY_THRESHOLD,
+) -> str:
+    """Keep previous popularity unless the new rank shifts by more than ``threshold``."""
+    raw = (prev_popularity or "").strip()
+    if raw:
+        try:
+            prev_rank = int(raw)
+        except ValueError:
+            prev_rank = 0
+        if prev_rank > 0 and abs(computed_rank - prev_rank) <= threshold:
+            return str(prev_rank)
+    return str(computed_rank)
+
+
+def select_collation_mode(
+    requested_mode: str,
+    *,
+    catalogue_path: Path,
+    ids_path: Path,
+    todo_path: Path,
+    state_path: Path,
+    current_fingerprint: str,
+    now_utc: dt.datetime,
+) -> Tuple[
+    str,
+    str,
+    Optional[Dict[str, Any]],
+    Dict[int, Dict[str, str]],
+    Dict[int, str],
+    Dict[str, Dict[str, str]],
+]:
+    """Decide ('full'|'incremental', reason, state, prev_rows, prev_raw, prev_todo)."""
+    prev_rows, prev_raw, cat_err = load_previous_catalogue(catalogue_path)
+    prev_todo, todo_err = load_previous_todo(todo_path)
+    state, state_err = load_collation_state(state_path)
+    ids_missing = not ids_path.exists()
+
+    if requested_mode == "full":
+        return (
+            "full",
+            "forced via --mode full",
+            state,
+            prev_rows if cat_err is None else {},
+            prev_raw if cat_err is None else {},
+            prev_todo if todo_err is None else {},
+        )
+
+    fallback_reasons: List[str] = []
+    if state_err is not None:
+        fallback_reasons.append(state_err)
+    if cat_err is not None:
+        fallback_reasons.append(cat_err)
+    if ids_missing:
+        fallback_reasons.append(f"{ids_path.name} is missing")
+    if todo_err is not None:
+        fallback_reasons.append(todo_err)
+
+    if requested_mode == "incremental":
+        if fallback_reasons:
+            return (
+                "full",
+                f"incremental requested but fell back to full ({'; '.join(fallback_reasons)})",
+                state,
+                prev_rows if cat_err is None else {},
+                prev_raw if cat_err is None else {},
+                prev_todo if todo_err is None else {},
+            )
+        return (
+            "incremental",
+            "forced via --mode incremental",
+            state,
+            prev_rows,
+            prev_raw,
+            prev_todo,
+        )
+
+    # auto mode
+    if fallback_reasons:
+        return (
+            "full",
+            f"auto -> full ({'; '.join(fallback_reasons)})",
+            state,
+            prev_rows if cat_err is None else {},
+            prev_raw if cat_err is None else {},
+            prev_todo if todo_err is None else {},
+        )
+
+    assert state is not None
+    if state["script_fingerprint"] != current_fingerprint:
+        return (
+            "full",
+            "auto -> full (script fingerprint changed)",
+            state,
+            prev_rows,
+            prev_raw,
+            prev_todo,
+        )
+
+    age = now_utc - state["last_full_dt"]
+    if age > dt.timedelta(days=FULL_REFRESH_MAX_AGE_DAYS):
+        age_days = age.total_seconds() / 86400.0
+        return (
+            "full",
+            f"auto -> full (last full refresh is {age_days:.1f} days old > {FULL_REFRESH_MAX_AGE_DAYS} days)",
+            state,
+            prev_rows,
+            prev_raw,
+            prev_todo,
+        )
+
+    age_days = max(0.0, age.total_seconds() / 86400.0)
+    return (
+        "incremental",
+        f"auto -> incremental (state valid, fingerprint matches, full refresh {age_days:.1f} days old)",
+        state,
+        prev_rows,
+        prev_raw,
+        prev_todo,
+    )
+
+
+def compute_run_changes(
+    prev_rows_by_id: Dict[int, Dict[str, str]],
+    final_rows: Sequence[Dict[str, str]],
+) -> Dict[str, int]:
+    """Compare final rows against previous catalogue by anime_id."""
+    curr_by_id = {int(r["anime_id"]): r for r in final_rows}
+    prev_ids = set(prev_rows_by_id.keys())
+    curr_ids = set(curr_by_id.keys())
+    new_count = len(curr_ids - prev_ids)
+    removed_count = len(prev_ids - curr_ids)
+    changed_count = 0
+    unchanged_count = 0
+    for aid in prev_ids & curr_ids:
+        prev_row = prev_rows_by_id[aid]
+        curr_row = curr_by_id[aid]
+        if any(prev_row.get(col, "") != curr_row.get(col, "") for col in OUTPUT_COLUMNS):
+            changed_count += 1
+        else:
+            unchanged_count += 1
+    return {
+        "changed": changed_count,
+        "new": new_count,
+        "removed": removed_count,
+        "unchanged": unchanged_count,
+    }
+
+
 def empty_catalogue_row() -> Dict[str, str]:
     row = {col: "" for col in OUTPUT_COLUMNS}
     for col in LIST_COLUMNS:
@@ -2167,10 +2566,17 @@ def collate(
     enrichment: Optional[EnrichmentData] = None,
     today: Optional[dt.date] = None,
     stage_timings: Optional[Sequence[Tuple[str, float]]] = None,
+    prev_rows_by_id: Optional[Dict[int, Dict[str, str]]] = None,
+    unchanged_qids: Optional[Set[str]] = None,
+    carried_todo_rows: Optional[Sequence[Dict[str, str]]] = None,
+    mode_used: str = "full",
+    mode_reason: str = "",
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]], str, bool]:
     """Assemble final catalogue rows, todo rows, report markdown, and manual_dirty."""
     collate_started = time.monotonic()
     ref_today = today or dt.datetime.now(dt.timezone.utc).date()
+    prev_map = prev_rows_by_id or {}
+    keep_unchanged_qids = unchanged_qids or set()
 
     manual_by_qid: Dict[str, ManualRow] = {}
     manual_by_id: Dict[int, ManualRow] = {}
@@ -2201,8 +2607,13 @@ def collate(
     included: List[Tuple[Dict[str, str], Optional[int], str]] = []  # (row, sitelinks, qid)
     included_ids: Set[int] = set()
     included_qids: Set[str] = set()
-    todo_rows: List[Dict[str, str]] = []
+    preserved_ids: Set[int] = set()
+    todo_rows: List[Dict[str, str]] = list(carried_todo_rows or ())
     held_back_counts: Counter = Counter()
+    for t_row in todo_rows:
+        reason_existing = t_row.get("reason", "").strip()
+        if reason_existing:
+            held_back_counts[reason_existing] += 1
 
     source_counts: Counter = Counter()
     title_fallback_counts: Counter = Counter()
@@ -2211,8 +2622,25 @@ def collate(
         field_name: Counter() for field_name in CLASSIFICATION_FIELDS
     }
 
+    # Include unchanged titles verbatim from previous catalogue (incremental mode).
+    for qid in sorted(keep_unchanged_qids, key=lambda q: int(q[1:])):
+        entry = registry.by_qid.get(qid)
+        if entry is None:
+            continue
+        prev_row = prev_map.get(entry.animend_id)
+        if prev_row is None:
+            continue
+        row_copy = {col: prev_row.get(col, "") for col in OUTPUT_COLUMNS}
+        included.append((row_copy, None, qid))
+        included_ids.add(entry.animend_id)
+        included_qids.add(qid)
+        preserved_ids.add(entry.animend_id)
+        source_counts["unchanged_preserved"] += 1
+
     # Process Wikidata items deterministically.
     for qid in sorted(items.keys(), key=lambda q: int(q[1:])):
+        if qid in included_qids:
+            continue
         item = items[qid]
         manual = manual_by_qid.get(qid)
         if manual is None and qid in registry.by_qid:
@@ -2351,20 +2779,6 @@ def collate(
         included_ids.add(entry.animend_id)
         source_counts["manual_new"] += 1
 
-    # Rank titles by sitelink count descending (1 = most pages).
-    ranked_candidates = [
-        (idx, row, sitelinks)
-        for idx, (row, sitelinks, _qid) in enumerate(included)
-        if sitelinks is not None
-    ]
-    ranked_candidates.sort(
-        key=lambda tup: (-tup[2], tup[1].get("title", "").lower(), int(tup[1]["anime_id"]))
-    )
-    popularity_by_idx: Dict[int, str] = {
-        idx: str(rank_pos)
-        for rank_pos, (idx, _row, _sl) in enumerate(ranked_candidates, start=1)
-    }
-
     # Re-apply manual popularity overrides so manual always wins.
     manual_pop_override_ids: Set[int] = {
         int(row["anime_id"])
@@ -2378,10 +2792,53 @@ def collate(
         )
     }
 
+    # Compute popularity ranks with ±100 stability hysteresis.
+    popularity_by_idx: Dict[int, str] = {}
+    if mode_used == "incremental" and preserved_ids:
+        max_existing_pop = 0
+        for row, _sl, _qid in included:
+            aid_int = int(row["anime_id"])
+            prev_pop = prev_map.get(aid_int, {}).get("popularity", "").strip()
+            if prev_pop:
+                try:
+                    pval = int(prev_pop)
+                    if pval > max_existing_pop:
+                        max_existing_pop = pval
+                except ValueError:
+                    pass
+        new_candidates: List[Tuple[int, Dict[str, str], int]] = []
+        for idx, (row, sitelinks, _qid) in enumerate(included):
+            aid_int = int(row["anime_id"])
+            if aid_int in preserved_ids:
+                continue
+            prev_pop = prev_map.get(aid_int, {}).get("popularity", "").strip()
+            if prev_pop:
+                popularity_by_idx[idx] = prev_pop
+            elif sitelinks is not None:
+                new_candidates.append((idx, row, sitelinks))
+        new_candidates.sort(
+            key=lambda tup: (-tup[2], tup[1].get("title", "").lower(), int(tup[1]["anime_id"]))
+        )
+        for offset, (idx, _row, _sl) in enumerate(new_candidates, start=1):
+            popularity_by_idx[idx] = str(max_existing_pop + offset)
+    else:
+        ranked_candidates = [
+            (idx, row, sitelinks)
+            for idx, (row, sitelinks, _qid) in enumerate(included)
+            if sitelinks is not None
+        ]
+        ranked_candidates.sort(
+            key=lambda tup: (-tup[2], tup[1].get("title", "").lower(), int(tup[1]["anime_id"]))
+        )
+        for rank_pos, (idx, row, _sl) in enumerate(ranked_candidates, start=1):
+            aid_int = int(row["anime_id"])
+            prev_pop = prev_map.get(aid_int, {}).get("popularity", "")
+            popularity_by_idx[idx] = apply_stable_popularity(rank_pos, prev_pop)
+
     final_rows: List[Dict[str, str]] = []
     for idx, (row, _sitelinks, _qid) in enumerate(included):
         aid_int = int(row["anime_id"])
-        if aid_int not in manual_pop_override_ids and idx in popularity_by_idx:
+        if aid_int not in preserved_ids and aid_int not in manual_pop_override_ids and idx in popularity_by_idx:
             row["popularity"] = popularity_by_idx[idx]
         final_rows.append({col: row.get(col, "") for col in OUTPUT_COLUMNS})
 
@@ -2390,6 +2847,8 @@ def collate(
     todo_rows.sort(
         key=lambda r: (-int(r.get("wiki_pages") or "0"), r.get("wikidata_qid", ""))
     )
+
+    run_changes = compute_run_changes(prev_map, final_rows)
 
     combined_timings: List[Tuple[str, float]] = list(stage_timings or ())
     combined_timings.append(("Collate & report", max(0.0, time.monotonic() - collate_started)))
@@ -2404,6 +2863,9 @@ def collate(
         title_fallback_counts=title_fallback_counts,
         unmapped_labels=unmapped_labels,
         stage_timings=combined_timings,
+        mode_used=mode_used,
+        mode_reason=mode_reason,
+        run_changes=run_changes,
         today=ref_today,
     )
     return final_rows, todo_rows, report, manual_dirty
@@ -2420,6 +2882,9 @@ def build_report(
     title_fallback_counts: Optional[Counter] = None,
     unmapped_labels: Optional[Counter] = None,
     stage_timings: Optional[Sequence[Tuple[str, float]]] = None,
+    mode_used: str = "full",
+    mode_reason: str = "",
+    run_changes: Optional[Dict[str, int]] = None,
 ) -> str:
     total = len(final_rows)
     adult_included = sum(
@@ -2432,19 +2897,32 @@ def build_report(
             for g in parse_list_json(r.get("genres", "[]"))
         )
     )
+    mode_line = f"{mode_used} ({mode_reason})" if mode_reason else mode_used
+    changes = run_changes or {"changed": 0, "new": 0, "removed": 0, "unchanged": 0}
     lines: List[str] = [
         "# AniMend Wikidata Catalogue Report",
         "",
         f"- **Generated (UTC):** {today.isoformat()}",
+        f"- **Mode used:** {mode_line}",
         f"- **Total titles:** {total}",
         f"- **Held back titles:** {len(todo_rows)}",
         f"- Adult titles included (tagged Rx - Hentai): {adult_included}",
         f"- **Wikidata (auto):** {source_counts.get('wikidata', 0)}",
+        f"- **Wikidata (unchanged preserved):** {source_counts.get('unchanged_preserved', 0)}",
         f"- **Wikidata (with manual override):** {source_counts.get('wikidata_with_manual', 0)}",
         f"- **Manual (existing ID / QID-only / new):** "
         f"{source_counts.get('manual_existing_id', 0)} / "
         f"{source_counts.get('manual_qid_only', 0)} / "
         f"{source_counts.get('manual_new', 0)}",
+        "",
+        "## Run Changes",
+        "",
+        "| Metric | Count |",
+        "| --- | ---: |",
+        f"| Changed | {changes.get('changed', 0)} |",
+        f"| New | {changes.get('new', 0)} |",
+        f"| Removed | {changes.get('removed', 0)} |",
+        f"| Unchanged | {changes.get('unchanged', 0)} |",
         "",
         "## Held Back by Reason",
         "",
@@ -2596,9 +3074,16 @@ def atomic_write_text(path: Path, content: str) -> None:
 
 
 def atomic_write_csv(
-    path: Path, columns: Sequence[str], rows: Sequence[Dict[str, str]]
+    path: Path,
+    columns: Sequence[str],
+    rows: Sequence[Dict[str, str]],
+    preserved_raw_by_id: Optional[Dict[int, str]] = None,
 ) -> None:
-    """Write a CSV file with all fields quoted, atomically."""
+    """Write a CSV file with all fields quoted, atomically.
+
+    When ``preserved_raw_by_id`` is provided (incremental mode), matching rows
+    are written verbatim byte-for-byte from the previous catalogue file.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent)
@@ -2608,6 +3093,17 @@ def atomic_write_csv(
             writer = csv.writer(f, quoting=csv.QUOTE_ALL, lineterminator="\n")
             writer.writerow(columns)
             for row in rows:
+                if preserved_raw_by_id is not None:
+                    raw_id = row.get("anime_id", "").strip()
+                    if raw_id:
+                        try:
+                            aid = int(raw_id)
+                        except ValueError:
+                            aid = -1
+                        raw_line = preserved_raw_by_id.get(aid)
+                        if raw_line is not None:
+                            f.write(raw_line + "\n")
+                            continue
                 writer.writerow([row.get(col, "") for col in columns])
             f.flush()
             os.fsync(f.fileno())
@@ -2639,13 +3135,30 @@ def run_collate(
     sparql_fn: Optional[Callable[[str], Dict[str, Any]]] = None,
     batch_size: int = BATCH_SIZE,
     today: Optional[dt.date] = None,
+    mode: str = "auto",
+    now_utc: Optional[dt.datetime] = None,
+    script_fingerprint: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Run full collation pipeline. Writes nothing unless all steps succeed."""
+    """Run full or incremental collation pipeline. Writes nothing unless all steps succeed."""
+    if mode not in VALID_MODES:
+        raise CollationError(
+            f"Invalid mode {mode!r}; expected one of {', '.join(VALID_MODES)}."
+        )
+
     catalogue_path = catalogue_dir / "animend_catalogue.csv"
     ids_path = catalogue_dir / "animend_ids.csv"
     todo_path = catalogue_dir / "todo.csv"
     manual_path = catalogue_dir / "manual.csv"
     report_path = catalogue_dir / "report.md"
+    state_path = catalogue_dir / STATE_FILENAME
+
+    run_now_utc = (
+        now_utc.astimezone(dt.timezone.utc)
+        if now_utc and now_utc.tzinfo
+        else (now_utc.replace(tzinfo=dt.timezone.utc) if now_utc else dt.datetime.now(dt.timezone.utc))
+    )
+    ref_today = today or run_now_utc.date()
+    current_fingerprint = script_fingerprint or compute_script_fingerprint()
 
     # 1. Load and validate existing local files before fetching or writing.
     registry = load_id_registry(ids_path)
@@ -2654,14 +3167,77 @@ def run_collate(
     )
     prev_count = count_previous_catalogue_rows(catalogue_path)
 
+    mode_used, mode_reason, prev_state, prev_rows, prev_raw, prev_todo = select_collation_mode(
+        mode,
+        catalogue_path=catalogue_path,
+        ids_path=ids_path,
+        todo_path=todo_path,
+        state_path=state_path,
+        current_fingerprint=current_fingerprint,
+        now_utc=run_now_utc,
+    )
+
+    current_manual_qids = sorted({mr.wikidata_qid for mr in manual_rows if mr.wikidata_qid})
+
     # 2. Fetch everything from Wikidata before touching any file.
     active_sparql = sparql_fn or sparql
     stage_timings: List[Tuple[str, float]] = []
-    items, class_counts, enrichment = fetch_wikidata_items(
-        active_sparql,
-        batch_size=batch_size,
-        stage_timings=stage_timings,
+    discovered_qids, class_counts = discover_wikidata_qids(
+        active_sparql, stage_timings=stage_timings
     )
+    discovered_set = set(discovered_qids)
+
+    unchanged_qids: Set[str] = set()
+    carried_todo_rows: List[Dict[str, str]] = []
+    if mode_used == "incremental" and prev_state is not None:
+        cutoff = prev_state["last_run_dt"] - dt.timedelta(days=MODIFIED_OVERLAP_DAYS)
+        t0 = time.monotonic()
+        modified_dates = fetch_modified_dates(
+            discovered_qids, active_sparql, batch_size=batch_size
+        )
+        stage_timings.append(("Date modified check", max(0.0, time.monotonic() - t0)))
+
+        modified_qids = {
+            qid for qid, mod_dt in modified_dates.items() if mod_dt > cutoff
+        }
+        new_qids = {qid for qid in discovered_qids if qid not in registry.by_qid}
+        manual_union_qids = set(prev_state["manual_qids"]) | set(current_manual_qids)
+        todo_qids = set(prev_todo.keys())
+
+        missing_from_prev_outputs = {
+            qid
+            for qid in discovered_qids
+            if qid in registry.by_qid
+            and registry.by_qid[qid].animend_id not in prev_rows
+            and qid not in prev_todo
+        }
+
+        changed_qids = (
+            new_qids
+            | modified_qids
+            | manual_union_qids
+            | todo_qids
+            | missing_from_prev_outputs
+        ) & discovered_set
+
+        unchanged_qids = discovered_set - changed_qids
+        for t_qid in sorted(todo_qids & unchanged_qids, key=lambda q: int(q[1:])):
+            carried_todo_rows.append(prev_todo[t_qid])
+
+        fetch_targets = sorted(changed_qids, key=lambda q: int(q[1:]))
+        items, enrichment = fetch_wikidata_details_for_qids(
+            fetch_targets,
+            active_sparql,
+            batch_size=batch_size,
+            stage_timings=stage_timings,
+        )
+    else:
+        items, enrichment = fetch_wikidata_details_for_qids(
+            discovered_qids,
+            active_sparql,
+            batch_size=batch_size,
+            stage_timings=stage_timings,
+        )
 
     # 3. Collate in memory.
     final_rows, todo_rows, report_md, manual_dirty = collate(
@@ -2670,9 +3246,16 @@ def run_collate(
         registry,
         manual_rows,
         enrichment=enrichment,
-        today=today,
+        today=ref_today,
         stage_timings=stage_timings,
+        prev_rows_by_id=prev_rows,
+        unchanged_qids=unchanged_qids if mode_used == "incremental" else None,
+        carried_todo_rows=carried_todo_rows if mode_used == "incremental" else None,
+        mode_used=mode_used,
+        mode_reason=mode_reason,
     )
+
+    run_changes = compute_run_changes(prev_rows, final_rows)
 
     # 4. Enforce shrink guard before writing anything.
     check_shrink_guard(prev_count, len(final_rows))
@@ -2699,15 +3282,51 @@ def run_collate(
             for e in sorted(registry.entries, key=lambda x: x.animend_id)
         ],
     )
-    atomic_write_csv(catalogue_path, OUTPUT_COLUMNS, final_rows)
+
+    preserved_raw_for_write: Optional[Dict[int, str]] = None
+    if mode_used == "incremental" and unchanged_qids:
+        preserved_raw_for_write = {
+            registry.by_qid[qid].animend_id: prev_raw[registry.by_qid[qid].animend_id]
+            for qid in unchanged_qids
+            if qid in registry.by_qid and registry.by_qid[qid].animend_id in prev_raw
+        }
+
+    atomic_write_csv(
+        catalogue_path,
+        OUTPUT_COLUMNS,
+        final_rows,
+        preserved_raw_by_id=preserved_raw_for_write,
+    )
     atomic_write_csv(todo_path, TODO_COLUMNS, todo_rows)
     atomic_write_text(report_path, report_md)
+
+    now_iso = _format_utc_iso(run_now_utc)
+    last_full_iso = (
+        now_iso
+        if mode_used == "full" or prev_state is None
+        else prev_state["last_full_refresh_utc"]
+    )
+    state_payload = {
+        "last_run_utc": now_iso,
+        "last_full_refresh_utc": last_full_iso,
+        "script_fingerprint": current_fingerprint,
+        "manual_qids": current_manual_qids,
+        "discovered_qid_count": len(discovered_qids),
+    }
+    atomic_write_text(state_path, json.dumps(state_payload, indent=2) + "\n")
 
     return {
         "total": len(final_rows),
         "held_back": len(todo_rows),
         "previous_total": prev_count,
+        "mode": mode_used,
+        "mode_reason": mode_reason,
+        "changed": run_changes["changed"],
+        "new": run_changes["new"],
+        "removed": run_changes["removed"],
+        "unchanged": run_changes["unchanged"],
         "report_path": str(report_path),
+        "state_path": str(state_path),
     }
 
 
@@ -2726,20 +3345,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default=BATCH_SIZE,
         help=f"QIDs per SPARQL detail batch (default: {BATCH_SIZE})",
     )
+    parser.add_argument(
+        "--mode",
+        choices=VALID_MODES,
+        default="auto",
+        help="Collation mode: auto (default), incremental, or full",
+    )
     args = parser.parse_args(argv)
 
     try:
         summary = run_collate(
             Path(args.output_dir),
             batch_size=max(1, args.batch_size),
+            mode=args.mode,
         )
     except CollationError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
     print(
-        f"Collated {summary['total']} titles "
-        f"({summary['held_back']} held back; previous {summary['previous_total']}). "
+        f"Collated {summary['total']} titles in {summary['mode']} mode "
+        f"({summary['held_back']} held back; previous {summary['previous_total']}; "
+        f"changed={summary['changed']} new={summary['new']} removed={summary['removed']} "
+        f"unchanged={summary['unchanged']}). "
         f"Report: {summary['report_path']}"
     )
     return 0

@@ -5,6 +5,16 @@ on:
     # Weekly run every Monday at 04:00 UTC
     - cron: "0 4 * * 1"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Collation mode (auto, incremental, or full)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - incremental
+          - full
   push:
     branches:
       - main
@@ -39,7 +49,7 @@ jobs:
         run: python3 -m unittest tools/test_collate_catalogue.py -v
 
       - name: Collate catalogue from Wikidata
-        run: python3 tools/collate_catalogue.py
+        run: python3 tools/collate_catalogue.py --mode "${{ inputs.mode || 'auto' }}"
 
       - name: Append report to job summary
         if: always()
