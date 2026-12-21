@@ -45,6 +45,7 @@ class FakeWikidata:
         class_members: Optional[List[Tuple[str, str]]] = None,
         p4086_qids: Optional[List[str]] = None,
         details: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+        title_fallbacks: Optional[Dict[str, List[Dict[str, Any]]]] = None,
         source_works: Optional[Dict[str, List[str]]] = None,
         source_details: Optional[Dict[str, Dict[str, List[str]]]] = None,
         magazine_details: Optional[Dict[str, Dict[str, List[str]]]] = None,
@@ -54,6 +55,7 @@ class FakeWikidata:
         self.class_members = class_members or []
         self.p4086_qids = p4086_qids or []
         self.details = details or {}
+        self.title_fallbacks = title_fallbacks or {}
         self.source_works = source_works or {}
         self.source_details = source_details or {}
         self.magazine_details = magazine_details or {}
@@ -92,6 +94,11 @@ class FakeWikidata:
             bindings: List[Dict[str, Any]] = []
             for qid in qids:
                 bindings.extend(self.details.get(qid, []))
+            return _sparql_response(bindings)
+        if "schema:isPartOf <https://en.wikipedia.org/>" in query:
+            bindings = []
+            for qid in qids:
+                bindings.extend(self.title_fallbacks.get(qid, []))
             return _sparql_response(bindings)
         if "wdt:P144 ?src" in query:
             return _sparql_response(
@@ -249,7 +256,7 @@ class CollateCatalogueTests(unittest.TestCase):
                 ("Q400", "Q104775758"),
                 ("Q500", "Q220898"),
             ],
-            p4086_qids=["Q100", "Q600", "Q700"],
+            p4086_qids=["Q100", "Q600", "Q650", "Q700"],
             details={
                 "Q100": _make_item_bindings(
                     "Q100",
@@ -306,10 +313,16 @@ class CollateCatalogueTests(unittest.TestCase):
                 ),
                 "Q600": _make_item_bindings(
                     "Q600",
-                    # No en or mul label -> held back as no_title
+                    # No en or mul label -> resolves via ja label fallback
                     ja="無題",
                     classes=[("Q63952888", "anime television series")],
                     sitelinks=15,
+                ),
+                "Q650": _make_item_bindings(
+                    "Q650",
+                    # No labels or fallbacks at all -> held back as no_title
+                    classes=[("Q63952888", "anime television series")],
+                    sitelinks=12,
                 ),
                 "Q700": _make_item_bindings(
                     "Q700",
@@ -323,7 +336,7 @@ class CollateCatalogueTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cat_dir = Path(tmp) / "catalogue"
             summary = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
-            self.assertEqual(summary["total"], 5)
+            self.assertEqual(summary["total"], 6)
             self.assertEqual(summary["held_back"], 2)
 
             # Verify output CSV header, quoting, and values.
@@ -395,13 +408,18 @@ class CollateCatalogueTests(unittest.TestCase):
             self.assertEqual(q500["season"], "")
             self.assertEqual(q500["status"], "")
 
+            q600 = by_title["無題"]
+            self.assertEqual(q600["english_title"], "")
+            self.assertEqual(q600["japanese_title"], "無題")
+            self.assertEqual(q600["type"], "TV")
+
             # Held-back todo.csv sorted by wiki_pages descending.
             todo_header, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
             self.assertEqual(todo_header, cc.TODO_COLUMNS)
-            self.assertEqual([r["wikidata_qid"] for r in todo_rows], ["Q700", "Q600"])
+            self.assertEqual([r["wikidata_qid"] for r in todo_rows], ["Q700", "Q650"])
             self.assertEqual(todo_rows[0]["reason"], "unrecognised_format")
             self.assertEqual(todo_rows[1]["reason"], "no_title")
-            self.assertEqual(todo_rows[1]["working_title"], "無題")
+            self.assertEqual(todo_rows[1]["working_title"], "")
             self.assertEqual(todo_rows[0]["link"], "https://www.wikidata.org/wiki/Q700")
 
             # Starter manual.csv created on first run.
@@ -417,10 +435,12 @@ class CollateCatalogueTests(unittest.TestCase):
 
             # Report check.
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
-            self.assertIn("Total titles:** 5", report)
+            self.assertIn("Total titles:** 6", report)
             self.assertIn("unrecognised_format", report)
             self.assertIn("no_title", report)
             self.assertIn("Q63952888", report)
+            self.assertIn("## Title Fallback Sources", report)
+            self.assertIn("## Run Timing", report)
 
     def test_id_stability_across_runs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1395,6 +1415,247 @@ class CollateCatalogueTests(unittest.TestCase):
             self.assertIn("Hentai", json.loads(by_title["Pornograph Film Label"]["genres"]))
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
             self.assertIn("Adult titles included (tagged Rx - Hentai): 5", report)
+
+    def test_title_fallback_all_steps_and_report_counts(self) -> None:
+        def _fb(qid: str, prop: str, val: str, lang: str = "en") -> Dict[str, Any]:
+            return {
+                "item": _uri(f"http://www.wikidata.org/entity/{qid}"),
+                "prop": _b(prop),
+                "val": _b(val),
+                "lang": _b(lang),
+            }
+
+        fake = FakeWikidata(
+            class_members=[
+                ("Q1", "Q63952888"),  # existing en label (must NOT be queried for fallback)
+                ("Q2", "Q63952888"),  # existing mul label (must NOT be queried for fallback)
+                ("Q3", "Q63952888"),  # English alias
+                ("Q4", "Q63952888"),  # English P1476
+                ("Q5", "Q63952888"),  # English P1448
+                ("Q6", "Q63952888"),  # English Wikipedia sitelink (disambiguation stripped)
+                ("Q7", "Q63952888"),  # romanised Japanese (ja-latn)
+                ("Q8", "Q63952888"),  # Japanese label fallback
+                ("Q9", "Q63952888"),  # still empty (only fr/de/es ignored)
+            ],
+            details={
+                "Q1": _make_item_bindings(
+                    "Q1", en="Original English", classes=[("Q63952888", "anime television series")]
+                ),
+                "Q2": _make_item_bindings(
+                    "Q2", mul="Original Mul", ja="元タイトル", classes=[("Q63952888", "anime television series")]
+                ),
+                "Q3": _make_item_bindings(
+                    "Q3", ja="別名作品", classes=[("Q63952888", "anime television series")]
+                ),
+                "Q4": _make_item_bindings(
+                    "Q4", ja="公式題", classes=[("Q63952888", "anime television series")]
+                ),
+                "Q5": _make_item_bindings(
+                    "Q5", ja="正式名", classes=[("Q63952888", "anime television series")]
+                ),
+                "Q6": _make_item_bindings(
+                    "Q6", ja="百科作品", classes=[("Q63952888", "anime television series")]
+                ),
+                "Q7": _make_item_bindings(
+                    "Q7", ja="ローマ字作品", classes=[("Q63952888", "anime television series")]
+                ),
+                "Q8": _make_item_bindings(
+                    "Q8", ja="日本語のみ", classes=[("Q63952888", "anime television series")]
+                ),
+                "Q9": _make_item_bindings(
+                    "Q9", classes=[("Q63952888", "anime television series")]
+                ),
+            },
+            title_fallbacks={
+                # Even if a fake response returned fallbacks for Q1/Q2, they must not be queried.
+                "Q1": [_fb("Q1", "en_alias", "Should Never Be Used")],
+                "Q2": [_fb("Q2", "en_alias", "Should Never Be Used")],
+                "Q3": [_fb("Q3", "en_alias", "Alias Show")],
+                "Q4": [_fb("Q4", "p1476", "Official P1476 Title")],
+                "Q5": [_fb("Q5", "p1448", "Official P1448 Name")],
+                "Q6": [_fb("Q6", "enwiki", "Wiki Show (TV series)")],
+                "Q7": [_fb("Q7", "romaji_label", "Romaji Sakuhin", lang="ja-latn")],
+                "Q8": [],
+                "Q9": [
+                    _fb("Q9", "en_alias", "Titre Francais", lang="fr"),
+                    _fb("Q9", "p1476", "Deutscher Titel", lang="de"),
+                    _fb("Q9", "p1448", "Titulo Espanol", lang="es"),
+                ],
+            },
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            summary = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            self.assertEqual(summary["total"], 8)
+            self.assertEqual(summary["held_back"], 1)
+
+            # Verify fallback SPARQL query only requested Q3..Q9, NOT Q1 or Q2.
+            fb_queries = [
+                q for q in fake.queries if "schema:isPartOf <https://en.wikipedia.org/>" in q
+            ]
+            self.assertEqual(len(fb_queries), 1)
+            queried_qids = FakeWikidata._query_qids(fb_queries[0])
+            self.assertEqual(queried_qids, ["Q3", "Q4", "Q5", "Q6", "Q7", "Q8", "Q9"])
+            self.assertNotIn("Q1", queried_qids)
+            self.assertNotIn("Q2", queried_qids)
+
+            _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            by_id = {r["anime_id"]: r for r in rows}
+            _, id_rows = _read_csv_dicts(cat_dir / "animend_ids.csv")
+            id_by_qid = {r["wikidata_qid"]: r["animend_id"] for r in id_rows}
+
+            # Existing titles unchanged.
+            self.assertEqual(by_id[id_by_qid["Q1"]]["title"], "Original English")
+            self.assertEqual(by_id[id_by_qid["Q1"]]["english_title"], "Original English")
+            self.assertEqual(by_id[id_by_qid["Q2"]]["title"], "Original Mul")
+            self.assertEqual(by_id[id_by_qid["Q2"]]["english_title"], "")
+
+            # English fallback steps populate both title and english_title.
+            self.assertEqual(by_id[id_by_qid["Q3"]]["title"], "Alias Show")
+            self.assertEqual(by_id[id_by_qid["Q3"]]["english_title"], "Alias Show")
+            self.assertEqual(by_id[id_by_qid["Q4"]]["title"], "Official P1476 Title")
+            self.assertEqual(by_id[id_by_qid["Q4"]]["english_title"], "Official P1476 Title")
+            self.assertEqual(by_id[id_by_qid["Q5"]]["title"], "Official P1448 Name")
+            self.assertEqual(by_id[id_by_qid["Q5"]]["english_title"], "Official P1448 Name")
+            self.assertEqual(by_id[id_by_qid["Q6"]]["title"], "Wiki Show")
+            self.assertEqual(by_id[id_by_qid["Q6"]]["english_title"], "Wiki Show")
+
+            # Romaji and Japanese label fill title ONLY, leaving english_title empty.
+            self.assertEqual(by_id[id_by_qid["Q7"]]["title"], "Romaji Sakuhin")
+            self.assertEqual(by_id[id_by_qid["Q7"]]["english_title"], "")
+            self.assertEqual(by_id[id_by_qid["Q8"]]["title"], "日本語のみ")
+            self.assertEqual(by_id[id_by_qid["Q8"]]["english_title"], "")
+
+            # Q9 has only fr/de/es -> still empty and held back as no_title.
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            self.assertEqual(len(todo_rows), 1)
+            self.assertEqual(todo_rows[0]["wikidata_qid"], "Q9")
+            self.assertEqual(todo_rows[0]["reason"], "no_title")
+            self.assertEqual(todo_rows[0]["working_title"], "")
+
+            # Verify report tables.
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            fb_section = report.split("## Title Fallback Sources", 1)[1].split(
+                "## Run Timing", 1
+            )[0]
+            self.assertIn("| English alias | 1 |", fb_section)
+            self.assertIn("| English P1476/P1448 | 2 |", fb_section)
+            self.assertIn("| English Wikipedia | 1 |", fb_section)
+            self.assertIn("| Romanised Japanese | 1 |", fb_section)
+            self.assertIn("| Japanese label | 1 |", fb_section)
+            self.assertIn("| Still empty | 1 |", fb_section)
+
+            timing_section = report.split("## Run Timing", 1)[1]
+            for stage in (
+                "Class discovery",
+                "P4086 discovery",
+                "Item details",
+                "Title fallback",
+                "Enrichment",
+                "Collate & report",
+                "**Total**",
+            ):
+                self.assertIn(stage, timing_section)
+
+    def test_title_fallback_priority_order_and_regional_english(self) -> None:
+        item = cc.WikidataItem(
+            qid="Q42",
+            ja_label="日本語",
+            romaji_titles=["Romaji"],
+            enwiki_title="Wiki Title (film)",
+            en_p1476_p1448=["P1476 Title"],
+            en_aliases=["Alias Title"],
+        )
+        self.assertEqual(
+            cc.resolve_title_and_english_title(item),
+            ("Alias Title", "Alias Title", "en_alias"),
+        )
+        item.en_aliases = []
+        self.assertEqual(
+            cc.resolve_title_and_english_title(item),
+            ("P1476 Title", "P1476 Title", "en_p1476_p1448"),
+        )
+        item.en_p1476_p1448 = []
+        self.assertEqual(
+            cc.resolve_title_and_english_title(item),
+            ("Wiki Title", "Wiki Title", "enwiki"),
+        )
+        item.enwiki_title = ""
+        self.assertEqual(
+            cc.resolve_title_and_english_title(item),
+            ("Romaji", "", "romaji"),
+        )
+        item.romaji_titles = []
+        self.assertEqual(
+            cc.resolve_title_and_english_title(item),
+            ("日本語", "", "ja_label"),
+        )
+        item.ja_label = ""
+        self.assertEqual(
+            cc.resolve_title_and_english_title(item),
+            ("", "", "empty"),
+        )
+
+        # Verify regional English tags are accepted and exact "en" ranks ahead.
+        def _fb(qid: str, prop: str, val: str, lang: str) -> Dict[str, Any]:
+            return {
+                "item": _uri(f"http://www.wikidata.org/entity/{qid}"),
+                "prop": _b(prop),
+                "val": _b(val),
+                "lang": _b(lang),
+            }
+
+        items_map = {
+            "Q1": cc.WikidataItem(qid="Q1"),
+            "Q2": cc.WikidataItem(qid="Q2"),
+            "Q3": cc.WikidataItem(qid="Q3"),
+            "Q4": cc.WikidataItem(qid="Q4"),
+            "Q5": cc.WikidataItem(qid="Q5"),
+        }
+        fake = FakeWikidata(
+            title_fallbacks={
+                "Q1": [
+                    _fb("Q1", "en_alias", "British Title", "en-gb"),
+                    _fb("Q1", "en_alias", "Neutral English", "en"),
+                ],
+                "Q2": [_fb("Q2", "en_alias", "Canadian Title", "en-ca")],
+                "Q3": [_fb("Q3", "p1476", "US Title", "en-us")],
+                "Q4": [_fb("Q4", "p1448", "Australian Title", "en-au")],
+                "Q5": [
+                    _fb("Q5", "p1448", "Romaji P1448", "ja-latn"),
+                    _fb("Q5", "p1476", "Romaji P1476", "ja-Latn-hepburn"),
+                    _fb("Q5", "romaji_alias", "Romaji Alias", "ja-latn"),
+                    _fb("Q5", "romaji_label", "Romaji Label", "ja-latn"),
+                    _fb("Q5", "romaji_label", "French Ignored", "fr"),
+                ],
+            }
+        )
+        cc.fetch_title_fallback_data(items_map, fake)
+        self.assertEqual(items_map["Q1"].en_aliases[0], "Neutral English")
+        self.assertEqual(items_map["Q2"].en_aliases, ["Canadian Title"])
+        self.assertEqual(items_map["Q3"].en_p1476_p1448, ["US Title"])
+        self.assertEqual(items_map["Q4"].en_p1476_p1448, ["Australian Title"])
+        self.assertEqual(
+            items_map["Q5"].romaji_titles,
+            ["Romaji Label", "Romaji Alias", "Romaji P1476", "Romaji P1448"],
+        )
+
+    def test_strip_wiki_disambiguation(self) -> None:
+        cases = [
+            ("Cowboy Bebop (TV series)", "Cowboy Bebop"),
+            ("Akira (1988 film)", "Akira"),
+            ("Monster (anime)", "Monster"),
+            ("Gunbuster (OVA)", "Gunbuster"),
+            ("Devilman Crybaby (ONA)", "Devilman Crybaby"),
+            ("Made in Abyss (season 2)", "Made in Abyss"),
+            ("Berserk (manga)", "Berserk"),
+            ("Evangelion: 3.0+1.0 (Thrice Upon a Time)", "Evangelion: 3.0+1.0 (Thrice Upon a Time)"),
+            ("Movie Title (Part 1)", "Movie Title (Part 1)"),
+            ("(film)", "(film)"),
+        ]
+        for raw, expected in cases:
+            self.assertEqual(cc.strip_wiki_disambiguation(raw), expected, raw)
 
 
 if __name__ == "__main__":

@@ -378,6 +378,32 @@ VALID_TYPES: Set[str] = {"TV", "Movie", "OVA", "ONA", "Special"}
 QID_RE = re.compile(r"^Q\d+$")
 ISO_DATE_RE = re.compile(r"^\+?(\d{4})-(\d{2})-(\d{2})")
 
+ENGLISH_LANG_TAGS: Tuple[str, ...] = ("en", "en-gb", "en-ca", "en-us", "en-au")
+ENGLISH_LANG_TAG_SET: Set[str] = set(ENGLISH_LANG_TAGS)
+TITLE_FALLBACK_ORDER: Tuple[Tuple[str, str], ...] = (
+    ("en_alias", "English alias"),
+    ("en_p1476_p1448", "English P1476/P1448"),
+    ("enwiki", "English Wikipedia"),
+    ("romaji", "Romanised Japanese"),
+    ("ja_label", "Japanese label"),
+    ("empty", "Still empty"),
+)
+WIKI_DISAMBIG_RE = re.compile(
+    r"\s*\("
+    r"(?:"
+    r"(?:\d{4}\s+)?(?:"
+    r"anime(?:\s+(?:tv|television)\s+series|\s+series|\s+film|\s+special)?|"
+    r"animated(?:\s+(?:tv|television)\s+series|\s+series|\s+feature\s+film|\s+short\s+film|\s+film)?|"
+    r"(?:tv|television)\s+(?:series|special|film)|"
+    r"original\s+(?:video|net)\s+animation|"
+    r"ova|ona|film|movie|manga|special|series|franchise|web\s+series|"
+    r"short\s+film|feature\s+film|video\s+game|light\s+novel|novel"
+    r")"
+    r"|season\s+\d+"
+    r")\)\s*$",
+    re.IGNORECASE,
+)
+
 
 class CollationError(RuntimeError):
     """Raised when validation, safety guards, or Wikidata fetching fails."""
@@ -407,6 +433,10 @@ class WikidataItem:
     start_dates: List[WikidataDate] = field(default_factory=list)
     pub_dates: List[WikidataDate] = field(default_factory=list)
     end_dates: List[WikidataDate] = field(default_factory=list)
+    en_aliases: List[str] = field(default_factory=list)
+    en_p1476_p1448: List[str] = field(default_factory=list)
+    enwiki_title: str = ""
+    romaji_titles: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -692,6 +722,193 @@ def build_details_query(qids: Sequence[str]) -> str:
         "  }\n"
         "}"
     )
+
+
+def _is_english_lang(lang: str) -> bool:
+    return lang.strip().lower() in ENGLISH_LANG_TAG_SET
+
+
+def _is_romaji_lang(lang: str) -> bool:
+    low = lang.strip().lower()
+    return low == "ja-latn" or low.startswith("ja-latn-")
+
+
+def strip_wiki_disambiguation(title: str) -> str:
+    """Strip one trailing English Wikipedia disambiguation suffix if present."""
+    cleaned = title.strip()
+    if not cleaned:
+        return ""
+    stripped = WIKI_DISAMBIG_RE.sub("", cleaned).strip()
+    return stripped if stripped else cleaned
+
+
+def resolve_title_and_english_title(item: WikidataItem) -> Tuple[str, str, str]:
+    """Resolve (title, english_title, source_key) with strict English-first fallback.
+
+    Items that already have an ``en`` or ``mul`` label keep their existing title
+    and ``english_title`` untouched. Romaji and Japanese labels never populate
+    ``english_title``.
+    """
+    if item.en_label:
+        return item.en_label, item.en_label, "en_label"
+    if item.mul_label:
+        return item.mul_label, "", "mul_label"
+    for candidate in item.en_aliases:
+        cleaned = candidate.strip()
+        if cleaned:
+            return cleaned, cleaned, "en_alias"
+    for candidate in item.en_p1476_p1448:
+        cleaned = candidate.strip()
+        if cleaned:
+            return cleaned, cleaned, "en_p1476_p1448"
+    if item.enwiki_title:
+        cleaned = strip_wiki_disambiguation(item.enwiki_title)
+        if cleaned:
+            return cleaned, cleaned, "enwiki"
+    for candidate in item.romaji_titles:
+        cleaned = candidate.strip()
+        if cleaned:
+            return cleaned, "", "romaji"
+    if item.ja_label:
+        return item.ja_label, "", "ja_label"
+    return "", "", "empty"
+
+
+def build_title_fallback_query(qids: Sequence[str]) -> str:
+    """Fetch English aliases, P1476/P1448, enwiki sitelink, and ja-latn forms."""
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    en_list = ", ".join(f'"{tag}"' for tag in ENGLISH_LANG_TAGS)
+    en_filter = f"LCASE(LANG(?val)) IN ({en_list})"
+    romaji_filter = (
+        '(LCASE(LANG(?val)) = "ja-latn" || STRSTARTS(LCASE(LANG(?val)), "ja-latn-"))'
+    )
+    return (
+        "SELECT DISTINCT ?item ?prop ?val ?lang WHERE {\n"
+        f"  VALUES ?item {{ {values} }}\n"
+        "  {\n"
+        "    ?item skos:altLabel ?val .\n"
+        '    BIND("en_alias" AS ?prop)\n'
+        "    BIND(LANG(?val) AS ?lang)\n"
+        f"    FILTER({en_filter})\n"
+        "  }\n"
+        "  UNION {\n"
+        "    ?item wdt:P1476 ?val .\n"
+        '    BIND("p1476" AS ?prop)\n'
+        "    BIND(LANG(?val) AS ?lang)\n"
+        f"    FILTER({en_filter} || {romaji_filter})\n"
+        "  }\n"
+        "  UNION {\n"
+        "    ?item wdt:P1448 ?val .\n"
+        '    BIND("p1448" AS ?prop)\n'
+        "    BIND(LANG(?val) AS ?lang)\n"
+        f"    FILTER({en_filter} || {romaji_filter})\n"
+        "  }\n"
+        "  UNION {\n"
+        "    ?article schema:about ?item ;\n"
+        "      schema:isPartOf <https://en.wikipedia.org/> ;\n"
+        "      schema:name ?val .\n"
+        '    BIND("enwiki" AS ?prop)\n'
+        '    BIND("en" AS ?lang)\n'
+        "  }\n"
+        "  UNION {\n"
+        "    ?item rdfs:label ?val .\n"
+        '    BIND("romaji_label" AS ?prop)\n'
+        "    BIND(LANG(?val) AS ?lang)\n"
+        f"    FILTER({romaji_filter})\n"
+        "  }\n"
+        "  UNION {\n"
+        "    ?item skos:altLabel ?val .\n"
+        '    BIND("romaji_alias" AS ?prop)\n'
+        "    BIND(LANG(?val) AS ?lang)\n"
+        f"    FILTER({romaji_filter})\n"
+        "  }\n"
+        "}"
+    )
+
+
+def fetch_title_fallback_data(
+    items: Dict[str, WikidataItem],
+    sparql_fn: Callable[[str], Dict[str, Any]],
+    batch_size: int = BATCH_SIZE,
+) -> None:
+    """Populate fallback title fields only for items without an en or mul label."""
+    missing_qids = _sorted_qids(
+        qid
+        for qid, item in items.items()
+        if not item.en_label and not item.mul_label
+    )
+    if not missing_qids:
+        return
+
+    en_aliases_buf: Dict[str, List[Tuple[int, str]]] = {}
+    en_p_buf: Dict[str, List[Tuple[int, str]]] = {}
+    romaji_buf: Dict[str, List[Tuple[int, str]]] = {}
+
+    def _lang_rank_en(lang: str) -> int:
+        low = lang.strip().lower()
+        try:
+            return ENGLISH_LANG_TAGS.index(low)
+        except ValueError:
+            return len(ENGLISH_LANG_TAGS)
+
+    def _record_unique(
+        bucket: Dict[str, List[Tuple[int, str]]],
+        qid: str,
+        rank: int,
+        val: str,
+    ) -> None:
+        entries = bucket.setdefault(qid, [])
+        for idx, (existing_rank, existing_val) in enumerate(entries):
+            if existing_val == val:
+                if rank < existing_rank:
+                    entries[idx] = (rank, val)
+                return
+        entries.append((rank, val))
+
+    for start in range(0, len(missing_qids), batch_size):
+        batch = missing_qids[start : start + batch_size]
+        data = sparql_fn(build_title_fallback_query(batch))
+        for row in data.get("results", {}).get("bindings", []):
+            qid = _extract_qid(_binding_value(row, "item"))
+            if qid not in items:
+                continue
+            prop = _binding_value(row, "prop").strip()
+            val = _binding_value(row, "val").strip()
+            lang = _binding_value(row, "lang").strip().lower()
+            if not val:
+                continue
+
+            if prop == "en_alias" and _is_english_lang(lang):
+                _record_unique(en_aliases_buf, qid, _lang_rank_en(lang), val)
+            elif prop in ("p1476", "p1448"):
+                prop_offset = 0 if prop == "p1476" else 10
+                if _is_english_lang(lang):
+                    _record_unique(en_p_buf, qid, prop_offset + _lang_rank_en(lang), val)
+                elif _is_romaji_lang(lang):
+                    romaji_rank = 20 if prop == "p1476" else 30
+                    _record_unique(romaji_buf, qid, romaji_rank, val)
+            elif prop == "enwiki":
+                if not items[qid].enwiki_title:
+                    items[qid].enwiki_title = val
+            elif prop == "romaji_label" and _is_romaji_lang(lang):
+                _record_unique(romaji_buf, qid, 0, val)
+            elif prop == "romaji_alias" and _is_romaji_lang(lang):
+                _record_unique(romaji_buf, qid, 10, val)
+
+    for qid in missing_qids:
+        item = items[qid]
+        if qid in en_aliases_buf:
+            item.en_aliases = [
+                val for _, val in sorted(en_aliases_buf[qid], key=lambda pair: pair[0])
+            ]
+        if qid in en_p_buf:
+            item.en_p1476_p1448 = [
+                val for _, val in sorted(en_p_buf[qid], key=lambda pair: pair[0])
+            ]
+        if qid in romaji_buf:
+            item.romaji_titles = [
+                val for _, val in sorted(romaji_buf[qid], key=lambda pair: pair[0])
+            ]
 
 
 def _extract_qid(uri: str) -> str:
@@ -1001,12 +1218,18 @@ def fetch_enrichment_data(
 def fetch_wikidata_items(
     sparql_fn: Callable[[str], Dict[str, Any]],
     batch_size: int = BATCH_SIZE,
+    stage_timings: Optional[List[Tuple[str, float]]] = None,
 ) -> Tuple[Dict[str, WikidataItem], Counter, EnrichmentData]:
-    """Fetch all anime QIDs, details, and enrichment links before any write."""
+    """Fetch all anime QIDs, details, title fallbacks, and enrichment before writing."""
     class_counts: Counter = Counter()
     discovered_qids: Set[str] = set()
 
+    def _record_time(stage_name: str, started: float) -> None:
+        if stage_timings is not None:
+            stage_timings.append((stage_name, max(0.0, time.monotonic() - started)))
+
     # 1. Target instance-of classes.
+    t0 = time.monotonic()
     class_data = sparql_fn(build_class_discovery_query())
     for row in class_data.get("results", {}).get("bindings", []):
         qid = _extract_qid(_binding_value(row, "item"))
@@ -1015,8 +1238,10 @@ def fetch_wikidata_items(
             discovered_qids.add(qid)
             if cls_qid:
                 class_counts[cls_qid] += 1
+    _record_time("Class discovery", t0)
 
     # 2. Items with property P4086 (discovery signal only; ID value not fetched).
+    t0 = time.monotonic()
     p4086_data = sparql_fn(build_p4086_discovery_query())
     p4086_count = 0
     for row in p4086_data.get("results", {}).get("bindings", []):
@@ -1026,11 +1251,13 @@ def fetch_wikidata_items(
             p4086_count += 1
     if p4086_count:
         class_counts["P4086"] = p4086_count
+    _record_time("P4086 discovery", t0)
 
     sorted_qids = sorted(discovered_qids, key=lambda q: int(q[1:]))
     items: Dict[str, WikidataItem] = {qid: WikidataItem(qid=qid) for qid in sorted_qids}
 
     # 3. Fetch details in batches of 200 QIDs.
+    t0 = time.monotonic()
     for start in range(0, len(sorted_qids), batch_size):
         batch = sorted_qids[start : start + batch_size]
         detail_data = sparql_fn(build_details_query(batch))
@@ -1090,9 +1317,17 @@ def fetch_wikidata_items(
                         item.pub_dates.append(parsed)
                     else:
                         item.end_dates.append(parsed)
+    _record_time("Item details", t0)
 
-    # 4. Fetch supplemental source-work, magazine, and franchise data.
+    # 4. Fetch fallback title sources only for items missing both en and mul labels.
+    t0 = time.monotonic()
+    fetch_title_fallback_data(items, sparql_fn, batch_size=batch_size)
+    _record_time("Title fallback", t0)
+
+    # 5. Fetch supplemental source-work, magazine, and franchise data.
+    t0 = time.monotonic()
     enrichment = fetch_enrichment_data(items, sparql_fn, batch_size=batch_size)
+    _record_time("Enrichment", t0)
 
     return items, class_counts, enrichment
 
@@ -1872,7 +2107,7 @@ def _build_base_row_from_wikidata(
     unmapped_counter: Optional[Counter] = None,
 ) -> Tuple[Dict[str, str], str, bool, Dict[str, str]]:
     """Convert a WikidataItem into a base row, type, adult flag, and field sources."""
-    title = item.en_label or item.mul_label
+    title, english_title, _title_source = resolve_title_and_english_title(item)
     anime_type = map_type(item.instance_of)
     earliest_start = _pick_earliest_start(item)
     year = str(earliest_start.year) if earliest_start else ""
@@ -1901,7 +2136,7 @@ def _build_base_row_from_wikidata(
     row.update(
         {
             "title": title,
-            "english_title": item.en_label,
+            "english_title": english_title,
             "japanese_title": item.ja_label,
             "type": anime_type,
             "episodes": episodes,
@@ -1931,8 +2166,10 @@ def collate(
     *,
     enrichment: Optional[EnrichmentData] = None,
     today: Optional[dt.date] = None,
+    stage_timings: Optional[Sequence[Tuple[str, float]]] = None,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]], str, bool]:
     """Assemble final catalogue rows, todo rows, report markdown, and manual_dirty."""
+    collate_started = time.monotonic()
     ref_today = today or dt.datetime.now(dt.timezone.utc).date()
 
     manual_by_qid: Dict[str, ManualRow] = {}
@@ -1968,6 +2205,7 @@ def collate(
     held_back_counts: Counter = Counter()
 
     source_counts: Counter = Counter()
+    title_fallback_counts: Counter = Counter()
     unmapped_labels: Counter = Counter()
     classification_source_counts: Dict[str, Counter] = {
         field_name: Counter() for field_name in CLASSIFICATION_FIELDS
@@ -1980,6 +2218,10 @@ def collate(
         if manual is None and qid in registry.by_qid:
             manual = manual_by_id.get(registry.by_qid[qid].animend_id)
 
+        resolved_title, _resolved_en_title, title_source = resolve_title_and_english_title(item)
+        if not item.en_label and not item.mul_label:
+            title_fallback_counts[title_source] += 1
+
         item_unmapped: Counter = Counter()
         base_row, mapped_type, is_adult, class_sources = _build_base_row_from_wikidata(
             item,
@@ -1987,7 +2229,7 @@ def collate(
             enrichment=enrichment,
             unmapped_counter=item_unmapped,
         )
-        working_title = item.en_label or item.mul_label or item.ja_label
+        working_title = resolved_title or item.ja_label
         wiki_pages = item.sitelinks if item.sitelinks is not None else 0
         link = f"https://www.wikidata.org/wiki/{qid}"
 
@@ -2034,7 +2276,7 @@ def collate(
         if not is_known:
             norm_candidates = {
                 normalize_title(t)
-                for t in (item.en_label, item.mul_label, item.ja_label)
+                for t in (item.en_label, item.mul_label, item.ja_label, resolved_title)
                 if t
             }
             if norm_candidates & manual_no_qid_titles:
@@ -2149,6 +2391,9 @@ def collate(
         key=lambda r: (-int(r.get("wiki_pages") or "0"), r.get("wikidata_qid", ""))
     )
 
+    combined_timings: List[Tuple[str, float]] = list(stage_timings or ())
+    combined_timings.append(("Collate & report", max(0.0, time.monotonic() - collate_started)))
+
     report = build_report(
         final_rows=final_rows,
         todo_rows=todo_rows,
@@ -2156,7 +2401,9 @@ def collate(
         class_counts=class_counts,
         source_counts=source_counts,
         classification_source_counts=classification_source_counts,
+        title_fallback_counts=title_fallback_counts,
         unmapped_labels=unmapped_labels,
+        stage_timings=combined_timings,
         today=ref_today,
     )
     return final_rows, todo_rows, report, manual_dirty
@@ -2170,7 +2417,9 @@ def build_report(
     source_counts: Counter,
     today: dt.date,
     classification_source_counts: Optional[Dict[str, Counter]] = None,
+    title_fallback_counts: Optional[Counter] = None,
     unmapped_labels: Optional[Counter] = None,
+    stage_timings: Optional[Sequence[Tuple[str, float]]] = None,
 ) -> str:
     total = len(final_rows)
     adult_included = sum(
@@ -2289,6 +2538,39 @@ def build_report(
     else:
         lines.append("| *(none)* | - | 0 |")
 
+    lines.extend(
+        [
+            "",
+            "## Title Fallback Sources",
+            "",
+            "Fallback title resolution for Wikidata items missing both `en` and `mul` labels.",
+            "",
+            "| Source | Count |",
+            "| --- | ---: |",
+        ]
+    )
+    fb_counts = title_fallback_counts or Counter()
+    for key, label in TITLE_FALLBACK_ORDER:
+        lines.append(f"| {label} | {fb_counts.get(key, 0)} |")
+
+    lines.extend(
+        [
+            "",
+            "## Run Timing",
+            "",
+            "| Stage | Elapsed (s) |",
+            "| --- | ---: |",
+        ]
+    )
+    timings = list(stage_timings or ())
+    if timings:
+        total_elapsed = sum(elapsed for _, elapsed in timings)
+        for stage_name, elapsed in timings:
+            lines.append(f"| {stage_name} | {elapsed:.2f} |")
+        lines.append(f"| **Total** | **{total_elapsed:.2f}** |")
+    else:
+        lines.append("| *(not recorded)* | 0.00 |")
+
     lines.append("")
     return "\n".join(lines)
 
@@ -2374,8 +2656,11 @@ def run_collate(
 
     # 2. Fetch everything from Wikidata before touching any file.
     active_sparql = sparql_fn or sparql
+    stage_timings: List[Tuple[str, float]] = []
     items, class_counts, enrichment = fetch_wikidata_items(
-        active_sparql, batch_size=batch_size
+        active_sparql,
+        batch_size=batch_size,
+        stage_timings=stage_timings,
     )
 
     # 3. Collate in memory.
@@ -2386,6 +2671,7 @@ def run_collate(
         manual_rows,
         enrichment=enrichment,
         today=today,
+        stage_timings=stage_timings,
     )
 
     # 4. Enforce shrink guard before writing anything.
