@@ -29,6 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -70,6 +74,16 @@ fun ProfileScreen(
     onOpenPatchNotes: (AppReleaseNotes?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var showExplicitConfirmDialog by remember { mutableStateOf(false) }
+
+    val handleExplicitToggle: (Boolean) -> Unit = { enable ->
+        if (enable && !uiState.includeExplicitContent) {
+            showExplicitConfirmDialog = true
+        } else if (!enable && uiState.includeExplicitContent) {
+            onToggleExplicitContent(false)
+        }
+    }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -215,7 +229,7 @@ fun ProfileScreen(
                     title = stringResource(R.string.profile_settings_title)
                 )
                 EditorialSurfaceCard(
-                    onClick = { onToggleExplicitContent(!uiState.includeExplicitContent) },
+                    onClick = { handleExplicitToggle(!uiState.includeExplicitContent) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
@@ -245,7 +259,7 @@ fun ProfileScreen(
                         }
                         Switch(
                             checked = uiState.includeExplicitContent,
-                            onCheckedChange = onToggleExplicitContent,
+                            onCheckedChange = handleExplicitToggle,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                                 checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -481,6 +495,18 @@ fun ProfileScreen(
                 }
             }
         }
+    }
+
+    if (showExplicitConfirmDialog) {
+        ExplicitContentConfirmDialog(
+            onConfirm = {
+                showExplicitConfirmDialog = false
+                onToggleExplicitContent(true)
+            },
+            onDismiss = {
+                showExplicitConfirmDialog = false
+            }
+        )
     }
 }
 

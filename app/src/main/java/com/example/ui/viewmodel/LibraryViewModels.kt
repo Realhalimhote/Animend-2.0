@@ -38,6 +38,12 @@ data class WatchlistUiState(
     val tabCounts: Map<WatchlistFilterTab, Int> = emptyMap()
 )
 
+private fun WatchlistItem.isExplicitGenreItem(): Boolean =
+    anime.genres.any { genre ->
+        genre.equals("Hentai", ignoreCase = true) ||
+            genre.equals("Erotica", ignoreCase = true)
+    }
+
 class WatchlistViewModel(
     private val repository: AnimeRepository
 ) : ViewModel() {
@@ -46,8 +52,10 @@ class WatchlistViewModel(
 
     val uiState: StateFlow<WatchlistUiState> = combine(
         selectedTab,
-        repository.observeWatchlistItems()
-    ) { tab, items ->
+        repository.observeWatchlistItems(),
+        repository.userPreferences.map { it.includeExplicitContent == true }.distinctUntilChanged()
+    ) { tab, rawItems, includeExplicit ->
+        val items = if (includeExplicit) rawItems else rawItems.filterNot { it.isExplicitGenreItem() }
         val counts = mapOf(
             WatchlistFilterTab.ALL to items.size,
             WatchlistFilterTab.WATCHING to items.count { it.status == WatchStatus.WATCHING },
@@ -142,7 +150,9 @@ class ProfileViewModel(
         repository.observeWatchlistItems(),
         facetsState,
         appUpdateCoordinator?.uiState ?: fallbackAppUpdateFlow
-    ) { prefs, items, facets, appUpdate ->
+    ) { prefs, rawItems, facets, appUpdate ->
+        val includeExplicit = prefs.includeExplicitContent == true
+        val items = if (includeExplicit) rawItems else rawItems.filterNot { it.isExplicitGenreItem() }
         val watchedCount = items.count { it.status == WatchStatus.WATCHED }
         val watchingCount = items.count { it.status == WatchStatus.WATCHING }
         val plannedCount = items.count { it.status == WatchStatus.PLANNED }

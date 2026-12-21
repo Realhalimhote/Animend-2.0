@@ -16,10 +16,16 @@
     <string name="onboarding_continue">Enter AniMend</string>
 
     <string name="explicit_prompt_kicker">CONTENT PREFERENCES</string>
-    <string name="explicit_prompt_title">Would you like explicit anime recommendations?</string>
-    <string name="explicit_prompt_description">AniMend can include anime classified as Rx - Hentai or tagged Hentai/Erotica in your recommendations and discovery results. You can change this preference later in Settings.</string>
-    <string name="explicit_prompt_yes">Yes, include explicit anime.</string>
-    <string name="explicit_prompt_no">No, keep recommendations non-explicit.</string>
+    <string name="explicit_prompt_title">Adult content</string>
+    <string name="explicit_prompt_description">AniMend\'s catalogue includes some titles meant for adults only, such as hentai and erotica. They are hidden by default. You can show them if you are 18 or older (or the age of adulthood where you live) and you are comfortable seeing adult titles, including titles and descriptions that may be explicit or disturbing. You can change this any time in Profile.</string>
+    <string name="explicit_prompt_no">Keep hidden</string>
+    <string name="explicit_prompt_yes">I\'m 18+, show adult titles</string>
+
+    <string name="explicit_confirm_kicker">AGE CONFIRMATION</string>
+    <string name="explicit_confirm_title">Are you sure?</string>
+    <string name="explicit_confirm_message">Are you sure? You confirm you are 18 or older.</string>
+    <string name="explicit_confirm_cancel">Cancel</string>
+    <string name="explicit_confirm_accept">Confirm</string>
 
     <string name="home_kicker">EDITORIAL CATALOG</string>
     <string name="home_search_hint">Search titles, studios, Japanese names…</string>
@@ -56,7 +62,7 @@
     <string name="profile_stats">Archive Summary</string>
     <string name="profile_settings_title">Content Preferences</string>
     <string name="profile_explicit_title">Include explicit anime</string>
-    <string name="profile_explicit_subtitle">Allow Rx - Hentai and Hentai/Erotica titles in discovery, Home rails, and recommendations.</string>
+    <string name="profile_explicit_subtitle">Shows titles meant for adults, 18+.</string>
     <string name="profile_genres">Favourite Genres</string>
     <string name="profile_themes">Preferred Themes</string>
     <string name="profile_favourites">Favourites</string>

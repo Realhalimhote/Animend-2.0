@@ -508,10 +508,44 @@ class BackupRestoreUnitTest {
             appVersionCode = 3
         )
         val inspectedTrue = targetCoordinator.inspectBackup(exportedTrueJson.toByteArray(Charsets.UTF_8)).getOrThrow()
+        // Restoring a backup with includeExplicitContent = true must NEVER silently enable it
+        // on an unanswered device (keeps null so the age-gate disclaimer is still shown).
         targetCoordinator.restore(inspectedTrue, RestoreMode.MERGE)
-        assertEquals(true, unansweredTargetPrefs.getSnapshot().includeExplicitContent)
+        assertEquals(null, unansweredTargetPrefs.getSnapshot().includeExplicitContent)
+        targetCoordinator.restore(inspectedTrue, RestoreMode.REPLACE)
+        assertEquals(null, unansweredTargetPrefs.getSnapshot().includeExplicitContent)
 
-        // 2. Merge mode keeps existing local answered choice even if incoming differs
+        // 2. Restoring keeps an existing device choice of false even if backup specifies true
+        val optedOutTargetPrefs = createTestPreferencesManager("explicit_opted_out").apply {
+            setImportCompleted(1)
+            saveOnboardingPreferences(setOf("Drama"), emptySet())
+            setIncludeExplicitContent(false)
+        }
+        val optedOutCoordinator = BackupRestoreCoordinator(
+            watchlistStore = InMemoryTransactionalWatchlistStore(),
+            preferencesStore = optedOutTargetPrefs,
+            applicationId = "com.drxgon.animend",
+            appVersionName = "2.1.1",
+            appVersionCode = 3
+        )
+        optedOutCoordinator.restore(inspectedTrue, RestoreMode.MERGE)
+        assertEquals(false, optedOutTargetPrefs.getSnapshot().includeExplicitContent)
+        optedOutCoordinator.restore(inspectedTrue, RestoreMode.REPLACE)
+        assertEquals(false, optedOutTargetPrefs.getSnapshot().includeExplicitContent)
+
+        // 3. Restoring keeps an existing device choice of true even if backup specifies false
+        val optedInTargetPrefs = createTestPreferencesManager("explicit_opted_in").apply {
+            setImportCompleted(1)
+            saveOnboardingPreferences(setOf("Drama"), emptySet())
+            setIncludeExplicitContent(true)
+        }
+        val optedInCoordinator = BackupRestoreCoordinator(
+            watchlistStore = InMemoryTransactionalWatchlistStore(),
+            preferencesStore = optedInTargetPrefs,
+            applicationId = "com.drxgon.animend",
+            appVersionName = "2.1.1",
+            appVersionCode = 3
+        )
         val falseBackupJson = BackupCodec.encode(
             applicationId = "com.drxgon.animend",
             appVersionName = "2.1.1",
@@ -520,13 +554,11 @@ class BackupRestoreUnitTest {
             entries = listOf(WatchlistEntryEntity(1, WatchStatus.WATCHED.name, true, 10, 1000L)),
             preferences = UserPreferences(onboardingCompleted = true, includeExplicitContent = false)
         ).first
-        val inspectedFalse = targetCoordinator.inspectBackup(falseBackupJson.toByteArray(Charsets.UTF_8)).getOrThrow()
-        targetCoordinator.restore(inspectedFalse, RestoreMode.MERGE)
-        assertEquals(true, unansweredTargetPrefs.getSnapshot().includeExplicitContent)
-
-        // Replace mode overwrites local explicit preference when incoming backup specifies false
-        targetCoordinator.restore(inspectedFalse, RestoreMode.REPLACE)
-        assertEquals(false, unansweredTargetPrefs.getSnapshot().includeExplicitContent)
+        val inspectedFalse = optedInCoordinator.inspectBackup(falseBackupJson.toByteArray(Charsets.UTF_8)).getOrThrow()
+        optedInCoordinator.restore(inspectedFalse, RestoreMode.MERGE)
+        assertEquals(true, optedInTargetPrefs.getSnapshot().includeExplicitContent)
+        optedInCoordinator.restore(inspectedFalse, RestoreMode.REPLACE)
+        assertEquals(true, optedInTargetPrefs.getSnapshot().includeExplicitContent)
 
         // 3. Legacy v1 JSON without "includeExplicitContent" property passes SHA-256 validation
         val legacyEntries = listOf(BackupWatchlistEntry(1, WatchStatus.WATCHED.name, true, 9, 500L))

@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +27,21 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.ui.components.EditorialOutlinedButton
 import com.example.ui.components.EditorialPrimaryButton
@@ -266,16 +279,39 @@ fun ExplicitContentPromptScreen(
     onSelectIncludeExplicit: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showConfirmDialog by remember { mutableStateOf(false) }
+    val keepHiddenFocusRequester = remember { FocusRequester() }
+
+    BackHandler(enabled = !showConfirmDialog) {
+        onSelectIncludeExplicit(false)
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { keepHiddenFocusRequester.requestFocus() }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 24.dp),
+            .windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
+        // Outside-tap backdrop counts as "Keep hidden" without interfering with card controls.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { onSelectIncludeExplicit(false) }
+                )
+                .testTag("explicit_prompt_backdrop")
+        )
+
         EditorialSurfaceCard(
             modifier = Modifier
+                .padding(horizontal = 24.dp)
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -321,22 +357,116 @@ fun ExplicitContentPromptScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    EditorialOutlinedButton(
-                        text = stringResource(R.string.explicit_prompt_yes),
-                        onClick = { onSelectIncludeExplicit(true) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("explicit_prompt_yes_button")
-                    )
-                    EditorialOutlinedButton(
+                    EditorialPrimaryButton(
                         text = stringResource(R.string.explicit_prompt_no),
                         onClick = { onSelectIncludeExplicit(false) },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(keepHiddenFocusRequester)
+                            .focusable()
                             .testTag("explicit_prompt_no_button")
+                    )
+                    EditorialOutlinedButton(
+                        text = stringResource(R.string.explicit_prompt_yes),
+                        onClick = { showConfirmDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("explicit_prompt_yes_button")
+                    )
+                }
+            }
+        }
+    }
+
+    if (showConfirmDialog) {
+        ExplicitContentConfirmDialog(
+            onConfirm = {
+                showConfirmDialog = false
+                onSelectIncludeExplicit(true)
+            },
+            onDismiss = {
+                showConfirmDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+fun ExplicitContentConfirmDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        EditorialSurfaceCard(
+            modifier = modifier
+                .widthIn(max = 420.dp)
+                .fillMaxWidth()
+                .testTag("explicit_confirm_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Text(
+                        text = stringResource(R.string.explicit_confirm_kicker),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.explicit_confirm_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+
+                Text(
+                    text = stringResource(R.string.explicit_confirm_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                HairlineDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    EditorialOutlinedButton(
+                        text = stringResource(R.string.explicit_confirm_cancel),
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("explicit_confirm_cancel_button")
+                    )
+                    EditorialPrimaryButton(
+                        text = stringResource(R.string.explicit_confirm_accept),
+                        onClick = onConfirm,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("explicit_confirm_accept_button")
                     )
                 }
             }
         }
     }
 }
+

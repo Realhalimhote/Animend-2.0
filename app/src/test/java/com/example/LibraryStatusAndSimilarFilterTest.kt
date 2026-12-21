@@ -1681,7 +1681,7 @@ class LibraryStatusAndSimilarFilterTest {
         val afterReplacePrefs = prefs.getSnapshot()
         assertEquals(listOf("Mystery"), afterReplacePrefs.preferredGenres)
         assertEquals(listOf("Detective"), afterReplacePrefs.preferredThemes)
-        assertEquals(true, afterReplacePrefs.includeExplicitContent)
+        assertEquals(null, afterReplacePrefs.includeExplicitContent)
         assertEquals(expectedHistory, prefs.getDroppedResurfaceHistory())
     }
 }

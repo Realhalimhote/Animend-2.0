@@ -62,13 +62,26 @@ class AnimeCatalogUnitTest {
         var yourName: AnimeEntity? = null
         var cowboyBebop: AnimeEntity? = null
 
+        var adultTaggedCount = 0
         val total = csvFile!!.inputStream().use { stream ->
             AnimeCsvParser.parseStream(stream, batchSize = 2000) { batch, _ ->
                 batch.forEach { entity ->
                     assertTrue("Every row must have a non-blank title (id=${entity.animeId})", entity.title.isNotBlank())
                     assertEquals("Wikidata baseline must have null score (id=${entity.animeId})", null, entity.score)
                     assertEquals("Wikidata baseline must have null rank (id=${entity.animeId})", null, entity.rank)
-                    assertEquals("Wikidata baseline must have null rating (id=${entity.animeId})", null, entity.rating)
+                    if (entity.rating != null) {
+                        assertEquals(
+                            "Unexpected rating on Wikidata row id=${entity.animeId}",
+                            "Rx - Hentai",
+                            entity.rating
+                        )
+                        val lowerGenres = entity.genresCsv.lowercase()
+                        assertTrue(
+                            "Rx - Hentai row id=${entity.animeId} must carry Hentai or Erotica in genres",
+                            lowerGenres.split("|").any { it == "hentai" || it == "erotica" }
+                        )
+                        adultTaggedCount++
+                    }
                     assertTrue("Duplicate anime_id ${entity.animeId}", seenIds.add(entity.animeId))
                     when (entity.animeId) {
                         1000001 -> neonGenesisEvangelion = entity
@@ -80,6 +93,7 @@ class AnimeCatalogUnitTest {
         }
 
         assertTrue("Expected at least 5000 records, got $total", total >= 5000)
+        assertTrue("Expected adult titles tagged Rx - Hentai in bundled catalogue", adultTaggedCount > 0)
         assertEquals(AnimeCsvParser.ESTIMATED_TOTAL_RECORDS, total)
         assertEquals(total, seenIds.size)
         assertFalse(seenIds.contains(0))

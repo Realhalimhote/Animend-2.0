@@ -208,7 +208,8 @@ class UserPreferencesManager internal constructor(
     }
 
     /**
-     * Replace user taste preferences without ever modifying [Keys.IMPORT_VERSION] or catalog state.
+     * Replace user taste preferences without ever modifying [Keys.IMPORT_VERSION], catalog state,
+     * or the restoring device's own [Keys.INCLUDE_EXPLICIT_CONTENT] choice.
      */
     override suspend fun applyReplace(
         genres: Set<String>,
@@ -221,15 +222,15 @@ class UserPreferencesManager internal constructor(
             prefs[Keys.PREFERRED_THEMES] = themes
             val currentOnboarding = prefs[Keys.ONBOARDING_COMPLETED] ?: false
             prefs[Keys.ONBOARDING_COMPLETED] = currentOnboarding || onboardingCompleted
-            if (includeExplicitContent != null) {
-                prefs[Keys.INCLUDE_EXPLICIT_CONTENT] = includeExplicitContent
-            }
+            // Intentionally keep the restoring device's own includeExplicitContent value
+            // so restoring a backup can never silently opt a device into adult content.
         }
     }
 
     /**
      * Merge user taste preferences via sorted union (`local ∪ backup`) without ever modifying
-     * [Keys.IMPORT_VERSION] or catalog state.
+     * [Keys.IMPORT_VERSION], catalog state, or the restoring device's own
+     * [Keys.INCLUDE_EXPLICIT_CONTENT] choice.
      */
     override suspend fun applyMerge(
         genres: Set<String>,
@@ -245,9 +246,8 @@ class UserPreferencesManager internal constructor(
             prefs[Keys.PREFERRED_GENRES] = mergedGenres
             prefs[Keys.PREFERRED_THEMES] = mergedThemes
             prefs[Keys.ONBOARDING_COMPLETED] = currentOnboarding || onboardingCompleted
-            if (prefs[Keys.INCLUDE_EXPLICIT_CONTENT] == null && includeExplicitContent != null) {
-                prefs[Keys.INCLUDE_EXPLICIT_CONTENT] = includeExplicitContent
-            }
+            // Intentionally keep the restoring device's own includeExplicitContent value
+            // so restoring a backup can never silently opt a device into adult content.
         }
     }
 

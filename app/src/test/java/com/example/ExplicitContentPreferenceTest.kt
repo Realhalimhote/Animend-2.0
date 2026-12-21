@@ -34,6 +34,11 @@ import com.example.domain.model.WatchStatus
 import com.example.ui.screens.ExplicitContentPromptScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.theme.AniMendTheme
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
 import com.example.ui.viewmodel.AppGateUiState
 import com.example.ui.viewmodel.DetailsViewModel
 import com.example.ui.viewmodel.DiscoverViewModel
@@ -41,6 +46,7 @@ import com.example.ui.viewmodel.HomeViewModel
 import com.example.ui.viewmodel.MainGateViewModel
 import com.example.ui.viewmodel.ProfileUiState
 import com.example.ui.viewmodel.ProfileViewModel
+import com.example.ui.viewmodel.WatchlistViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,7 +80,7 @@ class ExplicitContentPreferenceTest {
     val tempFolder = TemporaryFolder()
 
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var context: Context
     private val openDatabases = mutableListOf<AniMendDatabase>()
@@ -460,14 +466,18 @@ class ExplicitContentPreferenceTest {
     }
 
     @Test
-    fun composeScreens_explicitPromptAndProfileSwitch_renderAndDispatchChoices() {
+    fun composeScreens_explicitPromptAndProfileSwitch_renderAndRequireConfirmDialog() {
         var selectedExplicitChoice by mutableStateOf<Boolean?>(null)
+        val recordedChoices = mutableListOf<Boolean>()
 
         composeRule.setContent {
             AniMendTheme {
                 if (selectedExplicitChoice == null) {
                     ExplicitContentPromptScreen(
-                        onSelectIncludeExplicit = { choice -> selectedExplicitChoice = choice }
+                        onSelectIncludeExplicit = { choice ->
+                            recordedChoices.add(choice)
+                            selectedExplicitChoice = choice
+                        }
                     )
                 } else {
                     ProfileScreen(
@@ -475,7 +485,10 @@ class ExplicitContentPreferenceTest {
                             stats = ProfileStats(totalWatched = 2),
                             includeExplicitContent = selectedExplicitChoice == true
                         ),
-                        onToggleExplicitContent = { choice -> selectedExplicitChoice = choice },
+                        onToggleExplicitContent = { choice ->
+                            recordedChoices.add(choice)
+                            selectedExplicitChoice = choice
+                        },
                         onToggleGenre = {},
                         onToggleTheme = {},
                         onAnimeClick = {},
@@ -485,24 +498,179 @@ class ExplicitContentPreferenceTest {
             }
         }
 
-        // Neither choice is pre-selected; clear wording and both choices are visible
+        // Exact calm copy and both buttons are visible
         composeRule.onNodeWithTag("explicit_content_prompt").assertIsDisplayed()
-        composeRule.onNodeWithText("Would you like explicit anime recommendations?").assertIsDisplayed()
-        composeRule.onNodeWithTag("explicit_prompt_yes_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("explicit_prompt_no_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Adult content").assertIsDisplayed()
+        composeRule.onNodeWithText("Keep hidden").assertIsDisplayed()
+        composeRule.onNodeWithText("I'm 18+, show adult titles").assertIsDisplayed()
 
-        // Selecting No transitions to Profile with switch OFF, then scrolling to and tapping switch turns it ON
+        // Tapping "I'm 18+, show adult titles" opens confirm dialog without enabling
+        composeRule.onNodeWithTag("explicit_prompt_yes_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("explicit_confirm_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("Are you sure? You confirm you are 18 or older.").assertIsDisplayed()
+        assertNull(selectedExplicitChoice)
+        assertTrue(recordedChoices.isEmpty())
+
+        // Cancelling the confirm dialog does NOT turn explicit content on
+        composeRule.onNodeWithTag("explicit_confirm_cancel_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("explicit_confirm_dialog").assertDoesNotExist()
+        assertNull(selectedExplicitChoice)
+        assertTrue(recordedChoices.isEmpty())
+
+        // Selecting "Keep hidden" sets false and moves to Profile screen
         composeRule.onNodeWithTag("explicit_prompt_no_button").performClick()
         composeRule.waitForIdle()
         assertEquals(false, selectedExplicitChoice)
 
+        // Profile screen displays short description line and switch OFF
         composeRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasTestTag("profile_explicit_content_switch"))
+        composeRule.onNodeWithText("Shows titles meant for adults, 18+.").assertIsDisplayed()
         composeRule.onNodeWithTag("profile_explicit_content_switch").assertIsOff()
+
+        // Turning switch ON requires the confirm dialog (cancel keeps OFF)
         composeRule.onNodeWithTag("profile_explicit_content_switch").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("explicit_confirm_dialog").assertIsDisplayed()
+        assertEquals(false, selectedExplicitChoice)
+
+        composeRule.onNodeWithTag("explicit_confirm_cancel_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_explicit_content_switch").assertIsOff()
+        assertEquals(false, selectedExplicitChoice)
+
+        // Turning switch ON + Confirm enables it
+        composeRule.onNodeWithTag("profile_explicit_content_switch").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("explicit_confirm_accept_button").performClick()
         composeRule.waitForIdle()
         assertEquals(true, selectedExplicitChoice)
         composeRule.onNodeWithTag("profile_explicit_content_switch").assertIsOn()
+
+        // Turning switch OFF applies immediately with NO dialog
+        composeRule.onNodeWithTag("profile_explicit_content_switch").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("explicit_confirm_dialog").assertDoesNotExist()
+        assertEquals(false, selectedExplicitChoice)
+        composeRule.onNodeWithTag("profile_explicit_content_switch").assertIsOff()
+    }
+
+    @Test
+    fun disclaimer_backAndOutsideTap_countAsKeepHidden_andConfirmEnables() {
+        val choices = mutableListOf<Boolean>()
+        composeRule.setContent {
+            AniMendTheme {
+                ExplicitContentPromptScreen(
+                    onSelectIncludeExplicit = { choices.add(it) }
+                )
+            }
+        }
+
+        // System Back counts as "Keep hidden"
+        composeRule.runOnIdle {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(false), choices)
+
+        // Outside-tap on backdrop counts as "Keep hidden"
+        composeRule.onNodeWithTag("explicit_prompt_backdrop").performTouchInput {
+            click(Offset(x = 4f, y = 4f))
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(false, false), choices)
+
+        // "I'm 18+" + Confirm dispatches true
+        composeRule.onNodeWithTag("explicit_prompt_yes_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("explicit_confirm_accept_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(false, false, true), choices)
+    }
+
+    @Test
+    fun skipOnboarding_stillShowsDisclaimer_andNeverTurnsExplicitOn() = runBlocking {
+        val db = createInMemoryDb()
+        val catalog = buildCatalogBatch(5_005) + listOf(
+            animeEntity(
+                id = 9801,
+                title = "Explicit Probe",
+                genres = listOf("Hentai"),
+                rating = "Rx - Hentai",
+                popularity = 1,
+                score = 8.0,
+                scoredBy = 1000,
+                year = 2024
+            )
+        )
+        catalog.chunked(2000).forEach { chunk -> db.animeDao().insertBatchRaw(chunk) }
+
+        val prefsFile = tempFolder.newFile("skip_onboarding_explicit.preferences_pb")
+        val (repo, prefs) = createRepository(db, prefsFile)
+        prefs.setImportCompleted(AnimeRepository.CURRENT_IMPORT_VERSION)
+
+        val gateVm = managedViewModel("skip_1") { MainGateViewModel(repo) }
+        val onboarding = awaitUiState(gateVm.uiState) { it is AppGateUiState.Onboarding } as AppGateUiState.Onboarding
+        assertFalse("Hentai" in onboarding.availableGenres)
+        assertFalse("Erotica" in onboarding.availableGenres)
+
+        // Skip onboarding must leave includeExplicitContent null and land on disclaimer
+        gateVm.skipOnboarding()
+        val prompt = awaitUiState(gateVm.uiState) { it is AppGateUiState.ExplicitContentPrompt }
+        assertEquals(AppGateUiState.ExplicitContentPrompt, prompt)
+        assertNull(prefs.getSnapshot().includeExplicitContent)
+        assertFalse(repo.getCurrentIncludeExplicitContent())
+
+        // Keeping hidden persists false and never reappears on next launch
+        gateVm.setIncludeExplicitContent(false)
+        assertEquals(AppGateUiState.Ready, awaitUiState(gateVm.uiState) { it == AppGateUiState.Ready })
+        assertEquals(false, prefs.getSnapshot().includeExplicitContent)
+
+        val relaunched = managedViewModel("skip_2") { MainGateViewModel(repo) }
+        assertEquals(AppGateUiState.Ready, awaitUiState(relaunched.uiState) { it == AppGateUiState.Ready })
+    }
+
+    @Test
+    fun watchlistAndProfile_hideAdultItemsWhenOff_withoutDeletingThem() = runBlocking {
+        val db = createInMemoryDb()
+        db.animeDao().insertBatch(buildExplicitFilteringCatalog())
+        db.watchlistDao().upsertEntries(
+            listOf(
+                WatchlistEntryEntity(100, WatchStatus.WATCHED.name, isFavourite = true, userRating = 9, updatedAt = 1000L),
+                WatchlistEntryEntity(9101, WatchStatus.WATCHING.name, isFavourite = true, userRating = 8, updatedAt = 2000L),
+                WatchlistEntryEntity(9102, WatchStatus.PLANNED.name, isFavourite = false, userRating = 7, updatedAt = 3000L)
+            )
+        )
+
+        val prefsFile = tempFolder.newFile("watchlist_hide_explicit.preferences_pb")
+        val (repo, prefs) = createRepository(db, prefsFile)
+        prefs.setImportCompleted(AnimeRepository.CURRENT_IMPORT_VERSION)
+        prefs.setIncludeExplicitContent(false)
+
+        val watchlistVm = managedViewModel("wl_hide") { WatchlistViewModel(repo) }
+        val profileVm = managedViewModel("pf_hide") { ProfileViewModel(repo) }
+
+        val hiddenWl = awaitUiState(watchlistVm.uiState) { it.allItems.isNotEmpty() }
+        assertEquals(listOf(100), hiddenWl.allItems.map { it.anime.animeId })
+        assertEquals(1, hiddenWl.tabCounts[com.example.ui.viewmodel.WatchlistFilterTab.ALL])
+
+        val hiddenPf = awaitUiState(profileVm.uiState) { it.stats.totalWatchlist > 0 }
+        assertEquals(1, hiddenPf.stats.totalWatchlist)
+        assertEquals(listOf(100), hiddenPf.favouriteAnime.map { it.anime.animeId })
+        assertEquals(listOf(100), hiddenPf.ratedAnime.map { it.anime.animeId })
+
+        // Entries remain intact in Room storage
+        assertEquals(3, db.watchlistDao().getAllEntriesSnapshot().size)
+
+        // Turning explicit ON reveals them again
+        prefs.setIncludeExplicitContent(true)
+        val shownWl = awaitUiState(watchlistVm.uiState) { it.allItems.size == 3 }
+        assertEquals(setOf(100, 9101, 9102), shownWl.allItems.map { it.anime.animeId }.toSet())
+        val shownPf = awaitUiState(profileVm.uiState) { it.stats.totalWatchlist == 3 }
+        assertEquals(2, shownPf.favouriteAnime.size)
+        assertEquals(3, shownPf.ratedAnime.size)
     }
 
     private fun buildCatalogBatch(count: Int): List<AnimeEntity> {
