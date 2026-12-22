@@ -23,6 +23,7 @@ import datetime as dt
 import email.utils
 import hashlib
 import json
+import logging
 import os
 import re
 import sys
@@ -35,6 +36,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+
+logger = logging.getLogger(__name__)
 
 SPARQL_ENDPOINT = "https://query.wikidata.org/sparql"
 DEFAULT_USER_AGENT = (
@@ -50,6 +53,71 @@ FULL_REFRESH_MAX_AGE_DAYS = 28
 MODIFIED_OVERLAP_DAYS = 3
 POPULARITY_STABILITY_THRESHOLD = 100
 VALID_MODES: Tuple[str, ...] = ("auto", "incremental", "full")
+
+# Part L: cross-reference admission (report-only while False).
+XREF_ADMISSION_ENABLED = False
+EXCLUDE_FILENAME = "exclude.csv"
+EXCLUDE_COLUMNS: List[str] = ["wikidata_qid", "reason"]
+
+XREF_PROPERTY_LABELS: Dict[str, str] = {
+    "mal": "MyAnimeList anime ID",
+    "anilist": "AniList anime ID",
+    "anidb": "AniDB anime ID",
+    "ann": "Anime News Network anime ID",
+    "kitsu": "Kitsu anime ID",
+}
+XREF_EXCLUDED_CLASS_TERMS: Tuple[str, ...] = (
+    "music video",
+    "song",
+    "single",
+    "album",
+    "advertisement",
+    "commercial",
+    "promotional",
+    "trailer",
+    "video game",
+    "musical group",
+    "band",
+    "fan film",
+    "amateur",
+)
+XREF_SERIES_LABEL_TERMS: Tuple[str, ...] = (
+    "series",
+    "season",
+    "broadcast",
+    "tv show",
+    "television show",
+    "television program",
+)
+XREF_FILM_LABEL_TERMS: Tuple[str, ...] = (
+    "film",
+    "movie",
+    "theatrical",
+    "feature",
+)
+
+# Part J: image coverage (report-only; never written to animend_catalogue.csv).
+COMMONS_API_ENDPOINT = "https://commons.wikimedia.org/w/api.php"
+COMMONS_BATCH_SIZE = 50
+COMMONS_RATE_LIMIT_SECONDS = 0.2
+IMAGE_PROPERTIES: Tuple[Tuple[str, str], ...] = (
+    ("P3383", "Film poster"),
+    ("P154", "Logo"),
+    ("P18", "Image"),
+)
+LICENCE_GROUPS: Tuple[str, ...] = (
+    "CC0/public domain",
+    "CC BY",
+    "CC BY-SA",
+    "NC/ND",
+    "unknown",
+)
+ACCEPTABLE_LICENCE_GROUPS: Set[str] = {
+    "CC0/public domain",
+    "CC BY",
+    "CC BY-SA",
+}
+IMAGE_COVERAGE_EXAMPLES_LIMIT = 20
 
 OUTPUT_COLUMNS: List[str] = [
     "anime_id",
@@ -985,11 +1053,32 @@ def fetch_modified_dates(
     return result
 
 
+PID_RE = re.compile(r"^P\d+$")
+
+
 def _extract_qid(uri: str) -> str:
     if not uri:
         return ""
     part = uri.rsplit("/", 1)[-1].strip()
     return part if QID_RE.match(part) else ""
+
+
+def _extract_pid(uri: str) -> str:
+    if not uri:
+        return ""
+    part = uri.rsplit("/", 1)[-1].strip()
+    return part if PID_RE.match(part) else ""
+
+
+def _strip_html(text: str) -> str:
+    if not text:
+        return ""
+    cleaned = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _md_cell(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").replace("|", "\\|")).strip()
 
 
 def _parse_wikidata_date(raw: str, precision_raw: str) -> Optional[WikidataDate]:
@@ -1431,6 +1520,569 @@ def fetch_wikidata_items(
         stage_timings=stage_timings,
     )
     return items, class_counts, enrichment
+
+
+def build_xref_property_lookup_query() -> str:
+    """Look up Part L external-ID properties by their English labels at run time."""
+    label_literals = " ".join(f'"{label}"@en' for label in XREF_PROPERTY_LABELS.values())
+    return (
+        "SELECT DISTINCT ?prop ?propLabel WHERE {\n"
+        "  {\n"
+        f"    VALUES ?propLabel {{ {label_literals} }}\n"
+        "    ?prop a wikibase:Property ;\n"
+        "          rdfs:label ?propLabel .\n"
+        "  }\n"
+        "  UNION\n"
+        "  {\n"
+        "    BIND(wd:P4086 AS ?prop)\n"
+        "    ?prop rdfs:label ?propLabel .\n"
+        '    FILTER(LANG(?propLabel) = "en")\n'
+        "  }\n"
+        "}"
+    )
+
+
+def resolve_xref_properties(
+    sparql_fn: Callable[[str], Dict[str, Any]],
+) -> Dict[str, Tuple[str, str]]:
+    """Resolve external-ID property IDs by English label, warning on any mismatch."""
+    data = sparql_fn(build_xref_property_lookup_query())
+    expected_by_lower = {
+        label.lower(): (key, label) for key, label in XREF_PROPERTY_LABELS.items()
+    }
+    matches_by_key: Dict[str, List[Tuple[str, str]]] = {
+        key: [] for key in XREF_PROPERTY_LABELS
+    }
+    p4086_labels: Set[str] = set()
+
+    for row in data.get("results", {}).get("bindings", []):
+        pid = _extract_pid(_binding_value(row, "prop"))
+        label = _binding_value(row, "propLabel").strip()
+        if not pid or not label:
+            continue
+        if pid == "P4086":
+            p4086_labels.add(label)
+            if label.lower() != XREF_PROPERTY_LABELS["mal"].lower():
+                logger.warning(
+                    "Wikidata property P4086 English label mismatch: expected %r, got %r.",
+                    XREF_PROPERTY_LABELS["mal"],
+                    label,
+                )
+        matched = expected_by_lower.get(label.lower())
+        if matched is None:
+            continue
+        key, _expected_label = matched
+        pair = (pid, label)
+        if pair not in matches_by_key[key]:
+            matches_by_key[key].append(pair)
+
+    resolved: Dict[str, Tuple[str, str]] = {}
+    for key, expected_label in XREF_PROPERTY_LABELS.items():
+        candidates = sorted(matches_by_key[key], key=lambda p: int(p[0][1:]))
+        if not candidates:
+            logger.warning(
+                "Could not resolve Wikidata property for %r by English label.",
+                expected_label,
+            )
+            continue
+        if len(candidates) > 1:
+            logger.warning(
+                "Multiple Wikidata properties matched English label %r: %s; using %s.",
+                expected_label,
+                ", ".join(pid for pid, _ in candidates),
+                candidates[0][0],
+            )
+        pid, actual_label = candidates[0]
+        if actual_label != expected_label:
+            logger.warning(
+                "Wikidata property %s label casing mismatch: expected %r, got %r.",
+                pid,
+                expected_label,
+                actual_label,
+            )
+        resolved[key] = (pid, actual_label)
+
+    if p4086_labels and "mal" in resolved and resolved["mal"][0] != "P4086":
+        logger.warning(
+            "Resolved %r to %s instead of P4086 (P4086 labels: %s).",
+            XREF_PROPERTY_LABELS["mal"],
+            resolved["mal"][0],
+            ", ".join(sorted(p4086_labels)),
+        )
+    return resolved
+
+
+def build_xref_candidates_query(qids: Sequence[str], pids: Sequence[str]) -> str:
+    """Fetch external-ID statements (for resolved PIDs) and all P31 class labels."""
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    valid_pids = [pid for pid in pids if PID_RE.match(pid)]
+    union_parts: List[str] = [
+        "  {\n"
+        "    ?item wdt:P31 ?cls .\n"
+        "    ?cls rdfs:label ?val .\n"
+        '    FILTER(LANG(?val) IN ("en", "mul"))\n'
+        '    BIND("class_label" AS ?kind)\n'
+        '    BIND(STR(?cls) AS ?prop)\n'
+        "  }"
+    ]
+    if valid_pids:
+        prop_values = " ".join(f"wdt:{pid}" for pid in valid_pids)
+        union_parts.append(
+            "  {\n"
+            f"    VALUES ?pred {{ {prop_values} }}\n"
+            "    ?item ?pred ?val .\n"
+            '    BIND("ext_id" AS ?kind)\n'
+            "    BIND(STR(?pred) AS ?prop)\n"
+            "  }"
+        )
+    body = "\n  UNION\n".join(union_parts)
+    return (
+        "SELECT DISTINCT ?item ?kind ?prop ?val WHERE {\n"
+        f"  VALUES ?item {{ {values} }}\n"
+        f"{body}\n"
+        "}"
+    )
+
+
+def infer_xref_type(
+    instance_of: Sequence[Tuple[str, str]],
+    durations_min: Sequence[float],
+) -> str:
+    """Infer anime type for a Part L candidate; returns '' if unclear."""
+    mapped = map_type(instance_of)
+    if mapped in VALID_TYPES:
+        return mapped
+
+    rounded: Set[int] = set()
+    for val in durations_min:
+        if val > 0:
+            rounded.add(round(val))
+    if len(rounded) == 1:
+        minutes = next(iter(rounded))
+        if 0 < minutes < 30:
+            return "Special"
+
+    labels_low = [lbl.strip().lower() for _qid, lbl in instance_of if lbl and lbl.strip()]
+    series_like = any(
+        any(term in lbl for term in XREF_SERIES_LABEL_TERMS) for lbl in labels_low
+    )
+    film_like = any(
+        any(term in lbl for term in XREF_FILM_LABEL_TERMS) for lbl in labels_low
+    )
+    if series_like and not film_like:
+        return "TV"
+    if film_like and not series_like:
+        return "Movie"
+    return ""
+
+
+def evaluate_xref_candidate(
+    qid: str,
+    title: str,
+    external_ids: Dict[str, str],
+    class_labels: Sequence[str],
+    instance_of: Sequence[Tuple[str, str]],
+    durations_min: Sequence[float],
+    excluded_qids: Set[str],
+    admission_enabled: bool = False,
+) -> Dict[str, Any]:
+    """Evaluate a single unrecognised_format candidate against Part L rules."""
+    present_ids = {k: v for k, v in external_ids.items() if v and v.strip()}
+    dedup_labels: List[str] = []
+    seen_labels_low: Set[str] = set()
+    for lbl in class_labels:
+        clean = lbl.strip()
+        if clean and clean.lower() not in seen_labels_low:
+            dedup_labels.append(clean)
+            seen_labels_low.add(clean.lower())
+    for _cls_qid, lbl in instance_of:
+        clean = lbl.strip()
+        if clean and clean.lower() not in seen_labels_low:
+            dedup_labels.append(clean)
+            seen_labels_low.add(clean.lower())
+
+    inferred_type = infer_xref_type(instance_of, durations_min)
+    matched_banned: List[str] = []
+    for lbl in dedup_labels:
+        low = lbl.lower()
+        for term in XREF_EXCLUDED_CLASS_TERMS:
+            if term in low and term not in matched_banned:
+                matched_banned.append(term)
+
+    has_anim = any("anim" in lbl.lower() for lbl in dedup_labels)
+
+    if qid in excluded_qids:
+        outcome = "excluded"
+        admit = False
+    elif len(present_ids) < 2:
+        outcome = "rule_a"
+        admit = False
+    elif not has_anim:
+        outcome = "rule_b"
+        admit = False
+    elif matched_banned:
+        outcome = "rule_c"
+        admit = False
+    elif inferred_type not in VALID_TYPES:
+        outcome = "unclear_type"
+        admit = False
+    else:
+        outcome = "admitted" if admission_enabled else "would_admit"
+        admit = True
+
+    return {
+        "qid": qid,
+        "title": title,
+        "external_ids": present_ids,
+        "class_labels": dedup_labels,
+        "inferred_type": inferred_type,
+        "matched_banned": matched_banned,
+        "outcome": outcome,
+        "qualifies": admit,
+    }
+
+
+def fetch_xref_evaluations(
+    candidates: Sequence[Tuple[str, str]],
+    items: Dict[str, WikidataItem],
+    sparql_fn: Callable[[str], Dict[str, Any]],
+    excluded_qids: Set[str],
+    batch_size: int = BATCH_SIZE,
+    admission_enabled: bool = False,
+) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
+    """Fetch external-ID statements + P31 labels and evaluate Part L candidates."""
+    if not candidates:
+        return [], {}
+
+    resolved_props = resolve_xref_properties(sparql_fn)
+    pid_to_key: Dict[str, str] = {pid: key for key, (pid, _lbl) in resolved_props.items()}
+    pids = list(pid_to_key.keys())
+
+    sorted_candidates = sorted(candidates, key=lambda pair: int(pair[0][1:]))
+    candidate_qids = [qid for qid, _title in sorted_candidates]
+    ext_ids_by_qid: Dict[str, Dict[str, str]] = {qid: {} for qid in candidate_qids}
+    class_pairs_by_qid: Dict[str, List[Tuple[str, str]]] = {
+        qid: list(items[qid].instance_of) if qid in items else [] for qid in candidate_qids
+    }
+    class_labels_by_qid: Dict[str, List[str]] = {
+        qid: [lbl for _cid, lbl in class_pairs_by_qid[qid] if lbl] for qid in candidate_qids
+    }
+
+    for start in range(0, len(candidate_qids), batch_size):
+        batch = candidate_qids[start : start + batch_size]
+        data = sparql_fn(build_xref_candidates_query(batch, pids))
+        for row in data.get("results", {}).get("bindings", []):
+            qid = _extract_qid(_binding_value(row, "item"))
+            if qid not in ext_ids_by_qid:
+                continue
+            kind = _binding_value(row, "kind").strip()
+            prop_uri = _binding_value(row, "prop").strip()
+            val = _binding_value(row, "val").strip()
+            if not val:
+                continue
+            if kind == "ext_id":
+                pid = _extract_pid(prop_uri)
+                key = pid_to_key.get(pid)
+                if key and key not in ext_ids_by_qid[qid]:
+                    ext_ids_by_qid[qid][key] = val
+            elif kind == "class_label":
+                cls_qid = _extract_qid(prop_uri)
+                pair = (cls_qid, val)
+                if pair not in class_pairs_by_qid[qid]:
+                    class_pairs_by_qid[qid].append(pair)
+                if val not in class_labels_by_qid[qid]:
+                    class_labels_by_qid[qid].append(val)
+
+    evaluations: List[Dict[str, Any]] = []
+    for qid, title in sorted_candidates:
+        item = items.get(qid)
+        durations = item.durations_min if item is not None else ()
+        evaluations.append(
+            evaluate_xref_candidate(
+                qid=qid,
+                title=title,
+                external_ids=ext_ids_by_qid[qid],
+                class_labels=class_labels_by_qid[qid],
+                instance_of=class_pairs_by_qid[qid],
+                durations_min=durations,
+                excluded_qids=excluded_qids,
+                admission_enabled=admission_enabled,
+            )
+        )
+    return evaluations, {k: v[0] for k, v in resolved_props.items()}
+
+
+def build_image_statements_query(qids: Sequence[str]) -> str:
+    """Fetch P3383 (film poster), P154 (logo), and P18 (image) statements."""
+    values = " ".join(f"wd:{qid}" for qid in qids)
+    prop_values = " ".join(f"wdt:{pid}" for pid, _label in IMAGE_PROPERTIES)
+    return (
+        "SELECT DISTINCT ?item ?prop ?file WHERE {\n"
+        f"  VALUES ?item {{ {values} }}\n"
+        f"  VALUES ?pred {{ {prop_values} }}\n"
+        "  ?item ?pred ?file .\n"
+        "  BIND(STR(?pred) AS ?prop)\n"
+        "}"
+    )
+
+
+def _commons_filename_from_value(raw_val: str) -> str:
+    val = (raw_val or "").strip()
+    if not val:
+        return ""
+    if "Special:FilePath/" in val:
+        val = val.split("Special:FilePath/", 1)[1]
+        val = urllib.parse.unquote(val)
+    elif val.startswith("http://commons.wikimedia.org/wiki/File:") or val.startswith(
+        "https://commons.wikimedia.org/wiki/File:"
+    ):
+        val = val.split("/wiki/File:", 1)[1]
+        val = urllib.parse.unquote(val)
+    if val.lower().startswith("file:"):
+        val = val[5:]
+    return val.replace("_", " ").strip()
+
+
+def classify_commons_licence(license_short_name: str) -> str:
+    """Classify a Wikimedia Commons LicenseShortName into Part J licence groups."""
+    raw = (license_short_name or "").strip().lower()
+    if not raw:
+        return "unknown"
+    norm = re.sub(r"\s+", " ", raw)
+
+    # CC0 / Public domain
+    if (
+        "cc0" in norm
+        or "cc-0" in norm
+        or "public domain" in norm
+        or "no known copyright" in norm
+        or norm.startswith("pd-")
+        or norm == "pdm"
+        or re.search(r"\bpd\b", norm)
+    ):
+        return "CC0/public domain"
+
+    # Check NC/ND before CC BY / CC BY-SA so e.g. CC BY-NC-SA classifies as NC/ND.
+    if (
+        "noncommercial" in norm
+        or "non-commercial" in norm
+        or "noderivs" in norm
+        or "no-deriv" in norm
+        or re.search(r"(?:^|[\s\-_/])nc(?:$|[\s\-_/])", norm)
+        or re.search(r"(?:^|[\s\-_/])nd(?:$|[\s\-_/])", norm)
+    ):
+        return "NC/ND"
+
+    if (
+        "cc by-sa" in norm
+        or "cc-by-sa" in norm
+        or "cc by sa" in norm
+        or "attribution-sharealike" in norm
+        or "attribution sharealike" in norm
+    ):
+        return "CC BY-SA"
+
+    if (
+        "cc by" in norm
+        or "cc-by" in norm
+        or re.search(r"\bcc\s+by\b", norm)
+        or "creative commons attribution" in norm
+    ):
+        return "CC BY"
+
+    return "unknown"
+
+
+def fetch_commons_image_info(
+    filenames: Sequence[str],
+    *,
+    user_agent: str = DEFAULT_USER_AGENT,
+    timeout: int = 30,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    rate_limit_seconds: float = COMMONS_RATE_LIMIT_SECONDS,
+    opener: Optional[Callable[..., Any]] = None,
+) -> Dict[str, Dict[str, str]]:
+    """Query Wikimedia Commons API in batches of 50 for image extmetadata."""
+    unique_files: List[str] = []
+    seen: Set[str] = set()
+    for name in filenames:
+        clean = _commons_filename_from_value(name)
+        if clean and clean not in seen:
+            unique_files.append(clean)
+            seen.add(clean)
+    if not unique_files:
+        return {}
+
+    open_fn = opener or urllib.request.urlopen
+    result: Dict[str, Dict[str, str]] = {}
+
+    for batch_idx, start in enumerate(range(0, len(unique_files), COMMONS_BATCH_SIZE)):
+        if batch_idx > 0 and rate_limit_seconds > 0:
+            sleep_fn(rate_limit_seconds)
+        batch = unique_files[start : start + COMMONS_BATCH_SIZE]
+        titles_param = "|".join(f"File:{name}" for name in batch)
+        query_str = urllib.parse.urlencode(
+            {
+                "action": "query",
+                "prop": "imageinfo",
+                "iiprop": "extmetadata",
+                "format": "json",
+                "titles": titles_param,
+            }
+        )
+        req = urllib.request.Request(
+            f"{COMMONS_API_ENDPOINT}?{query_str}",
+            headers={
+                "Accept": "application/json",
+                "User-Agent": user_agent,
+            },
+            method="GET",
+        )
+        try:
+            with open_fn(req, timeout=timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+            logger.warning(
+                "Wikimedia Commons API batch %d failed (%d files): %s",
+                batch_idx + 1,
+                len(batch),
+                exc,
+            )
+            continue
+
+        query_obj = payload.get("query", {}) or {}
+        norm_map: Dict[str, str] = {}
+        for item in query_obj.get("normalized", []) or []:
+            src = item.get("from", "")
+            dst = item.get("to", "")
+            if src and dst:
+                norm_map[dst] = src
+
+        pages = query_obj.get("pages", {}) or {}
+        for page in pages.values():
+            title = str(page.get("title", "")).strip()
+            if not title:
+                continue
+            imageinfo = page.get("imageinfo") or []
+            extmeta = imageinfo[0].get("extmetadata", {}) if imageinfo else {}
+            lic = _strip_html(str((extmeta.get("LicenseShortName") or {}).get("value", "")))
+            author = _strip_html(str((extmeta.get("Artist") or {}).get("value", "")))
+            credit = _strip_html(str((extmeta.get("Credit") or {}).get("value", "")))
+            meta = {
+                "licence": lic,
+                "author": author,
+                "credit": credit,
+            }
+            canonical = _commons_filename_from_value(title)
+            if canonical:
+                result[canonical] = meta
+            if title in norm_map:
+                orig = _commons_filename_from_value(norm_map[title])
+                if orig:
+                    result[orig] = meta
+
+    return result
+
+
+def collect_image_coverage(
+    included_items: Sequence[Tuple[str, str]],
+    sparql_fn: Callable[[str], Dict[str, Any]],
+    *,
+    commons_fn: Optional[Callable[[Sequence[str]], Dict[str, Dict[str, str]]]] = None,
+    batch_size: int = BATCH_SIZE,
+) -> Dict[str, Any]:
+    """Collect report-only image coverage stats for included (qid, title) pairs."""
+    sorted_pairs = sorted(
+        [(qid, title) for qid, title in included_items if QID_RE.match(qid)],
+        key=lambda p: int(p[0][1:]),
+    )
+    valid_pids = {pid for pid, _label in IMAGE_PROPERTIES}
+    prop_counts: Dict[str, int] = {pid: 0 for pid, _label in IMAGE_PROPERTIES}
+    licence_counts: Dict[str, int] = {grp: 0 for grp in LICENCE_GROUPS}
+
+    if not sorted_pairs:
+        return {
+            "property_counts": prop_counts,
+            "licence_counts": licence_counts,
+            "acceptable_titles": 0,
+            "examples": [],
+            "total_files": 0,
+        }
+
+    title_by_qid = {qid: title for qid, title in sorted_pairs}
+    qids = [qid for qid, _title in sorted_pairs]
+    files_by_qid: Dict[str, Dict[str, List[str]]] = {
+        qid: {pid: [] for pid, _label in IMAGE_PROPERTIES} for qid in qids
+    }
+    all_filenames: List[str] = []
+    seen_filenames: Set[str] = set()
+
+    for start in range(0, len(qids), batch_size):
+        batch = qids[start : start + batch_size]
+        data = sparql_fn(build_image_statements_query(batch))
+        for row in data.get("results", {}).get("bindings", []):
+            qid = _extract_qid(_binding_value(row, "item"))
+            pid = _extract_pid(_binding_value(row, "prop"))
+            filename = _commons_filename_from_value(_binding_value(row, "file"))
+            if qid not in files_by_qid or pid not in valid_pids or not filename:
+                continue
+            if filename not in files_by_qid[qid][pid]:
+                files_by_qid[qid][pid].append(filename)
+            if filename not in seen_filenames:
+                all_filenames.append(filename)
+                seen_filenames.add(filename)
+
+    for qid in qids:
+        for pid, _label in IMAGE_PROPERTIES:
+            if files_by_qid[qid][pid]:
+                prop_counts[pid] += 1
+
+    commons_meta: Dict[str, Dict[str, str]] = {}
+    if all_filenames and commons_fn is not None:
+        raw_meta = commons_fn(all_filenames) or {}
+        for k, v in raw_meta.items():
+            clean_k = _commons_filename_from_value(k)
+            if clean_k and isinstance(v, dict):
+                commons_meta[clean_k] = v
+
+    acceptable_titles = 0
+    examples: List[Dict[str, str]] = []
+    for filename in all_filenames:
+        meta = commons_meta.get(filename, {})
+        grp = classify_commons_licence(str(meta.get("licence", "")))
+        licence_counts[grp] += 1
+
+    for qid in qids:
+        has_acceptable = False
+        chosen_example: Optional[Dict[str, str]] = None
+        for pid, _label in IMAGE_PROPERTIES:
+            for filename in files_by_qid[qid][pid]:
+                meta = commons_meta.get(filename, {})
+                lic_raw = str(meta.get("licence", "")).strip()
+                grp = classify_commons_licence(lic_raw)
+                if grp in ACCEPTABLE_LICENCE_GROUPS:
+                    has_acceptable = True
+                if chosen_example is None:
+                    chosen_example = {
+                        "qid": qid,
+                        "title": title_by_qid.get(qid, ""),
+                        "property": pid,
+                        "filename": filename,
+                        "licence": lic_raw or "unknown",
+                        "licence_group": grp,
+                    }
+        if has_acceptable:
+            acceptable_titles += 1
+        if chosen_example is not None and len(examples) < IMAGE_COVERAGE_EXAMPLES_LIMIT:
+            examples.append(chosen_example)
+
+    return {
+        "property_counts": prop_counts,
+        "licence_counts": licence_counts,
+        "acceptable_titles": acceptable_titles,
+        "examples": examples,
+        "total_files": len(all_filenames),
+    }
 
 
 def map_type(instance_of: Sequence[Tuple[str, str]]) -> str:
@@ -2040,6 +2692,45 @@ def load_id_registry(path: Path) -> IdRegistry:
     return registry
 
 
+def load_exclude_csv(path: Path) -> Tuple[Dict[str, str], bool]:
+    """Load and validate catalogue/exclude.csv (wikidata_qid, reason).
+
+    Returns ``(excluded_map, created_starter)``.
+    """
+    if not path.exists():
+        return {}, True
+
+    with path.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header is None:
+            return {}, True
+        normalized_header = [col.strip().lstrip("\ufeff") for col in header]
+        if normalized_header != EXCLUDE_COLUMNS:
+            raise CollationError(
+                f"Invalid header in {path}: expected {EXCLUDE_COLUMNS}, "
+                f"got {normalized_header}."
+            )
+        excluded: Dict[str, str] = {}
+        for line_num, row in enumerate(reader, start=2):
+            if not row or all(not cell.strip() for cell in row):
+                continue
+            if len(row) > len(EXCLUDE_COLUMNS):
+                raise CollationError(
+                    f"Malformed row {line_num} in {path}: expected "
+                    f"{len(EXCLUDE_COLUMNS)} cells, got {len(row)}."
+                )
+            qid = row[0].strip()
+            reason = row[1].strip() if len(row) > 1 else ""
+            if not QID_RE.match(qid):
+                raise CollationError(
+                    f"Invalid wikidata_qid {qid!r} on line {line_num} of {path}."
+                )
+            if qid not in excluded:
+                excluded[qid] = reason
+    return excluded, False
+
+
 def load_manual_csv(
     path: Path, registry: IdRegistry
 ) -> Tuple[List[ManualRow], bool, List[str]]:
@@ -2571,12 +3262,23 @@ def collate(
     carried_todo_rows: Optional[Sequence[Dict[str, str]]] = None,
     mode_used: str = "full",
     mode_reason: str = "",
+    status_rechecked_count: int = 0,
+    excluded_qids: Optional[Set[str]] = None,
+    xref_admission_enabled: bool = False,
+    xref_evals: Optional[Sequence[Dict[str, Any]]] = None,
+    image_coverage: Optional[Dict[str, Any]] = None,
+    report_context_out: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]], str, bool]:
     """Assemble final catalogue rows, todo rows, report markdown, and manual_dirty."""
     collate_started = time.monotonic()
     ref_today = today or dt.datetime.now(dt.timezone.utc).date()
     prev_map = prev_rows_by_id or {}
     keep_unchanged_qids = unchanged_qids or set()
+    excluded_set = set(excluded_qids or ())
+    excluded_seen: Set[str] = set()
+    xref_by_qid: Dict[str, Dict[str, Any]] = {
+        str(ev["qid"]): ev for ev in (xref_evals or ())
+    }
 
     manual_by_qid: Dict[str, ManualRow] = {}
     manual_by_id: Dict[int, ManualRow] = {}
@@ -2608,7 +3310,11 @@ def collate(
     included_ids: Set[int] = set()
     included_qids: Set[str] = set()
     preserved_ids: Set[int] = set()
-    todo_rows: List[Dict[str, str]] = list(carried_todo_rows or ())
+    todo_rows: List[Dict[str, str]] = [
+        t_row
+        for t_row in (carried_todo_rows or ())
+        if t_row.get("wikidata_qid", "") not in excluded_set
+    ]
     held_back_counts: Counter = Counter()
     for t_row in todo_rows:
         reason_existing = t_row.get("reason", "").strip()
@@ -2624,6 +3330,9 @@ def collate(
 
     # Include unchanged titles verbatim from previous catalogue (incremental mode).
     for qid in sorted(keep_unchanged_qids, key=lambda q: int(q[1:])):
+        if qid in excluded_set:
+            excluded_seen.add(qid)
+            continue
         entry = registry.by_qid.get(qid)
         if entry is None:
             continue
@@ -2640,6 +3349,9 @@ def collate(
     # Process Wikidata items deterministically.
     for qid in sorted(items.keys(), key=lambda q: int(q[1:])):
         if qid in included_qids:
+            continue
+        if qid in excluded_set:
+            excluded_seen.add(qid)
             continue
         item = items[qid]
         manual = manual_by_qid.get(qid)
@@ -2686,18 +3398,51 @@ def collate(
             continue
 
         if effective_row.get("type", "").strip() not in VALID_TYPES:
-            reason = "unrecognised_format"
-            todo_rows.append(
-                {
-                    "wikidata_qid": qid,
-                    "working_title": effective_row.get("title") or working_title,
-                    "reason": reason,
-                    "wiki_pages": str(wiki_pages),
-                    "link": link,
-                }
-            )
-            held_back_counts[reason] += 1
-            continue
+            xref_ev = xref_by_qid.get(qid)
+            if (
+                xref_admission_enabled
+                and xref_ev is not None
+                and xref_ev.get("qualifies")
+                and qid not in excluded_set
+            ):
+                inferred_type = str(xref_ev.get("inferred_type", "")).strip()
+                if inferred_type in VALID_TYPES:
+                    effective_row["type"] = inferred_type
+                    if not effective_row.get("duration", "").strip():
+                        effective_row["duration"] = map_duration(
+                            item.durations_min, inferred_type
+                        )
+                    earliest_start = _pick_earliest_start(item)
+                    if (
+                        earliest_start is not None
+                        and earliest_start.precision >= 10
+                        and inferred_type in ("TV", "ONA")
+                        and not effective_row.get("season", "").strip()
+                    ):
+                        effective_row["season"] = _month_to_season(earliest_start.month)
+                    if not (manual and manual.values.get("status", "")):
+                        effective_row["status"] = derive_status(
+                            item, inferred_type, earliest_start, ref_today
+                        )
+                    if apply_adult_tags(effective_row, adult_labels) or is_adult:
+                        if not effective_row.get("rating", "").strip():
+                            effective_row["rating"] = "Rx - Hentai"
+                    if not (manual and manual.values.get("synopsis", "")):
+                        effective_row["synopsis"] = generate_synopsis(effective_row)
+                    source_counts["xref_admitted"] += 1
+            if effective_row.get("type", "").strip() not in VALID_TYPES:
+                reason = "unrecognised_format"
+                todo_rows.append(
+                    {
+                        "wikidata_qid": qid,
+                        "working_title": effective_row.get("title") or working_title,
+                        "reason": reason,
+                        "wiki_pages": str(wiki_pages),
+                        "link": link,
+                    }
+                )
+                held_back_counts[reason] += 1
+                continue
 
         # Hold back new Wikidata titles that match a manual entry without a QID.
         is_known = qid in registry.by_qid or manual is not None
@@ -2734,6 +3479,9 @@ def collate(
     # Handle manual rows whose wikidata_qid was not returned by discovery.
     for qid, manual in manual_by_qid.items():
         if qid in included_qids:
+            continue
+        if qid in excluded_set:
+            excluded_seen.add(qid)
             continue
         if any(t["wikidata_qid"] == qid for t in todo_rows):
             continue
@@ -2849,9 +3597,23 @@ def collate(
     )
 
     run_changes = compute_run_changes(prev_map, final_rows)
+    run_changes["status_rechecked"] = status_rechecked_count
 
     combined_timings: List[Tuple[str, float]] = list(stage_timings or ())
     combined_timings.append(("Collate & report", max(0.0, time.monotonic() - collate_started)))
+
+    if report_context_out is not None:
+        report_context_out.update(
+            {
+                "held_back_counts": held_back_counts,
+                "source_counts": source_counts,
+                "classification_source_counts": classification_source_counts,
+                "title_fallback_counts": title_fallback_counts,
+                "unmapped_labels": unmapped_labels,
+                "stage_timings": combined_timings,
+                "run_changes": run_changes,
+            }
+        )
 
     report = build_report(
         final_rows=final_rows,
@@ -2866,6 +3628,10 @@ def collate(
         mode_used=mode_used,
         mode_reason=mode_reason,
         run_changes=run_changes,
+        excluded_count=len(excluded_set),
+        xref_evals=xref_evals,
+        xref_admission_enabled=xref_admission_enabled,
+        image_coverage=image_coverage,
         today=ref_today,
     )
     return final_rows, todo_rows, report, manual_dirty
@@ -2885,6 +3651,10 @@ def build_report(
     mode_used: str = "full",
     mode_reason: str = "",
     run_changes: Optional[Dict[str, int]] = None,
+    excluded_count: int = 0,
+    xref_evals: Optional[Sequence[Dict[str, Any]]] = None,
+    xref_admission_enabled: bool = False,
+    image_coverage: Optional[Dict[str, Any]] = None,
 ) -> str:
     total = len(final_rows)
     adult_included = sum(
@@ -2906,6 +3676,7 @@ def build_report(
         f"- **Mode used:** {mode_line}",
         f"- **Total titles:** {total}",
         f"- **Held back titles:** {len(todo_rows)}",
+        f"- **Excluded titles (`{EXCLUDE_FILENAME}`):** {excluded_count}",
         f"- Adult titles included (tagged Rx - Hentai): {adult_included}",
         f"- **Wikidata (auto):** {source_counts.get('wikidata', 0)}",
         f"- **Wikidata (unchanged preserved):** {source_counts.get('unchanged_preserved', 0)}",
@@ -2923,6 +3694,7 @@ def build_report(
         f"| New | {changes.get('new', 0)} |",
         f"| Removed | {changes.get('removed', 0)} |",
         f"| Unchanged | {changes.get('unchanged', 0)} |",
+        f"| Status re-checked | {changes.get('status_rechecked', 0)} |",
         "",
         "## Held Back by Reason",
         "",
@@ -3049,6 +3821,99 @@ def build_report(
     else:
         lines.append("| *(not recorded)* | 0.00 |")
 
+    # Part L: Cross-Reference Admission (always written).
+    evals_list = list(xref_evals or ())
+    xref_counts = Counter(str(ev.get("outcome", "")) for ev in evals_list)
+    qualifying_count = sum(1 for ev in evals_list if ev.get("qualifies"))
+    admitted_count = xref_counts.get("admitted", 0)
+    lines.extend(
+        [
+            "",
+            "## Cross-Reference Admission",
+            "",
+            f"- **Admission enabled:** `{xref_admission_enabled}`",
+            f"- **Candidates evaluated:** {len(evals_list)}",
+            f"- **Would-admit:** {qualifying_count}",
+            f"- **Admitted:** {admitted_count}",
+            f"- **Rejected by rule a (<2 external IDs):** {xref_counts.get('rule_a', 0)}",
+            f"- **Rejected by rule b (no P31 label containing 'anim'):** {xref_counts.get('rule_b', 0)}",
+            f"- **Rejected by rule c (excluded P31 class label):** {xref_counts.get('rule_c', 0)}",
+            f"- **Rejected by unclear type:** {xref_counts.get('unclear_type', 0)}",
+            f"- **Excluded (`{EXCLUDE_FILENAME}`):** {excluded_count}",
+            "",
+        ]
+    )
+    if evals_list:
+        lines.append("| QID | Title | IDs | Class labels | Rule |")
+        lines.append("| --- | --- | --- | --- | --- |")
+        for ev in evals_list:
+            ext_ids = ev.get("external_ids", {}) or {}
+            ids_str = ", ".join(f"{k}:{v}" for k, v in sorted(ext_ids.items())) or "*(none)*"
+            labels_str = ", ".join(ev.get("class_labels", []) or ()) or "*(none)*"
+            outcome = str(ev.get("outcome", ""))
+            lines.append(
+                f"| `{ev.get('qid', '')}` | {_md_cell(str(ev.get('title', '')))} | "
+                f"{_md_cell(ids_str)} | {_md_cell(labels_str)} | `{outcome}` |"
+            )
+    else:
+        lines.append("No `unrecognised_format` candidates evaluated.")
+
+    # Part J: Image Coverage (report-only).
+    img = image_coverage or {
+        "property_counts": {pid: 0 for pid, _label in IMAGE_PROPERTIES},
+        "licence_counts": {grp: 0 for grp in LICENCE_GROUPS},
+        "acceptable_titles": 0,
+        "examples": [],
+    }
+    prop_counts = img.get("property_counts", {}) or {}
+    lic_counts = img.get("licence_counts", {}) or {}
+    examples = list(img.get("examples", []) or ())[:IMAGE_COVERAGE_EXAMPLES_LIMIT]
+    lines.extend(
+        [
+            "",
+            "## Image Coverage",
+            "",
+            "Report-only coverage from Wikidata image statements and Wikimedia Commons extmetadata.",
+            "",
+            "| Property | Label | Titles |",
+            "| --- | --- | ---: |",
+        ]
+    )
+    for pid, label in IMAGE_PROPERTIES:
+        lines.append(f"| `{pid}` | {label} | {prop_counts.get(pid, 0)} |")
+
+    lines.extend(
+        [
+            "",
+            "| Licence Group | Files |",
+            "| --- | ---: |",
+        ]
+    )
+    for grp in LICENCE_GROUPS:
+        lines.append(f"| {grp} | {lic_counts.get(grp, 0)} |")
+
+    lines.extend(
+        [
+            "",
+            f"- **Titles with at least one image in an acceptable licence "
+            f"(CC0/public domain, CC BY, CC BY-SA):** {img.get('acceptable_titles', 0)}",
+            "",
+        ]
+    )
+    if examples:
+        lines.append("### Example Titles (up to 20)")
+        lines.append("")
+        lines.append("| QID | Title | File | Licence |")
+        lines.append("| --- | --- | --- | --- |")
+        for ex in examples:
+            lines.append(
+                f"| `{ex.get('qid', '')}` | {_md_cell(str(ex.get('title', '')))} | "
+                f"{_md_cell(str(ex.get('filename', '')))} | "
+                f"{_md_cell(str(ex.get('licence', 'unknown')))} |"
+            )
+    else:
+        lines.append("No image examples found.")
+
     lines.append("")
     return "\n".join(lines)
 
@@ -3133,6 +3998,8 @@ def run_collate(
     catalogue_dir: Path,
     *,
     sparql_fn: Optional[Callable[[str], Dict[str, Any]]] = None,
+    commons_fn: Optional[Callable[[Sequence[str]], Dict[str, Dict[str, str]]]] = None,
+    commons_sleep_fn: Callable[[float], None] = time.sleep,
     batch_size: int = BATCH_SIZE,
     today: Optional[dt.date] = None,
     mode: str = "auto",
@@ -3149,6 +4016,7 @@ def run_collate(
     ids_path = catalogue_dir / "animend_ids.csv"
     todo_path = catalogue_dir / "todo.csv"
     manual_path = catalogue_dir / "manual.csv"
+    exclude_path = catalogue_dir / EXCLUDE_FILENAME
     report_path = catalogue_dir / "report.md"
     state_path = catalogue_dir / STATE_FILENAME
 
@@ -3165,6 +4033,8 @@ def run_collate(
     manual_rows, created_starter_manual, manual_header = load_manual_csv(
         manual_path, registry
     )
+    excluded_map, created_starter_exclude = load_exclude_csv(exclude_path)
+    excluded_qids = set(excluded_map.keys())
     prev_count = count_previous_catalogue_rows(catalogue_path)
 
     mode_used, mode_reason, prev_state, prev_rows, prev_raw, prev_todo = select_collation_mode(
@@ -3212,15 +4082,37 @@ def run_collate(
             and qid not in prev_todo
         }
 
+        min_recheck_year = ref_today.year - 1
+        status_recheck_qids: Set[str] = set()
+        for qid in discovered_qids:
+            entry = registry.by_qid.get(qid)
+            if entry is None:
+                continue
+            prev_row = prev_rows.get(entry.animend_id)
+            if prev_row is None:
+                continue
+            prev_status = prev_row.get("status", "").strip()
+            if prev_status == "Not yet aired":
+                status_recheck_qids.add(qid)
+            elif prev_status == "":
+                raw_year = prev_row.get("year", "").strip()
+                try:
+                    prev_year = int(raw_year)
+                except ValueError:
+                    prev_year = -1
+                if prev_year >= min_recheck_year:
+                    status_recheck_qids.add(qid)
+
         changed_qids = (
             new_qids
             | modified_qids
             | manual_union_qids
             | todo_qids
             | missing_from_prev_outputs
+            | status_recheck_qids
         ) & discovered_set
 
-        unchanged_qids = discovered_set - changed_qids
+        unchanged_qids = (discovered_set - changed_qids) - excluded_qids
         for t_qid in sorted(todo_qids & unchanged_qids, key=lambda q: int(q[1:])):
             carried_todo_rows.append(prev_todo[t_qid])
 
@@ -3232,6 +4124,7 @@ def run_collate(
             stage_timings=stage_timings,
         )
     else:
+        status_recheck_qids = set()
         items, enrichment = fetch_wikidata_details_for_qids(
             discovered_qids,
             active_sparql,
@@ -3239,8 +4132,36 @@ def run_collate(
             stage_timings=stage_timings,
         )
 
-    # 3. Collate in memory.
-    final_rows, todo_rows, report_md, manual_dirty = collate(
+    # 2b. Part L: evaluate held-back unrecognised_format items (report-only when flag is False).
+    manual_by_qid_check = {mr.wikidata_qid: mr for mr in manual_rows if mr.wikidata_qid}
+    unrecognised_candidates: List[Tuple[str, str]] = []
+    for qid in sorted(items.keys(), key=lambda q: int(q[1:])):
+        item = items[qid]
+        manual = manual_by_qid_check.get(qid)
+        resolved_title, _resolved_en_title, _title_source = resolve_title_and_english_title(item)
+        effective_title = (
+            manual.values.get("title", "").strip() if manual else ""
+        ) or resolved_title
+        effective_type = (
+            manual.values.get("type", "").strip() if manual else ""
+        ) or map_type(item.instance_of)
+        if effective_title and effective_type not in VALID_TYPES:
+            unrecognised_candidates.append((qid, effective_title))
+
+    t_xref = time.monotonic()
+    xref_evals, _resolved_xref_pids = fetch_xref_evaluations(
+        unrecognised_candidates,
+        items,
+        active_sparql,
+        excluded_qids=excluded_qids,
+        batch_size=batch_size,
+        admission_enabled=XREF_ADMISSION_ENABLED,
+    )
+    stage_timings.append(("Cross-reference check", max(0.0, time.monotonic() - t_xref)))
+
+    # 3. Collate in memory (preliminary pass without image coverage, then attach Part J report).
+    report_ctx: Dict[str, Any] = {}
+    final_rows, todo_rows, _prelim_report_md, manual_dirty = collate(
         items,
         class_counts,
         registry,
@@ -3253,9 +4174,70 @@ def run_collate(
         carried_todo_rows=carried_todo_rows if mode_used == "incremental" else None,
         mode_used=mode_used,
         mode_reason=mode_reason,
+        status_rechecked_count=len(status_recheck_qids),
+        excluded_qids=excluded_qids,
+        xref_admission_enabled=XREF_ADMISSION_ENABLED,
+        xref_evals=xref_evals,
+        report_context_out=report_ctx,
     )
 
-    run_changes = compute_run_changes(prev_rows, final_rows)
+    # 3b. Part J: report-only image coverage for included items.
+    t_img = time.monotonic()
+    qid_by_id = {
+        entry.animend_id: entry.wikidata_qid
+        for entry in registry.entries
+        if entry.wikidata_qid
+    }
+    included_qid_titles: List[Tuple[str, str]] = []
+    for row in final_rows:
+        try:
+            aid_int = int(row.get("anime_id", ""))
+        except ValueError:
+            continue
+        qid = qid_by_id.get(aid_int, "")
+        if qid:
+            included_qid_titles.append((qid, row.get("title", "")))
+
+    active_commons_fn: Optional[Callable[[Sequence[str]], Dict[str, Dict[str, str]]]]
+    if commons_fn is not None:
+        active_commons_fn = commons_fn
+    elif sparql_fn is None:
+        active_commons_fn = lambda files: fetch_commons_image_info(
+            files, sleep_fn=commons_sleep_fn
+        )
+    else:
+        active_commons_fn = None
+
+    image_coverage = collect_image_coverage(
+        included_qid_titles,
+        active_sparql,
+        commons_fn=active_commons_fn,
+        batch_size=batch_size,
+    )
+    img_elapsed = max(0.0, time.monotonic() - t_img)
+    final_timings: List[Tuple[str, float]] = list(report_ctx["stage_timings"])
+    final_timings.append(("Image coverage", img_elapsed))
+    run_changes = report_ctx["run_changes"]
+
+    report_md = build_report(
+        final_rows=final_rows,
+        todo_rows=todo_rows,
+        held_back_counts=report_ctx["held_back_counts"],
+        class_counts=class_counts,
+        source_counts=report_ctx["source_counts"],
+        classification_source_counts=report_ctx["classification_source_counts"],
+        title_fallback_counts=report_ctx["title_fallback_counts"],
+        unmapped_labels=report_ctx["unmapped_labels"],
+        stage_timings=final_timings,
+        mode_used=mode_used,
+        mode_reason=mode_reason,
+        run_changes=run_changes,
+        excluded_count=len(excluded_qids),
+        xref_evals=xref_evals,
+        xref_admission_enabled=XREF_ADMISSION_ENABLED,
+        image_coverage=image_coverage,
+        today=ref_today,
+    )
 
     # 4. Enforce shrink guard before writing anything.
     check_shrink_guard(prev_count, len(final_rows))
@@ -3269,6 +4251,9 @@ def run_collate(
             manual_header,
             [mr.values for mr in manual_rows],
         )
+
+    if created_starter_exclude:
+        atomic_write_csv(exclude_path, EXCLUDE_COLUMNS, [])
 
     atomic_write_csv(
         ids_path,
@@ -3315,6 +4300,17 @@ def run_collate(
     }
     atomic_write_text(state_path, json.dumps(state_payload, indent=2) + "\n")
 
+    xref_summary = {
+        "candidates": len(xref_evals),
+        "would_admit": sum(1 for ev in xref_evals if ev.get("qualifies")),
+        "admitted": sum(1 for ev in xref_evals if ev.get("outcome") == "admitted"),
+        "rule_a": sum(1 for ev in xref_evals if ev.get("outcome") == "rule_a"),
+        "rule_b": sum(1 for ev in xref_evals if ev.get("outcome") == "rule_b"),
+        "rule_c": sum(1 for ev in xref_evals if ev.get("outcome") == "rule_c"),
+        "unclear_type": sum(1 for ev in xref_evals if ev.get("outcome") == "unclear_type"),
+        "excluded": len(excluded_qids),
+    }
+
     return {
         "total": len(final_rows),
         "held_back": len(todo_rows),
@@ -3325,6 +4321,10 @@ def run_collate(
         "new": run_changes["new"],
         "removed": run_changes["removed"],
         "unchanged": run_changes["unchanged"],
+        "status_rechecked": len(status_recheck_qids),
+        "excluded_count": len(excluded_qids),
+        "xref_summary": xref_summary,
+        "image_coverage": image_coverage,
         "report_path": str(report_path),
         "state_path": str(state_path),
     }

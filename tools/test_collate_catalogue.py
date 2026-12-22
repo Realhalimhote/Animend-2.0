@@ -12,8 +12,10 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+from unittest import mock
 
 TOOLS_DIR = Path(__file__).resolve().parent
 if str(TOOLS_DIR) not in sys.path:
@@ -52,6 +54,9 @@ class FakeWikidata:
         magazine_details: Optional[Dict[str, Dict[str, List[str]]]] = None,
         franchise_links: Optional[Dict[str, List[str]]] = None,
         entity_genres: Optional[Dict[str, List[str]]] = None,
+        xref_properties: Optional[List[Tuple[str, str]]] = None,
+        xref_candidates: Optional[Dict[str, Dict[str, Any]]] = None,
+        image_statements: Optional[Dict[str, List[Tuple[str, str]]]] = None,
     ) -> None:
         self.class_members = class_members or []
         self.p4086_qids = p4086_qids or []
@@ -63,6 +68,9 @@ class FakeWikidata:
         self.magazine_details = magazine_details or {}
         self.franchise_links = franchise_links or {}
         self.entity_genres = entity_genres or {}
+        self.xref_properties = xref_properties
+        self.xref_candidates = xref_candidates or {}
+        self.image_statements = image_statements or {}
         self.queries: List[str] = []
 
     @staticmethod
@@ -84,6 +92,62 @@ class FakeWikidata:
                     for qid, cls_qid in self.class_members
                 ]
             )
+        if "wikibase:Property" in query and "VALUES ?propLabel" in query:
+            props = self.xref_properties
+            if props is None:
+                props = [
+                    ("P4086", "MyAnimeList anime ID"),
+                    ("P8729", "AniList anime ID"),
+                    ("P5646", "AniDB anime ID"),
+                    ("P1985", "Anime News Network anime ID"),
+                    ("P11713", "Kitsu anime ID"),
+                ]
+            return _sparql_response(
+                [
+                    {
+                        "prop": _uri(f"http://www.wikidata.org/entity/{pid}"),
+                        "propLabel": _b(label),
+                    }
+                    for pid, label in props
+                ]
+            )
+        qids = self._query_qids(query)
+        if 'BIND("class_label" AS ?kind)' in query:
+            bindings = []
+            for qid in qids:
+                info = self.xref_candidates.get(qid, {})
+                item_uri = _uri(f"http://www.wikidata.org/entity/{qid}")
+                for cls_qid, cls_label in info.get("class_labels", []):
+                    bindings.append(
+                        {
+                            "item": item_uri,
+                            "kind": _b("class_label"),
+                            "prop": _b(f"http://www.wikidata.org/entity/{cls_qid}"),
+                            "val": _b(cls_label),
+                        }
+                    )
+                for pid, ext_val in info.get("ext_ids", {}).items():
+                    bindings.append(
+                        {
+                            "item": item_uri,
+                            "kind": _b("ext_id"),
+                            "prop": _b(f"http://www.wikidata.org/prop/direct/{pid}"),
+                            "val": _b(ext_val),
+                        }
+                    )
+            return _sparql_response(bindings)
+        if "wdt:P3383" in query and "wdt:P154" in query and "wdt:P18" in query:
+            return _sparql_response(
+                [
+                    {
+                        "item": _uri(f"http://www.wikidata.org/entity/{qid}"),
+                        "prop": _b(f"http://www.wikidata.org/prop/direct/{pid}"),
+                        "file": _uri(f"http://commons.wikimedia.org/wiki/Special:FilePath/{filename}"),
+                    }
+                    for qid in qids
+                    for pid, filename in self.image_statements.get(qid, [])
+                ]
+            )
         if "wdt:P4086" in query:
             return _sparql_response(
                 [
@@ -91,7 +155,6 @@ class FakeWikidata:
                     for qid in self.p4086_qids
                 ]
             )
-        qids = self._query_qids(query)
         if "schema:dateModified" in query:
             return _sparql_response(
                 [
@@ -104,7 +167,7 @@ class FakeWikidata:
                 ]
             )
         if 'BIND("label" AS ?prop)' in query:
-            bindings: List[Dict[str, Any]] = []
+            bindings = []
             for qid in qids:
                 bindings.extend(self.details.get(qid, []))
             return _sparql_response(bindings)
@@ -2074,6 +2137,568 @@ class CollateCatalogueTests(unittest.TestCase):
         self.assertIn("timeout-minutes: 120", wf)
         self.assertIn('--mode "${{ inputs.mode || \'auto\' }}"', wf)
         self.assertIn("git add catalogue/", wf)
+
+    def test_incremental_rechecks_date_derived_status(self) -> None:
+        t0 = dt.datetime(2026, 6, 1, 4, 0, tzinfo=dt.timezone.utc)
+        t1 = t0 + dt.timedelta(days=21)  # 2026-06-22 (within 28-day auto full-refresh window)
+
+        members = [
+            ("Q1", "Q20650540"),  # Movie starting 2026-06-15 -> Not yet aired on t0, Finished Airing on t1
+            ("Q2", "Q63952888"),  # TV starting 2026-01-01, no end date on t0 -> empty status, year 2026 >= 2025
+            ("Q3", "Q63952888"),  # TV starting 2020-01-01, no end date -> empty status, year 2020 < 2025 (skip)
+            ("Q4", "Q63952888"),  # TV ended 2024-05-01 -> Finished Airing (byte-identical)
+        ]
+        details_v1 = {
+            "Q1": _make_item_bindings(
+                "Q1",
+                en="Upcoming Movie",
+                classes=[("Q20650540", "anime film")],
+                pub_dates=[("2026-06-15T00:00:00Z", "11")],
+                sitelinks=40,
+            ),
+            "Q2": _make_item_bindings(
+                "Q2",
+                en="Recent Ongoing Show",
+                classes=[("Q63952888", "anime television series")],
+                start_dates=[("2026-01-10T00:00:00Z", "11")],
+                sitelinks=30,
+            ),
+            "Q3": _make_item_bindings(
+                "Q3",
+                en="Old Unknown End Show",
+                classes=[("Q63952888", "anime television series")],
+                start_dates=[("2020-04-01T00:00:00Z", "11")],
+                sitelinks=20,
+            ),
+            "Q4": _make_item_bindings(
+                "Q4",
+                en="Finished Classic",
+                classes=[("Q63952888", "anime television series")],
+                start_dates=[("2024-01-05T00:00:00Z", "11")],
+                end_dates=[("2024-05-01T00:00:00Z", "11")],
+                sitelinks=10,
+            ),
+        }
+        details_v2 = dict(details_v1)
+        # Q2 also gained a past end date without a recent dateModified (still caught by year >= current - 1 re-check).
+        details_v2["Q2"] = _make_item_bindings(
+            "Q2",
+            en="Recent Ongoing Show",
+            classes=[("Q63952888", "anime television series")],
+            start_dates=[("2026-01-10T00:00:00Z", "11")],
+            end_dates=[("2026-06-20T00:00:00Z", "11")],
+            sitelinks=30,
+        )
+        old_date_modified = {f"Q{i}": "2026-05-01T00:00:00Z" for i in range(1, 5)}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            cc.run_collate(
+                cat_dir,
+                sparql_fn=FakeWikidata(class_members=members, details=details_v1),
+                now_utc=t0,
+                script_fingerprint="fp-status",
+            )
+            prev_rows, prev_raw, err1 = cc.load_previous_catalogue(cat_dir / "animend_catalogue.csv")
+            self.assertIsNone(err1)
+            _, id_rows = _read_csv_dicts(cat_dir / "animend_ids.csv")
+            id_by_qid = {r["wikidata_qid"]: int(r["animend_id"]) for r in id_rows}
+            self.assertEqual(prev_rows[id_by_qid["Q1"]]["status"], "Not yet aired")
+            self.assertEqual(prev_rows[id_by_qid["Q2"]]["status"], "")
+            self.assertEqual(prev_rows[id_by_qid["Q3"]]["status"], "")
+            self.assertEqual(prev_rows[id_by_qid["Q4"]]["status"], "Finished Airing")
+
+            fake2 = FakeWikidata(
+                class_members=members,
+                details=details_v2,
+                date_modified=old_date_modified,
+            )
+            s2 = cc.run_collate(
+                cat_dir,
+                sparql_fn=fake2,
+                now_utc=t1,
+                script_fingerprint="fp-status",
+            )
+            self.assertEqual(s2["mode"], "incremental")
+            self.assertEqual(s2["status_rechecked"], 2)
+
+            # Only Q1 (Not yet aired) and Q2 (empty status, year 2026 >= 2025) were fetched.
+            fetched_qids = [
+                q
+                for dq in fake2.queries
+                if 'BIND("label" AS ?prop)' in dq
+                for q in FakeWikidata._query_qids(dq)
+            ]
+            self.assertEqual(sorted(fetched_qids, key=lambda x: int(x[1:])), ["Q1", "Q2"])
+
+            curr_rows, curr_raw, err2 = cc.load_previous_catalogue(cat_dir / "animend_catalogue.csv")
+            self.assertIsNone(err2)
+            self.assertEqual(curr_rows[id_by_qid["Q1"]]["status"], "Finished Airing")
+            self.assertEqual(curr_rows[id_by_qid["Q2"]]["status"], "Finished Airing")
+            # Q3 (old empty-status) and Q4 (Finished Airing) remained byte-identical.
+            self.assertEqual(curr_raw[id_by_qid["Q3"]], prev_raw[id_by_qid["Q3"]])
+            self.assertEqual(curr_raw[id_by_qid["Q4"]], prev_raw[id_by_qid["Q4"]])
+
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("| Status re-checked | 2 |", report)
+
+
+class PartLAndJTests(unittest.TestCase):
+    """Offline tests for Part L (cross-reference admission + exclude.csv) and Part J (image coverage)."""
+
+    def test_xref_default_flag_is_false(self) -> None:
+        self.assertFalse(cc.XREF_ADMISSION_ENABLED)
+
+    def test_resolve_xref_properties_warns_on_label_mismatch(self) -> None:
+        fake = FakeWikidata(
+            xref_properties=[
+                ("P4086", "Wrong MAL Label"),
+                ("P9001", "AniList anime ID"),
+                ("P9002", "AniDB anime ID"),
+                # ANN and Kitsu intentionally omitted to test missing-property warnings.
+            ]
+        )
+        with self.assertLogs("collate_catalogue", level="WARNING") as cm:
+            resolved = cc.resolve_xref_properties(fake)
+
+        self.assertEqual(resolved["anilist"], ("P9001", "AniList anime ID"))
+        self.assertEqual(resolved["anidb"], ("P9002", "AniDB anime ID"))
+        self.assertNotIn("mal", resolved)
+        joined = "\n".join(cm.output)
+        self.assertIn("P4086", joined)
+        self.assertIn("Wrong MAL Label", joined)
+        self.assertIn("Anime News Network anime ID", joined)
+        self.assertIn("Kitsu anime ID", joined)
+
+    def test_evaluate_xref_rules_and_type_inference(self) -> None:
+        # Would-admit with duration < 30 min -> Special
+        ev_special = cc.evaluate_xref_candidate(
+            "Q1",
+            "Short Special",
+            {"mal": "1", "anilist": "2"},
+            ["animated work"],
+            [("Q900", "animated work")],
+            [15.0],
+            excluded_qids=set(),
+        )
+        self.assertEqual(ev_special["outcome"], "would_admit")
+        self.assertTrue(ev_special["qualifies"])
+        self.assertEqual(ev_special["inferred_type"], "Special")
+
+        # Series-like -> TV
+        ev_tv = cc.evaluate_xref_candidate(
+            "Q2",
+            "Series Work",
+            {"mal": "1", "kitsu": "3"},
+            ["animated web series"],
+            [("Q901", "animated web series")],
+            [45.0],
+            excluded_qids=set(),
+        )
+        self.assertEqual(ev_tv["outcome"], "would_admit")
+        self.assertEqual(ev_tv["inferred_type"], "TV")
+
+        # Film-like -> Movie
+        ev_movie = cc.evaluate_xref_candidate(
+            "Q3",
+            "Film Work",
+            {"mal": "1", "anidb": "4"},
+            ["animated feature"],
+            [("Q902", "animated feature")],
+            [90.0],
+            excluded_qids=set(),
+        )
+        self.assertEqual(ev_movie["outcome"], "would_admit")
+        self.assertEqual(ev_movie["inferred_type"], "Movie")
+
+        # Rule a: fewer than 2 IDs
+        ev_a = cc.evaluate_xref_candidate(
+            "Q4",
+            "One ID",
+            {"mal": "1"},
+            ["animated series"],
+            [("Q901", "animated series")],
+            [],
+            excluded_qids=set(),
+        )
+        self.assertEqual(ev_a["outcome"], "rule_a")
+        self.assertFalse(ev_a["qualifies"])
+
+        # Rule b: no P31 label containing "anim"
+        ev_b = cc.evaluate_xref_candidate(
+            "Q5",
+            "No Anim Label",
+            {"mal": "1", "anilist": "2"},
+            ["television series"],
+            [("Q903", "television series")],
+            [],
+            excluded_qids=set(),
+        )
+        self.assertEqual(ev_b["outcome"], "rule_b")
+        self.assertFalse(ev_b["qualifies"])
+
+        # Rule c: excluded P31 class label terms
+        for term in (
+            "music video",
+            "song",
+            "single",
+            "album",
+            "advertisement",
+            "commercial",
+            "promotional",
+            "trailer",
+            "video game",
+            "musical group",
+            "band",
+            "fan film",
+            "amateur",
+        ):
+            ev_c = cc.evaluate_xref_candidate(
+                "Q6",
+                f"Banned {term}",
+                {"mal": "1", "anilist": "2"},
+                [f"animated {term}"],
+                [("Q904", f"animated {term}")],
+                [],
+                excluded_qids=set(),
+            )
+            self.assertEqual(ev_c["outcome"], "rule_c", msg=f"term={term}")
+            self.assertFalse(ev_c["qualifies"], msg=f"term={term}")
+
+        # Unclear type -> rejected
+        ev_unclear = cc.evaluate_xref_candidate(
+            "Q7",
+            "Unclear Format",
+            {"mal": "1", "anilist": "2"},
+            ["animated work"],
+            [("Q905", "animated work")],
+            [],
+            excluded_qids=set(),
+        )
+        self.assertEqual(ev_unclear["outcome"], "unclear_type")
+        self.assertFalse(ev_unclear["qualifies"])
+
+        # Excluded QID overrides qualifying candidate
+        ev_excl = cc.evaluate_xref_candidate(
+            "Q8",
+            "Excluded Candidate",
+            {"mal": "1", "anilist": "2"},
+            ["animated series"],
+            [("Q901", "animated series")],
+            [],
+            excluded_qids={"Q8"},
+        )
+        self.assertEqual(ev_excl["outcome"], "excluded")
+        self.assertFalse(ev_excl["qualifies"])
+
+    def test_xref_report_only_leaves_catalogue_unchanged_and_enabled_admits_adult_tagged(self) -> None:
+        members = [
+            ("Q1", "Q63952888"),
+            ("Q2", "Q999001"),
+            ("Q3", "Q999002"),
+            ("Q4", "Q999003"),
+            ("Q5", "Q999004"),
+            ("Q6", "Q999005"),
+        ]
+        details = {
+            "Q1": _make_item_bindings(
+                "Q1", en="Included TV", classes=[("Q63952888", "anime television series")], sitelinks=10
+            ),
+            "Q2": _make_item_bindings(
+                "Q2",
+                en="Candidate Adult Series",
+                classes=[("Q999001", "animated adult series")],
+                genres=["hentai"],
+                sitelinks=5,
+            ),
+            "Q3": _make_item_bindings(
+                "Q3", en="Only One ID", classes=[("Q999002", "animated series")], sitelinks=4
+            ),
+            "Q4": _make_item_bindings(
+                "Q4", en="No Anim Class", classes=[("Q999003", "television series")], sitelinks=3
+            ),
+            "Q5": _make_item_bindings(
+                "Q5", en="Animated MV", classes=[("Q999004", "animated music video")], sitelinks=2
+            ),
+            "Q6": _make_item_bindings(
+                "Q6", en="Unclear Animated", classes=[("Q999005", "animated work")], sitelinks=1
+            ),
+        }
+        xref_props = [
+            ("P4086", "MyAnimeList anime ID"),
+            ("P9100", "AniList anime ID"),
+            ("P9101", "AniDB anime ID"),
+            ("P9102", "Anime News Network anime ID"),
+            ("P9103", "Kitsu anime ID"),
+        ]
+        xref_candidates = {
+            "Q2": {
+                "class_labels": [("Q999001", "animated adult series")],
+                "ext_ids": {"P4086": "111", "P9100": "222"},
+            },
+            "Q3": {
+                "class_labels": [("Q999002", "animated series")],
+                "ext_ids": {"P4086": "333"},
+            },
+            "Q4": {
+                "class_labels": [("Q999003", "television series")],
+                "ext_ids": {"P4086": "444", "P9100": "555"},
+            },
+            "Q5": {
+                "class_labels": [("Q999004", "animated music video")],
+                "ext_ids": {"P4086": "666", "P9101": "777"},
+            },
+            "Q6": {
+                "class_labels": [("Q999005", "animated work")],
+                "ext_ids": {"P4086": "888", "P9102": "999"},
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            fake = FakeWikidata(
+                class_members=members,
+                details=details,
+                xref_properties=xref_props,
+                xref_candidates=xref_candidates,
+            )
+            summary_off = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            self.assertEqual(summary_off["total"], 1)
+            self.assertEqual(summary_off["xref_summary"]["would_admit"], 1)
+            self.assertEqual(summary_off["xref_summary"]["admitted"], 0)
+            self.assertEqual(summary_off["xref_summary"]["rule_a"], 1)
+            self.assertEqual(summary_off["xref_summary"]["rule_b"], 1)
+            self.assertEqual(summary_off["xref_summary"]["rule_c"], 1)
+            self.assertEqual(summary_off["xref_summary"]["unclear_type"], 1)
+
+            header, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            self.assertEqual([r["title"] for r in rows], ["Included TV"])
+            self.assertNotIn("image_url", header)
+            self.assertNotIn("poster", header)
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("## Cross-Reference Admission", report)
+            self.assertIn("`would_admit`", report)
+            self.assertIn("`rule_a`", report)
+            self.assertIn("`rule_b`", report)
+            self.assertIn("`rule_c`", report)
+            self.assertIn("`unclear_type`", report)
+            self.assertIn("Candidate Adult Series", report)
+
+            # Confirm starter exclude.csv was created with exact header.
+            excl_header, excl_rows = _read_csv_dicts(cat_dir / "exclude.csv")
+            self.assertEqual(excl_header, ["wikidata_qid", "reason"])
+            self.assertEqual(excl_rows, [])
+
+            # When flag is enabled, Q2 is admitted with TV type and adult Rx - Hentai tagging.
+            cat_dir_on = Path(tmp) / "catalogue_on"
+            with mock.patch.object(cc, "XREF_ADMISSION_ENABLED", True):
+                summary_on = cc.run_collate(cat_dir_on, sparql_fn=fake, today=FIXED_TODAY)
+            self.assertEqual(summary_on["total"], 2)
+            self.assertEqual(summary_on["xref_summary"]["admitted"], 1)
+            _, rows_on = _read_csv_dicts(cat_dir_on / "animend_catalogue.csv")
+            by_title = {r["title"]: r for r in rows_on}
+            self.assertEqual(by_title["Candidate Adult Series"]["type"], "TV")
+            self.assertEqual(by_title["Candidate Adult Series"]["rating"], "Rx - Hentai")
+            self.assertIn("Hentai", json.loads(by_title["Candidate Adult Series"]["genres"]))
+
+    def test_exclude_csv_blocks_wikidata_and_xref_and_keeps_registry_id(self) -> None:
+        members = [("Q1", "Q63952888"), ("Q2", "Q63952888"), ("Q3", "Q999001")]
+        details = {
+            "Q1": _make_item_bindings(
+                "Q1", en="Keep Me", classes=[("Q63952888", "anime television series")], sitelinks=10
+            ),
+            "Q2": _make_item_bindings(
+                "Q2", en="Excluded Direct", classes=[("Q63952888", "anime television series")], sitelinks=9
+            ),
+            "Q3": _make_item_bindings(
+                "Q3", en="Excluded Xref", classes=[("Q999001", "animated series")], sitelinks=8
+            ),
+        }
+        xref_candidates = {
+            "Q3": {
+                "class_labels": [("Q999001", "animated series")],
+                "ext_ids": {"P4086": "11", "P8729": "22"},
+            }
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            cat_dir.mkdir(parents=True)
+            # Pre-seed registry with an existing ID for Q2.
+            _write_manual(
+                cat_dir / "animend_ids.csv",
+                cc.ID_REGISTRY_COLUMNS,
+                [["1000042", "AM-1000042", "Q2"]],
+            )
+            _write_manual(
+                cat_dir / "exclude.csv",
+                cc.EXCLUDE_COLUMNS,
+                [["Q2", "not anime"], ["Q3", "manual block"]],
+            )
+            fake = FakeWikidata(
+                class_members=members,
+                details=details,
+                xref_candidates=xref_candidates,
+            )
+            with mock.patch.object(cc, "XREF_ADMISSION_ENABLED", True):
+                summary = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+
+            self.assertEqual(summary["total"], 1)
+            self.assertEqual(summary["excluded_count"], 2)
+            _, cat_rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            self.assertEqual([r["title"] for r in cat_rows], ["Keep Me"])
+
+            # Q2 keeps its existing registry ID so it is never reused.
+            _, id_rows = _read_csv_dicts(cat_dir / "animend_ids.csv")
+            id_by_qid = {r["wikidata_qid"]: r["animend_id"] for r in id_rows}
+            self.assertEqual(id_by_qid["Q2"], "1000042")
+            self.assertNotEqual(id_by_qid["Q1"], "1000042")
+
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("**Excluded (`exclude.csv`):** 2", report)
+            self.assertIn("`excluded`", report)
+
+    def test_classify_commons_licence_groups(self) -> None:
+        self.assertEqual(cc.classify_commons_licence("CC0"), "CC0/public domain")
+        self.assertEqual(cc.classify_commons_licence("Public domain"), "CC0/public domain")
+        self.assertEqual(cc.classify_commons_licence("PD-Japan"), "CC0/public domain")
+        self.assertEqual(cc.classify_commons_licence("CC BY 4.0"), "CC BY")
+        self.assertEqual(cc.classify_commons_licence("CC-BY 3.0"), "CC BY")
+        self.assertEqual(cc.classify_commons_licence("CC BY-SA 4.0"), "CC BY-SA")
+        self.assertEqual(cc.classify_commons_licence("CC-BY-SA 3.0"), "CC BY-SA")
+        # NC/ND must take precedence over CC BY / CC BY-SA.
+        self.assertEqual(cc.classify_commons_licence("CC BY-NC-SA 4.0"), "NC/ND")
+        self.assertEqual(cc.classify_commons_licence("CC BY-ND 4.0"), "NC/ND")
+        self.assertEqual(cc.classify_commons_licence("CC-BY-NC 2.0"), "NC/ND")
+        self.assertEqual(cc.classify_commons_licence("Fair use"), "unknown")
+        self.assertEqual(cc.classify_commons_licence(""), "unknown")
+
+    def test_fetch_commons_image_info_batches_of_50_rate_limits_and_normalizes(self) -> None:
+        files = [f"Anime_{i}.jpg" for i in range(65)]
+        seen_requests: List[Tuple[str, str, int]] = []
+        sleeps: List[float] = []
+
+        class _FakeResp:
+            def __init__(self, payload: Dict[str, Any]) -> None:
+                self._raw = json.dumps(payload).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self) -> "_FakeResp":
+                return self
+
+            def __exit__(self, *args: Any) -> None:
+                return None
+
+        def _fake_opener(req: Any, timeout: int = 30) -> _FakeResp:
+            parsed = urllib.parse.urlparse(req.full_url)
+            params = urllib.parse.parse_qs(parsed.query)
+            titles = params["titles"][0].split("|")
+            seen_requests.append((req.get_header("User-agent"), parsed.netloc, len(titles)))
+            pages: Dict[str, Any] = {}
+            normalized: List[Dict[str, str]] = []
+            for idx, title in enumerate(titles):
+                pages[str(idx)] = {
+                    "title": title,
+                    "imageinfo": [
+                        {
+                            "extmetadata": {
+                                "LicenseShortName": {"value": "CC BY-SA 4.0"},
+                                "Artist": {"value": "<a>Studio Author</a>"},
+                                "Credit": {"value": "Own work"},
+                            }
+                        }
+                    ],
+                }
+            if titles:
+                orig = titles[0].replace(" ", "_")
+                normalized.append({"from": orig, "to": titles[0]})
+            return _FakeResp({"query": {"normalized": normalized, "pages": pages}})
+
+        meta = cc.fetch_commons_image_info(
+            files,
+            user_agent="AniMendTest/1.0",
+            sleep_fn=sleeps.append,
+            rate_limit_seconds=0.25,
+            opener=_fake_opener,
+        )
+        self.assertEqual(len(seen_requests), 2)
+        self.assertEqual(seen_requests[0], ("AniMendTest/1.0", "commons.wikimedia.org", 50))
+        self.assertEqual(seen_requests[1], ("AniMendTest/1.0", "commons.wikimedia.org", 15))
+        self.assertEqual(sleeps, [0.25])
+        self.assertEqual(meta["Anime 0.jpg"]["licence"], "CC BY-SA 4.0")
+        self.assertEqual(meta["Anime 0.jpg"]["author"], "Studio Author")
+        self.assertEqual(meta["Anime 64.jpg"]["credit"], "Own work")
+
+    def test_image_coverage_report_counts_and_20_example_cap(self) -> None:
+        members = [(f"Q{i}", "Q63952888") for i in range(1, 26)]
+        details = {
+            f"Q{i}": _make_item_bindings(
+                f"Q{i}",
+                en=f"Anime {i}",
+                classes=[("Q63952888", "anime television series")],
+                sitelinks=100 - i,
+            )
+            for i in range(1, 26)
+        }
+        image_statements: Dict[str, List[Tuple[str, str]]] = {}
+        commons_meta: Dict[str, Dict[str, str]] = {}
+        for i in range(1, 26):
+            imgs: List[Tuple[str, str]] = [("P18", f"img_{i}.jpg")]
+            if i <= 3:
+                imgs.append(("P3383", f"poster_{i}.jpg"))
+            if i <= 2:
+                imgs.append(("P154", f"logo_{i}.png"))
+            image_statements[f"Q{i}"] = imgs
+
+            if i <= 5:
+                commons_meta[f"img {i}.jpg"] = {"licence": "CC0", "author": "A", "credit": "C"}
+            elif i <= 10:
+                commons_meta[f"img {i}.jpg"] = {"licence": "CC BY 4.0", "author": "A", "credit": "C"}
+            elif i <= 15:
+                commons_meta[f"img {i}.jpg"] = {"licence": "CC BY-SA 4.0", "author": "A", "credit": "C"}
+            elif i <= 20:
+                commons_meta[f"img {i}.jpg"] = {"licence": "CC BY-NC-SA 4.0", "author": "A", "credit": "C"}
+            else:
+                commons_meta[f"img {i}.jpg"] = {"licence": "All rights reserved", "author": "A", "credit": "C"}
+            if i <= 3:
+                commons_meta[f"poster {i}.jpg"] = {"licence": "CC BY-SA 4.0", "author": "A", "credit": "C"}
+            if i <= 2:
+                commons_meta[f"logo {i}.png"] = {"licence": "Public domain", "author": "A", "credit": "C"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            summary = cc.run_collate(
+                cat_dir,
+                sparql_fn=FakeWikidata(
+                    class_members=members,
+                    details=details,
+                    image_statements=image_statements,
+                ),
+                commons_fn=lambda _files: commons_meta,
+                today=FIXED_TODAY,
+            )
+            cov = summary["image_coverage"]
+            self.assertEqual(cov["property_counts"], {"P3383": 3, "P154": 2, "P18": 25})
+            self.assertEqual(cov["licence_counts"]["CC0/public domain"], 7)  # 5 img + 2 logo
+            self.assertEqual(cov["licence_counts"]["CC BY"], 5)
+            self.assertEqual(cov["licence_counts"]["CC BY-SA"], 8)  # 5 img + 3 poster
+            self.assertEqual(cov["licence_counts"]["NC/ND"], 5)
+            self.assertEqual(cov["licence_counts"]["unknown"], 5)
+            self.assertEqual(cov["acceptable_titles"], 15)
+            self.assertEqual(len(cov["examples"]), 20)
+
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("## Image Coverage", report)
+            self.assertIn("| `P3383` | Film poster | 3 |", report)
+            self.assertIn("| `P154` | Logo | 2 |", report)
+            self.assertIn("| `P18` | Image | 25 |", report)
+            self.assertIn(
+                "Titles with at least one image in an acceptable licence (CC0/public domain, CC BY, CC BY-SA):** 15",
+                report,
+            )
+            self.assertIn("### Example Titles (up to 20)", report)
+            header, _ = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            self.assertEqual(header, cc.OUTPUT_COLUMNS)
 
 
 if __name__ == "__main__":
