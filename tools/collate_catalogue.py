@@ -54,8 +54,8 @@ MODIFIED_OVERLAP_DAYS = 3
 POPULARITY_STABILITY_THRESHOLD = 100
 VALID_MODES: Tuple[str, ...] = ("auto", "incremental", "full")
 
-# Part L: cross-reference admission (report-only while False).
-XREF_ADMISSION_ENABLED = False
+# Part L / L2: cross-reference admission.
+XREF_ADMISSION_ENABLED = True
 EXCLUDE_FILENAME = "exclude.csv"
 EXCLUDE_COLUMNS: List[str] = ["wikidata_qid", "reason"]
 
@@ -65,6 +65,14 @@ XREF_PROPERTY_LABELS: Dict[str, str] = {
     "anidb": "AniDB anime ID",
     "ann": "Anime News Network anime ID",
     "kitsu": "Kitsu anime ID",
+}
+XREF_GENERIC_SERIES_LABELS: Set[str] = {
+    "television series",
+    "television program",
+    "television series season",
+    "web series",
+    "web series season",
+    "miniseries",
 }
 XREF_EXCLUDED_CLASS_TERMS: Tuple[str, ...] = (
     "music video",
@@ -76,10 +84,19 @@ XREF_EXCLUDED_CLASS_TERMS: Tuple[str, ...] = (
     "promotional",
     "trailer",
     "video game",
+    "musical work",
     "musical group",
     "band",
+    "idol group",
     "fan film",
     "amateur",
+    "manga",
+    "webcomic",
+    "manhwa",
+    "manhua",
+    "film series",
+    "media franchise",
+    "conflation",
 )
 XREF_SERIES_LABEL_TERMS: Tuple[str, ...] = (
     "series",
@@ -1644,23 +1661,40 @@ def build_xref_candidates_query(qids: Sequence[str], pids: Sequence[str]) -> str
     )
 
 
+def _single_duration_minutes(durations_min: Sequence[float]) -> Optional[int]:
+    rounded: Set[int] = set()
+    for val in durations_min:
+        if val > 0:
+            rounded.add(round(val))
+    if len(rounded) == 1:
+        return next(iter(rounded))
+    return None
+
+
+def _parse_single_episode_count(episodes: Sequence[str]) -> Optional[int]:
+    ep_str = map_episodes(episodes)
+    if not ep_str:
+        return None
+    try:
+        return int(ep_str)
+    except ValueError:
+        return None
+
+
 def infer_xref_type(
     instance_of: Sequence[Tuple[str, str]],
     durations_min: Sequence[float],
+    episodes: Sequence[str] = (),
 ) -> str:
     """Infer anime type for a Part L candidate; returns '' if unclear."""
     mapped = map_type(instance_of)
     if mapped in VALID_TYPES:
         return mapped
 
-    rounded: Set[int] = set()
-    for val in durations_min:
-        if val > 0:
-            rounded.add(round(val))
-    if len(rounded) == 1:
-        minutes = next(iter(rounded))
-        if 0 < minutes < 30:
-            return "Special"
+    ep_count = _parse_single_episode_count(episodes)
+    single_minutes = _single_duration_minutes(durations_min)
+    if single_minutes is not None and 0 < single_minutes < 30 and (ep_count is None or ep_count == 1):
+        return "Special"
 
     labels_low = [lbl.strip().lower() for _qid, lbl in instance_of if lbl and lbl.strip()]
     series_like = any(
@@ -1676,6 +1710,20 @@ def infer_xref_type(
     return ""
 
 
+def guess_anime_xref_type(
+    durations_min: Sequence[float],
+    episodes: Sequence[str] = (),
+) -> str:
+    """Guess type for Part L2 unclear-type 'anime' items with >= 3 IDs."""
+    ep_count = _parse_single_episode_count(episodes)
+    single_minutes = _single_duration_minutes(durations_min)
+    if ep_count == 1 and single_minutes is not None:
+        if single_minutes >= 40:
+            return "Movie"
+        return "Special"
+    return "TV"
+
+
 def evaluate_xref_candidate(
     qid: str,
     title: str,
@@ -1685,9 +1733,12 @@ def evaluate_xref_candidate(
     durations_min: Sequence[float],
     excluded_qids: Set[str],
     admission_enabled: bool = False,
+    episodes: Sequence[str] = (),
 ) -> Dict[str, Any]:
-    """Evaluate a single unrecognised_format candidate against Part L rules."""
+    """Evaluate a single unrecognised_format candidate against Part L / L2 rules."""
     present_ids = {k: v for k, v in external_ids.items() if v and v.strip()}
+    id_count = len(present_ids)
+
     dedup_labels: List[str] = []
     seen_labels_low: Set[str] = set()
     for lbl in class_labels:
@@ -1701,7 +1752,9 @@ def evaluate_xref_candidate(
             dedup_labels.append(clean)
             seen_labels_low.add(clean.lower())
 
-    inferred_type = infer_xref_type(instance_of, durations_min)
+    inferred_type = infer_xref_type(instance_of, durations_min, episodes=episodes)
+    type_guessed = False
+
     matched_banned: List[str] = []
     for lbl in dedup_labels:
         low = lbl.lower()
@@ -1709,23 +1762,45 @@ def evaluate_xref_candidate(
             if term in low and term not in matched_banned:
                 matched_banned.append(term)
 
-    has_anim = any("anim" in lbl.lower() for lbl in dedup_labels)
+    labels_low = [lbl.lower() for lbl in dedup_labels]
+    has_anim = any("anim" in low for low in labels_low)
+    has_anime = any("anime" in low for low in labels_low)
+    has_generic_series = any(low in XREF_GENERIC_SERIES_LABELS for low in labels_low)
+    has_no_class_label = len(dedup_labels) == 0
+
+    # Rule b:
+    # (i) class label contains "anim", OR
+    # (ii) generic series label with >= 3 IDs, OR
+    # (iii) no class label at all with >= 4 IDs.
+    passes_rule_b = (
+        has_anim
+        or (has_generic_series and id_count >= 3)
+        or (has_no_class_label and id_count >= 4)
+    )
+    # Rule a: >= 2 IDs normally, or >= 3 for generic series labels when no "anim" label.
+    passes_rule_a = id_count >= 3 if (has_generic_series and not has_anim) else id_count >= 2
 
     if qid in excluded_qids:
         outcome = "excluded"
         admit = False
-    elif len(present_ids) < 2:
+    elif not passes_rule_a:
         outcome = "rule_a"
         admit = False
-    elif not has_anim:
+    elif not passes_rule_b:
         outcome = "rule_b"
         admit = False
     elif matched_banned:
         outcome = "rule_c"
         admit = False
     elif inferred_type not in VALID_TYPES:
-        outcome = "unclear_type"
-        admit = False
+        if has_anime and id_count >= 3:
+            inferred_type = guess_anime_xref_type(durations_min, episodes=episodes)
+            type_guessed = True
+            outcome = "admitted" if admission_enabled else "would_admit"
+            admit = True
+        else:
+            outcome = "unclear_type"
+            admit = False
     else:
         outcome = "admitted" if admission_enabled else "would_admit"
         admit = True
@@ -1736,6 +1811,7 @@ def evaluate_xref_candidate(
         "external_ids": present_ids,
         "class_labels": dedup_labels,
         "inferred_type": inferred_type,
+        "type_guessed": type_guessed,
         "matched_banned": matched_banned,
         "outcome": outcome,
         "qualifies": admit,
@@ -1797,6 +1873,7 @@ def fetch_xref_evaluations(
     for qid, title in sorted_candidates:
         item = items.get(qid)
         durations = item.durations_min if item is not None else ()
+        episodes = item.episodes if item is not None else ()
         evaluations.append(
             evaluate_xref_candidate(
                 qid=qid,
@@ -1807,6 +1884,7 @@ def fetch_xref_evaluations(
                 durations_min=durations,
                 excluded_qids=excluded_qids,
                 admission_enabled=admission_enabled,
+                episodes=episodes,
             )
         )
     return evaluations, {k: v[0] for k, v in resolved_props.items()}
@@ -3821,11 +3899,14 @@ def build_report(
     else:
         lines.append("| *(not recorded)* | 0.00 |")
 
-    # Part L: Cross-Reference Admission (always written).
+    # Part L / L2: Cross-Reference Admission (always written).
     evals_list = list(xref_evals or ())
     xref_counts = Counter(str(ev.get("outcome", "")) for ev in evals_list)
     qualifying_count = sum(1 for ev in evals_list if ev.get("qualifies"))
     admitted_count = xref_counts.get("admitted", 0)
+    guessed_type_count = sum(
+        1 for ev in evals_list if ev.get("qualifies") and ev.get("type_guessed")
+    )
     lines.extend(
         [
             "",
@@ -3835,8 +3916,9 @@ def build_report(
             f"- **Candidates evaluated:** {len(evals_list)}",
             f"- **Would-admit:** {qualifying_count}",
             f"- **Admitted:** {admitted_count}",
-            f"- **Rejected by rule a (<2 external IDs):** {xref_counts.get('rule_a', 0)}",
-            f"- **Rejected by rule b (no P31 label containing 'anim'):** {xref_counts.get('rule_b', 0)}",
+            f"- **Guessed type:** {guessed_type_count}",
+            f"- **Rejected by rule a (insufficient external IDs):** {xref_counts.get('rule_a', 0)}",
+            f"- **Rejected by rule b (no qualifying class label / ID count):** {xref_counts.get('rule_b', 0)}",
             f"- **Rejected by rule c (excluded P31 class label):** {xref_counts.get('rule_c', 0)}",
             f"- **Rejected by unclear type:** {xref_counts.get('unclear_type', 0)}",
             f"- **Excluded (`{EXCLUDE_FILENAME}`):** {excluded_count}",
@@ -3851,9 +3933,14 @@ def build_report(
             ids_str = ", ".join(f"{k}:{v}" for k, v in sorted(ext_ids.items())) or "*(none)*"
             labels_str = ", ".join(ev.get("class_labels", []) or ()) or "*(none)*"
             outcome = str(ev.get("outcome", ""))
+            rule_cell = (
+                f"`{outcome}` (guessed: {ev.get('inferred_type', '')})"
+                if ev.get("type_guessed") and ev.get("qualifies")
+                else f"`{outcome}`"
+            )
             lines.append(
                 f"| `{ev.get('qid', '')}` | {_md_cell(str(ev.get('title', '')))} | "
-                f"{_md_cell(ids_str)} | {_md_cell(labels_str)} | `{outcome}` |"
+                f"{_md_cell(ids_str)} | {_md_cell(labels_str)} | {rule_cell} |"
             )
     else:
         lines.append("No `unrecognised_format` candidates evaluated.")
@@ -4304,6 +4391,9 @@ def run_collate(
         "candidates": len(xref_evals),
         "would_admit": sum(1 for ev in xref_evals if ev.get("qualifies")),
         "admitted": sum(1 for ev in xref_evals if ev.get("outcome") == "admitted"),
+        "guessed_type": sum(
+            1 for ev in xref_evals if ev.get("qualifies") and ev.get("type_guessed")
+        ),
         "rule_a": sum(1 for ev in xref_evals if ev.get("outcome") == "rule_a"),
         "rule_b": sum(1 for ev in xref_evals if ev.get("outcome") == "rule_b"),
         "rule_c": sum(1 for ev in xref_evals if ev.get("outcome") == "rule_c"),

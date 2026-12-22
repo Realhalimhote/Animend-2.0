@@ -2244,10 +2244,10 @@ class CollateCatalogueTests(unittest.TestCase):
 
 
 class PartLAndJTests(unittest.TestCase):
-    """Offline tests for Part L (cross-reference admission + exclude.csv) and Part J (image coverage)."""
+    """Offline tests for Part L/L2 (cross-reference admission + exclude.csv) and Part J (image coverage)."""
 
-    def test_xref_default_flag_is_false(self) -> None:
-        self.assertFalse(cc.XREF_ADMISSION_ENABLED)
+    def test_xref_default_flag_is_true(self) -> None:
+        self.assertTrue(cc.XREF_ADMISSION_ENABLED)
 
     def test_resolve_xref_properties_warns_on_label_mismatch(self) -> None:
         fake = FakeWikidata(
@@ -2284,6 +2284,7 @@ class PartLAndJTests(unittest.TestCase):
         self.assertEqual(ev_special["outcome"], "would_admit")
         self.assertTrue(ev_special["qualifies"])
         self.assertEqual(ev_special["inferred_type"], "Special")
+        self.assertFalse(ev_special["type_guessed"])
 
         # Series-like -> TV
         ev_tv = cc.evaluate_xref_candidate(
@@ -2324,20 +2325,67 @@ class PartLAndJTests(unittest.TestCase):
         self.assertEqual(ev_a["outcome"], "rule_a")
         self.assertFalse(ev_a["qualifies"])
 
-        # Rule b: no P31 label containing "anim"
-        ev_b = cc.evaluate_xref_candidate(
-            "Q5",
-            "No Anim Label",
-            {"mal": "1", "anilist": "2"},
-            ["television series"],
-            [("Q903", "television series")],
+        # Rule b (ii): generic TV/web series labels require >= 3 IDs.
+        for generic_lbl in (
+            "television series",
+            "television program",
+            "television series season",
+            "web series",
+            "web series season",
+            "miniseries",
+        ):
+            ev_gen_2 = cc.evaluate_xref_candidate(
+                "Q5",
+                f"Generic 2 IDs {generic_lbl}",
+                {"mal": "1", "anilist": "2"},
+                [generic_lbl],
+                [("Q903", generic_lbl)],
+                [],
+                excluded_qids=set(),
+            )
+            self.assertEqual(ev_gen_2["outcome"], "rule_a", msg=generic_lbl)
+            self.assertFalse(ev_gen_2["qualifies"], msg=generic_lbl)
+
+            ev_gen_3 = cc.evaluate_xref_candidate(
+                "Q5",
+                f"Generic 3 IDs {generic_lbl}",
+                {"mal": "1", "anilist": "2", "anidb": "3"},
+                [generic_lbl],
+                [("Q903", generic_lbl)],
+                [],
+                excluded_qids=set(),
+            )
+            self.assertEqual(ev_gen_3["outcome"], "would_admit", msg=generic_lbl)
+            self.assertTrue(ev_gen_3["qualifies"], msg=generic_lbl)
+            self.assertEqual(ev_gen_3["inferred_type"], "TV", msg=generic_lbl)
+
+        # Rule b (iii): no class label at all requires >= 4 IDs.
+        ev_nolabel_3 = cc.evaluate_xref_candidate(
+            "Q55",
+            "No Class 3 IDs",
+            {"mal": "1", "anilist": "2", "anidb": "3"},
             [],
+            [],
+            [15.0],
             excluded_qids=set(),
         )
-        self.assertEqual(ev_b["outcome"], "rule_b")
-        self.assertFalse(ev_b["qualifies"])
+        self.assertEqual(ev_nolabel_3["outcome"], "rule_b")
+        self.assertFalse(ev_nolabel_3["qualifies"])
 
-        # Rule c: excluded P31 class label terms
+        ev_nolabel_4 = cc.evaluate_xref_candidate(
+            "Q56",
+            "No Class 4 IDs",
+            {"mal": "1", "anilist": "2", "anidb": "3", "ann": "4"},
+            [],
+            [],
+            [15.0],
+            excluded_qids=set(),
+        )
+        self.assertEqual(ev_nolabel_4["outcome"], "would_admit")
+        self.assertTrue(ev_nolabel_4["qualifies"])
+        self.assertEqual(ev_nolabel_4["inferred_type"], "Special")
+
+        # Rule c: excluded P31 class label terms (Part L + Part L2)
         for term in (
             "music video",
             "song",
@@ -2348,15 +2396,24 @@ class PartLAndJTests(unittest.TestCase):
             "promotional",
             "trailer",
             "video game",
+            "musical work",
             "musical group",
             "band",
+            "idol group",
             "fan film",
             "amateur",
+            "manga",
+            "webcomic",
+            "manhwa",
+            "manhua",
+            "film series",
+            "media franchise",
+            "conflation",
         ):
             ev_c = cc.evaluate_xref_candidate(
                 "Q6",
                 f"Banned {term}",
-                {"mal": "1", "anilist": "2"},
+                {"mal": "1", "anilist": "2", "anidb": "3"},
                 [f"animated {term}"],
                 [("Q904", f"animated {term}")],
                 [],
@@ -2365,11 +2422,11 @@ class PartLAndJTests(unittest.TestCase):
             self.assertEqual(ev_c["outcome"], "rule_c", msg=f"term={term}")
             self.assertFalse(ev_c["qualifies"], msg=f"term={term}")
 
-        # Unclear type -> rejected
+        # Unclear type without 'anime' or with <3 IDs -> rejected
         ev_unclear = cc.evaluate_xref_candidate(
             "Q7",
             "Unclear Format",
-            {"mal": "1", "anilist": "2"},
+            {"mal": "1", "anilist": "2", "anidb": "3"},
             ["animated work"],
             [("Q905", "animated work")],
             [],
@@ -2377,6 +2434,74 @@ class PartLAndJTests(unittest.TestCase):
         )
         self.assertEqual(ev_unclear["outcome"], "unclear_type")
         self.assertFalse(ev_unclear["qualifies"])
+
+        ev_anime_2 = cc.evaluate_xref_candidate(
+            "Q71",
+            "Anime Only 2 IDs",
+            {"mal": "1", "anilist": "2"},
+            ["anime project"],
+            [("Q906", "anime project")],
+            [],
+            excluded_qids=set(),
+        )
+        self.assertEqual(ev_anime_2["outcome"], "unclear_type")
+        self.assertFalse(ev_anime_2["qualifies"])
+
+        # Part L2 unclear-type guessing for 'anime' labels with >= 3 IDs.
+        ev_guess_movie = cc.evaluate_xref_candidate(
+            "Q72",
+            "Anime Movie Guess",
+            {"mal": "1", "anilist": "2", "anidb": "3"},
+            ["anime"],
+            [("Q907", "anime")],
+            [90.0],
+            excluded_qids=set(),
+            episodes=["1"],
+        )
+        self.assertTrue(ev_guess_movie["qualifies"])
+        self.assertEqual(ev_guess_movie["inferred_type"], "Movie")
+        self.assertTrue(ev_guess_movie["type_guessed"])
+
+        ev_guess_special = cc.evaluate_xref_candidate(
+            "Q73",
+            "Anime Special Guess",
+            {"mal": "1", "anilist": "2", "anidb": "3"},
+            ["anime project"],
+            [("Q908", "anime project")],
+            [35.0],
+            excluded_qids=set(),
+            episodes=["1"],
+        )
+        self.assertTrue(ev_guess_special["qualifies"])
+        self.assertEqual(ev_guess_special["inferred_type"], "Special")
+        self.assertTrue(ev_guess_special["type_guessed"])
+
+        ev_guess_tv_ep = cc.evaluate_xref_candidate(
+            "Q74",
+            "Anime Multi-Ep Guess",
+            {"mal": "1", "anilist": "2", "anidb": "3"},
+            ["anime"],
+            [("Q907", "anime")],
+            [24.0],
+            excluded_qids=set(),
+            episodes=["12"],
+        )
+        self.assertTrue(ev_guess_tv_ep["qualifies"])
+        self.assertEqual(ev_guess_tv_ep["inferred_type"], "TV")
+        self.assertTrue(ev_guess_tv_ep["type_guessed"])
+
+        ev_guess_tv_default = cc.evaluate_xref_candidate(
+            "Q75",
+            "Anime Default TV Guess",
+            {"mal": "1", "anilist": "2", "anidb": "3"},
+            ["anime"],
+            [("Q907", "anime")],
+            [],
+            excluded_qids=set(),
+        )
+        self.assertTrue(ev_guess_tv_default["qualifies"])
+        self.assertEqual(ev_guess_tv_default["inferred_type"], "TV")
+        self.assertTrue(ev_guess_tv_default["type_guessed"])
 
         # Excluded QID overrides qualifying candidate
         ev_excl = cc.evaluate_xref_candidate(
@@ -2399,6 +2524,7 @@ class PartLAndJTests(unittest.TestCase):
             ("Q4", "Q999003"),
             ("Q5", "Q999004"),
             ("Q6", "Q999005"),
+            ("Q7", "Q999006"),
         ]
         details = {
             "Q1": _make_item_bindings(
@@ -2415,13 +2541,21 @@ class PartLAndJTests(unittest.TestCase):
                 "Q3", en="Only One ID", classes=[("Q999002", "animated series")], sitelinks=4
             ),
             "Q4": _make_item_bindings(
-                "Q4", en="No Anim Class", classes=[("Q999003", "television series")], sitelinks=3
+                "Q4", en="No Anim Class", classes=[("Q999003", "novel")], sitelinks=3
             ),
             "Q5": _make_item_bindings(
                 "Q5", en="Animated MV", classes=[("Q999004", "animated music video")], sitelinks=2
             ),
             "Q6": _make_item_bindings(
                 "Q6", en="Unclear Animated", classes=[("Q999005", "animated work")], sitelinks=1
+            ),
+            "Q7": _make_item_bindings(
+                "Q7",
+                en="Guessed Anime Movie",
+                classes=[("Q999006", "anime")],
+                episodes=["1"],
+                durations=[("95", "Q7727")],
+                sitelinks=6,
             ),
         }
         xref_props = [
@@ -2441,7 +2575,7 @@ class PartLAndJTests(unittest.TestCase):
                 "ext_ids": {"P4086": "333"},
             },
             "Q4": {
-                "class_labels": [("Q999003", "television series")],
+                "class_labels": [("Q999003", "novel")],
                 "ext_ids": {"P4086": "444", "P9100": "555"},
             },
             "Q5": {
@@ -2452,6 +2586,10 @@ class PartLAndJTests(unittest.TestCase):
                 "class_labels": [("Q999005", "animated work")],
                 "ext_ids": {"P4086": "888", "P9102": "999"},
             },
+            "Q7": {
+                "class_labels": [("Q999006", "anime")],
+                "ext_ids": {"P4086": "101", "P9100": "102", "P9101": "103"},
+            },
         }
         with tempfile.TemporaryDirectory() as tmp:
             cat_dir = Path(tmp) / "catalogue"
@@ -2461,10 +2599,12 @@ class PartLAndJTests(unittest.TestCase):
                 xref_properties=xref_props,
                 xref_candidates=xref_candidates,
             )
-            summary_off = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            with mock.patch.object(cc, "XREF_ADMISSION_ENABLED", False):
+                summary_off = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
             self.assertEqual(summary_off["total"], 1)
-            self.assertEqual(summary_off["xref_summary"]["would_admit"], 1)
+            self.assertEqual(summary_off["xref_summary"]["would_admit"], 2)
             self.assertEqual(summary_off["xref_summary"]["admitted"], 0)
+            self.assertEqual(summary_off["xref_summary"]["guessed_type"], 1)
             self.assertEqual(summary_off["xref_summary"]["rule_a"], 1)
             self.assertEqual(summary_off["xref_summary"]["rule_b"], 1)
             self.assertEqual(summary_off["xref_summary"]["rule_c"], 1)
@@ -2477,6 +2617,7 @@ class PartLAndJTests(unittest.TestCase):
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
             self.assertIn("## Cross-Reference Admission", report)
             self.assertIn("`would_admit`", report)
+            self.assertIn("**Guessed type:** 1", report)
             self.assertIn("`rule_a`", report)
             self.assertIn("`rule_b`", report)
             self.assertIn("`rule_c`", report)
@@ -2488,17 +2629,21 @@ class PartLAndJTests(unittest.TestCase):
             self.assertEqual(excl_header, ["wikidata_qid", "reason"])
             self.assertEqual(excl_rows, [])
 
-            # When flag is enabled, Q2 is admitted with TV type and adult Rx - Hentai tagging.
+            # With default XREF_ADMISSION_ENABLED = True, Q2 and Q7 are admitted with permanent IDs.
             cat_dir_on = Path(tmp) / "catalogue_on"
-            with mock.patch.object(cc, "XREF_ADMISSION_ENABLED", True):
-                summary_on = cc.run_collate(cat_dir_on, sparql_fn=fake, today=FIXED_TODAY)
-            self.assertEqual(summary_on["total"], 2)
-            self.assertEqual(summary_on["xref_summary"]["admitted"], 1)
+            summary_on = cc.run_collate(cat_dir_on, sparql_fn=fake, today=FIXED_TODAY)
+            self.assertEqual(summary_on["total"], 3)
+            self.assertEqual(summary_on["xref_summary"]["admitted"], 2)
+            self.assertEqual(summary_on["xref_summary"]["guessed_type"], 1)
             _, rows_on = _read_csv_dicts(cat_dir_on / "animend_catalogue.csv")
             by_title = {r["title"]: r for r in rows_on}
             self.assertEqual(by_title["Candidate Adult Series"]["type"], "TV")
             self.assertEqual(by_title["Candidate Adult Series"]["rating"], "Rx - Hentai")
             self.assertIn("Hentai", json.loads(by_title["Candidate Adult Series"]["genres"]))
+            self.assertEqual(by_title["Guessed Anime Movie"]["type"], "Movie")
+            self.assertTrue(by_title["Guessed Anime Movie"]["anime_id"])
+            report_on = (cat_dir_on / "report.md").read_text(encoding="utf-8")
+            self.assertIn("`admitted` (guessed: Movie)", report_on)
 
     def test_exclude_csv_blocks_wikidata_and_xref_and_keeps_registry_id(self) -> None:
         members = [("Q1", "Q63952888"), ("Q2", "Q63952888"), ("Q3", "Q999001")]
