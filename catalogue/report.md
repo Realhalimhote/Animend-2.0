@@ -1,12 +1,12 @@
 # AniMend Wikidata Catalogue Report
 
-- **Generated (UTC):** 2026-12-21
-- **Mode used:** full (auto -> full (collation_state.json is missing))
+- **Generated (UTC):** 2026-12-22
+- **Mode used:** incremental (auto -> incremental (state valid, fingerprint matches, full refresh 0.1 days old))
 - **Total titles:** 8699
 - **Held back titles:** 153
 - Adult titles included (tagged Rx - Hentai): 172
-- **Wikidata (auto):** 8699
-- **Wikidata (unchanged preserved):** 0
+- **Wikidata (auto):** 1299
+- **Wikidata (unchanged preserved):** 7400
 - **Wikidata (with manual override):** 0
 - **Manual (existing ID / QID-only / new):** 0 / 0 / 0
 
@@ -14,10 +14,10 @@
 
 | Metric | Count |
 | --- | ---: |
-| Changed | 3037 |
-| New | 279 |
-| Removed | 1 |
-| Unchanged | 5383 |
+| Changed | 1 |
+| New | 0 |
+| Removed | 0 |
+| Unchanged | 8698 |
 
 ## Held Back by Reason
 
@@ -32,44 +32,44 @@ Provenance counts for included Wikidata titles before any manual override.
 
 | Field | Own data | Source work | Magazine | Franchise | Still empty |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `genres` | 4347 | 717 | 0 | 477 | 3158 |
-| `themes` | 1681 | 389 | 0 | 213 | 6416 |
-| `demographics` | 60 | 5 | 1426 | 26 | 7182 |
+| `genres` | 813 | 123 | 0 | 26 | 337 |
+| `themes` | 346 | 71 | 0 | 11 | 871 |
+| `demographics` | 5 | 1 | 333 | 3 | 957 |
 
 ## Top 30 Unmapped Labels
 
 | Rank | Label | Count |
 | ---: | --- | ---: |
-| 1 | `biopunk` | 42 |
-| 2 | `love triangle romance` | 41 |
-| 3 | `animated film` | 40 |
-| 4 | `anti-war fiction` | 39 |
-| 5 | `comedy television series` | 38 |
-| 6 | `light novel` | 38 |
-| 7 | `science fiction video game` | 36 |
-| 8 | `idol anime and manga` | 34 |
-| 9 | `romance adventure game` | 33 |
-| 10 | `children's fiction` | 28 |
-| 11 | `bishōjo game` | 27 |
-| 12 | `band anime and manga` | 26 |
-| 13 | `action game` | 24 |
-| 14 | `action role-playing game` | 24 |
-| 15 | `j-pop` | 24 |
-| 16 | `video game magazine` | 24 |
-| 17 | `pirate fiction` | 23 |
-| 18 | `crossover fiction` | 22 |
-| 19 | `manga` | 22 |
-| 20 | `gacha game` | 21 |
-| 21 | `xianxia` | 21 |
-| 22 | `adventure video game` | 19 |
-| 23 | `fairy tale` | 19 |
-| 24 | `romantic fiction` | 19 |
-| 25 | `adventure television series` | 18 |
-| 26 | `drama television series` | 18 |
-| 27 | `action television series` | 17 |
-| 28 | `fantasy television series` | 17 |
-| 29 | `dating sim` | 16 |
-| 30 | `science fiction television series` | 15 |
+| 1 | `love triangle romance` | 22 |
+| 2 | `children's fiction` | 10 |
+| 3 | `science fiction video game` | 10 |
+| 4 | `anti-war fiction` | 9 |
+| 5 | `battle royale anime and manga` | 8 |
+| 6 | `light novel` | 8 |
+| 7 | `comedy television series` | 6 |
+| 8 | `fantasy television series` | 6 |
+| 9 | `manga` | 6 |
+| 10 | `pirate fiction` | 6 |
+| 11 | `romance adventure game` | 6 |
+| 12 | `toy` | 6 |
+| 13 | `dating sim` | 5 |
+| 14 | `action game` | 4 |
+| 15 | `bildungsroman` | 4 |
+| 16 | `biopunk` | 4 |
+| 17 | `bishōjo game` | 4 |
+| 18 | `crossover fiction` | 4 |
+| 19 | `drama television series` | 4 |
+| 20 | `gacha game` | 4 |
+| 21 | `jidaigeki` | 4 |
+| 22 | `late-night anime` | 4 |
+| 23 | `police` | 4 |
+| 24 | `rescue` | 4 |
+| 25 | `romantic fiction` | 4 |
+| 26 | `science fiction television series` | 4 |
+| 27 | `soft science fiction` | 4 |
+| 28 | `action role-playing game` | 3 |
+| 29 | `action television series` | 3 |
+| 30 | `action-adventure game` | 3 |
 
 ## Field Fill Rates
 
@@ -117,21 +117,22 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 
 | Source | Count |
 | --- | ---: |
-| English alias | 6 |
+| English alias | 3 |
 | English P1476/P1448 | 0 |
 | English Wikipedia | 0 |
 | Romanised Japanese | 0 |
-| Japanese label | 280 |
+| Japanese label | 22 |
 | Still empty | 11 |
 
 ## Run Timing
 
 | Stage | Elapsed (s) |
 | --- | ---: |
-| Class discovery | 0.63 |
-| P4086 discovery | 0.40 |
-| Item details | 39.87 |
-| Title fallback | 0.48 |
-| Enrichment | 37.25 |
-| Collate & report | 0.58 |
-| **Total** | **79.20** |
+| Class discovery | 0.30 |
+| P4086 discovery | 0.18 |
+| Date modified check | 8.60 |
+| Item details | 6.22 |
+| Title fallback | 0.10 |
+| Enrichment | 6.81 |
+| Collate & report | 0.13 |
+| **Total** | **22.34** |
