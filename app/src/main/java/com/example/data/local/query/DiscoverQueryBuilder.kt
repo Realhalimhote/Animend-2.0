@@ -205,6 +205,11 @@ object DiscoverQueryBuilder {
             args.add(year)
         }
 
+        criteria.season?.takeIf { it.isNotBlank() }?.let { season ->
+            whereClauses.add("LOWER(TRIM(${tableAlias}season)) = LOWER(TRIM(?))")
+            args.add(season)
+        }
+
         val explicitlySelectedExplicitGenre = criteria.genres.any {
             it.equals("Hentai", ignoreCase = true) || it.equals("Erotica", ignoreCase = true)
         }

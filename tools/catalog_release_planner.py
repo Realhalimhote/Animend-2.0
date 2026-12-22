@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import catalog_publisher as pub
+import check_catalogue_guards as guards
 
 
 DEFAULT_MAX_BASE_SNAPSHOTS = 4
@@ -96,6 +97,8 @@ def evaluate_provenance_gate(
     production_approval_var: str = "",
     manual_confirm_phrase: str = "",
     dry_run: bool = True,
+    auto_publish_enabled_var: str = "",
+    publish_config_path: Optional[Path] = None,
 ) -> Dict[str, Any]:
     audit = policy.get("provenanceAudit") if isinstance(policy.get("provenanceAudit"), dict) else {}
     policy_enabled = policy.get("productionPublishingEnabled") is True
@@ -140,19 +143,27 @@ def evaluate_provenance_gate(
     provenance_gate_cleared = len(blockers) == 0
 
     activation_blockers: List[str] = []
-    if trigger_type != "manual":
+    if trigger_type == "workflow_run":
+        if str(auto_publish_enabled_var or "").strip().lower() != "true":
+            activation_blockers.append("AUTO_PUBLISH_ENABLED is not set to 'true'")
+        cfg_path = publish_config_path or guards.DEFAULT_PUBLISH_CONFIG_PATH
+        cfg_ok, _cfg_min_app, cfg_errs = guards.check_publish_config(cfg_path)
+        if not cfg_ok:
+            activation_blockers.extend(cfg_errs)
+    elif trigger_type != "manual":
         activation_blockers.append(
             f"trigger_type='{trigger_type}' is not allowed; catalogue publishing is manual-only"
         )
     if is_synthetic:
         activation_blockers.append("synthetic fixtures/records cannot be used for production catalogue updates")
-    if str(production_approval_var or "").strip().lower() != "true":
-        activation_blockers.append("CATALOG_PRODUCTION_PUBLISHING_APPROVED is not set to 'true'")
-    if channel == "production" and not dry_run:
-        if str(manual_confirm_phrase or "").strip() != pub.PRODUCTION_CONFIRM_PHRASE:
-            activation_blockers.append(
-                f"confirm_production_publish does not match '{pub.PRODUCTION_CONFIRM_PHRASE}'"
-            )
+    if trigger_type == "manual":
+        if str(production_approval_var or "").strip().lower() != "true":
+            activation_blockers.append("CATALOG_PRODUCTION_PUBLISHING_APPROVED is not set to 'true'")
+        if channel == "production" and not dry_run:
+            if str(manual_confirm_phrase or "").strip() != pub.PRODUCTION_CONFIRM_PHRASE:
+                activation_blockers.append(
+                    f"confirm_production_publish does not match '{pub.PRODUCTION_CONFIRM_PHRASE}'"
+                )
 
     explicit_activation_granted = len(activation_blockers) == 0
     all_blockers = blockers + activation_blockers
@@ -435,6 +446,11 @@ def run_publisher_plan(
     catalogue_csv_path: Optional[Path] = None,
     baseline_csv_path: Optional[Path] = None,
     id_registry_path: Optional[Path] = None,
+    auto_publish_enabled_var: str = "",
+    publish_config_path: Optional[Path] = None,
+    previous_id_registry_path: Optional[Path] = None,
+    min_rows_guard: int = guards.MIN_CATALOGUE_ROWS,
+    max_changed_rows_guard: int = guards.MAX_CHANGED_ROWS,
 ) -> Dict[str, Any]:
     effective_channel = release_channel
     policy, policy_err = load_source_policy(policy_path)
@@ -561,6 +577,8 @@ def run_publisher_plan(
         production_approval_var=production_approval_var,
         manual_confirm_phrase=manual_confirm_phrase,
         dry_run=dry_run,
+        auto_publish_enabled_var=auto_publish_enabled_var,
+        publish_config_path=publish_config_path,
     )
 
     report: Dict[str, Any] = {
@@ -592,12 +610,26 @@ def run_publisher_plan(
         "upstreamSource": upstream_summary,
     }
 
-    if trigger_type != "manual":
+    if trigger_type not in ("manual", "workflow_run"):
         report["publicationOutcome"] = "blocked"
         report["outcomeReason"] = (
             f"Automated trigger_type='{trigger_type}' is disabled; catalogue publishing is manual-only."
         )
         return report
+
+    effective_min_app_version_code = min_app_version_code
+    if trigger_type == "workflow_run":
+        if str(auto_publish_enabled_var or "").strip().lower() != "true":
+            report["publicationOutcome"] = "blocked"
+            report["outcomeReason"] = "Auto-publish refused: AUTO_PUBLISH_ENABLED is not set to 'true'."
+            return report
+        cfg_path = publish_config_path or guards.DEFAULT_PUBLISH_CONFIG_PATH
+        cfg_ok, cfg_min_app, cfg_errs = guards.check_publish_config(cfg_path)
+        if not cfg_ok or cfg_min_app is None:
+            report["publicationOutcome"] = "blocked"
+            report["outcomeReason"] = "; ".join(cfg_errs)
+            return report
+        effective_min_app_version_code = cfg_min_app
 
     if source_availability != "available" or current_snap is None:
         if effective_channel == "production" and not gate["provenanceGateCleared"]:
@@ -723,6 +755,32 @@ def run_publisher_plan(
     target_snap = dict(current_snap, catalogSequence=resolved_target_seq)
     report["targetSequence"] = resolved_target_seq
 
+    if trigger_type == "workflow_run":
+        prev_id_map: Optional[Dict[str, int]] = None
+        curr_id_map: Optional[Dict[str, int]] = None
+        if previous_id_registry_path is not None and previous_id_registry_path.is_file():
+            prev_id_map = guards.load_id_registry_map(previous_id_registry_path)
+        if resolved_id_registry_path is not None and resolved_id_registry_path.is_file():
+            curr_id_map = guards.load_id_registry_map(resolved_id_registry_path)
+        guards_ok, guard_reasons = guards.evaluate_auto_publish_guards(
+            policy=policy,
+            previous_count=len(latest_prev.get("entriesById") or {}),
+            current_snapshot=current_snap,
+            operation_counts=report["operationCounts"],
+            previous_id_map=prev_id_map,
+            current_id_map=curr_id_map,
+            min_rows=min_rows_guard,
+            max_shrink_fraction=pub.SHRINK_LIMIT,
+            max_changed_rows=max_changed_rows_guard,
+        )
+        if not guards_ok:
+            report["deltaValidationStatus"] = "failed"
+            report["shouldPublish"] = False
+            report["publicationOutcome"] = "blocked"
+            report["guardFailures"] = guard_reasons
+            report["outcomeReason"] = "Auto-publish refused by guard(s): " + "; ".join(guard_reasons)
+            return report
+
     try:
         bundle = pub.generate_release_bundle_from_snapshots(
             previous_snaps=prev_snaps,
@@ -730,7 +788,7 @@ def run_publisher_plan(
             output_dir=output_dir,
             package_id_prefix=package_id_prefix,
             package_version=package_version,
-            min_app_version_code=min_app_version_code,
+            min_app_version_code=effective_min_app_version_code,
             max_app_version_code=max_app_version_code,
             release_channel=effective_channel,
             release_tag=release_tag,

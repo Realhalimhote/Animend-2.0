@@ -1603,7 +1603,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     rec.add_argument("--output-dir", type=Path, required=True)
 
     pln = sub.add_parser("plan", help="Evaluate provenance gate, recover state, diff snapshots, and plan manual release run")
-    pln.add_argument("--trigger-type", choices=("manual",), default="manual")
+    pln.add_argument("--trigger-type", choices=("manual", "workflow_run"), default="manual")
+    pln.add_argument("--auto-publish-enabled-var", default="")
+    pln.add_argument("--publish-config", type=Path, default=None)
+    pln.add_argument("--previous-id-registry", type=Path, default=None)
     pln.add_argument("--policy-file", type=Path, default=DEFAULT_POLICY_PATH)
     pln.add_argument("--releases-json", type=Path, default=None)
     pln.add_argument("--previous", action="append", type=Path, default=[])
@@ -1761,6 +1764,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 catalogue_csv_path=args.catalogue_csv,
                 baseline_csv_path=args.baseline_csv,
                 id_registry_path=args.id_registry,
+                auto_publish_enabled_var=args.auto_publish_enabled_var,
+                publish_config_path=args.publish_config,
+                previous_id_registry_path=args.previous_id_registry,
             )
             args.report_out.parent.mkdir(parents=True, exist_ok=True)
             args.report_out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

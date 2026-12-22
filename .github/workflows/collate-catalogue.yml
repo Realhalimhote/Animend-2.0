@@ -2,8 +2,8 @@ name: Collate Wikidata Catalogue
 
 on:
   schedule:
-    # Weekly run every Monday at 04:00 UTC
-    - cron: "0 4 * * 1"
+    # Daily run at 04:00 UTC (auto refreshes full weekly when last full run > 7 days)
+    - cron: "0 4 * * *"
   workflow_dispatch:
     inputs:
       mode:

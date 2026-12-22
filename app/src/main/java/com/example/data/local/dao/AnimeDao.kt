@@ -210,17 +210,44 @@ interface AnimeDao {
                genresCsv, themesCsv, studiosCsv, coverUrl
         FROM anime
         WHERE isActive = 1
-          AND (year IS NULL OR year <= :maxYear)
+          AND year IS NOT NULL
+          AND year <= :currentYear
+          AND (status IS NULL OR LOWER(TRIM(status)) != 'not yet aired')
+          AND (
+                year < :currentYear
+                OR season IS NULL
+                OR TRIM(season) = ''
+                OR CASE LOWER(TRIM(season))
+                       WHEN 'winter' THEN 1
+                       WHEN 'spring' THEN 2
+                       WHEN 'summer' THEN 3
+                       WHEN 'fall' THEN 4
+                       WHEN 'autumn' THEN 4
+                       ELSE 0
+                   END <= :currentSeasonOrder
+              )
           AND (:includeExplicit = 1 OR ((rating IS NULL OR (LOWER(TRIM(rating)) != 'rx - hentai' AND LOWER(TRIM(rating)) != 'rx' AND LOWER(TRIM(rating)) NOT LIKE 'rx - %'))
             AND LOWER(genresToken) NOT LIKE '%|hentai|%' AND LOWER(genresToken) NOT LIKE '%|erotica|%'))
-        ORDER BY CASE WHEN year IS NULL THEN 1 ELSE 0 END ASC,
-                 year DESC,
+        ORDER BY year DESC,
+                 CASE LOWER(TRIM(COALESCE(season, '')))
+                     WHEN 'fall' THEN 4
+                     WHEN 'autumn' THEN 4
+                     WHEN 'summer' THEN 3
+                     WHEN 'spring' THEN 2
+                     WHEN 'winter' THEN 1
+                     ELSE 0
+                 END DESC,
                  CASE WHEN popularity IS NULL OR popularity <= 0 THEN 999999 ELSE popularity END ASC,
                  animeId ASC
         LIMIT :limit
         """
     )
-    fun observeRecentAnime(maxYear: Int, limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummaryTuple>>
+    fun observeRecentAnime(
+        currentYear: Int,
+        currentSeasonOrder: Int,
+        limit: Int = 20,
+        includeExplicit: Boolean = false
+    ): Flow<List<AnimeSummaryTuple>>
 
     @Query(
         """

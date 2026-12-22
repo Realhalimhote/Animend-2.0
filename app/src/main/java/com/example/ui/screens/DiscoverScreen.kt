@@ -79,6 +79,7 @@ fun DiscoverScreen(
     onSelectStudio: (String?) -> Unit,
     onSelectType: (String?) -> Unit,
     onSelectYear: (Int?) -> Unit,
+    onSelectSeason: (String?) -> Unit = {},
     onSelectSort: (SortOption) -> Unit,
     onClearFilters: () -> Unit,
     onResetEverything: () -> Unit,
@@ -313,6 +314,13 @@ fun DiscoverScreen(
                     )
                 }
             } else {
+                val duplicateTitleKeys = remember(uiState.results) {
+                    uiState.results
+                        .groupingBy { it.displayTitle.trim().lowercase() }
+                        .eachCount()
+                        .filterValues { it > 1 }
+                        .keys
+                }
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Adaptive(minSize = 112.dp),
@@ -327,10 +335,17 @@ fun DiscoverScreen(
                         items = uiState.results,
                         key = { _, item -> item.animeId }
                     ) { _, anime ->
+                        val titleKey = anime.displayTitle.trim().lowercase()
+                        val displayLabel = if (titleKey in duplicateTitleKeys && anime.year != null) {
+                            "${anime.displayTitle} (${anime.year})"
+                        } else {
+                            null
+                        }
                         AnimePosterItem(
                             anime = anime,
                             onClick = { onAnimeClick(anime.animeId) },
                             width = null,
+                            titleOverride = displayLabel,
                             modifier = Modifier.testTag("discover_card_${anime.animeId}")
                         )
                     }
@@ -436,6 +451,32 @@ fun DiscoverScreen(
                             onSelectStudio(if (uiState.criteria.studio == selected) null else selected)
                         }
                     )
+                    if (uiState.facets.seasons.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "Season",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                uiState.facets.seasons.forEach { season ->
+                                    EditorialSelectableTag(
+                                        label = season,
+                                        selected = uiState.criteria.season.equals(season, ignoreCase = true),
+                                        onClick = {
+                                            onSelectSeason(
+                                                if (uiState.criteria.season.equals(season, ignoreCase = true)) null else season
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("discover_season_${season.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (uiState.facets.years.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(

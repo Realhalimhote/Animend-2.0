@@ -1787,18 +1787,18 @@ class CollateCatalogueTests(unittest.TestCase):
             state3 = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertEqual(state3["last_full_refresh_utc"], "2026-06-11T04:00:00Z")
 
-            # 4. Last full refresh older than 28 days -> auto picks full.
-            t39 = t10 + dt.timedelta(days=29)
+            # 4. Last full refresh older than 7 days -> auto picks full.
+            t18 = t10 + dt.timedelta(days=8)
             s4 = cc.run_collate(
-                cat_dir, sparql_fn=fake, now_utc=t39, script_fingerprint="fp-v2"
+                cat_dir, sparql_fn=fake, now_utc=t18, script_fingerprint="fp-v2"
             )
             self.assertEqual(s4["mode"], "full")
-            self.assertIn("28 days", s4["mode_reason"])
+            self.assertIn("7 days", s4["mode_reason"])
 
             # 5. Corrupt state file -> auto falls back to full cleanly.
             state_path.write_text("{not valid json", encoding="utf-8")
             s5 = cc.run_collate(
-                cat_dir, sparql_fn=fake, now_utc=t39 + dt.timedelta(days=1), script_fingerprint="fp-v2"
+                cat_dir, sparql_fn=fake, now_utc=t18 + dt.timedelta(days=1), script_fingerprint="fp-v2"
             )
             self.assertEqual(s5["mode"], "full")
             self.assertIn("unreadable", s5["mode_reason"])
@@ -2130,7 +2130,7 @@ class CollateCatalogueTests(unittest.TestCase):
     def test_collate_workflow_has_mode_input_and_120m_timeout(self) -> None:
         wf_path = TOOLS_DIR.parent / ".github" / "workflows" / "collate-catalogue.yml"
         wf = wf_path.read_text(encoding="utf-8")
-        self.assertIn('cron: "0 4 * * 1"', wf)
+        self.assertIn('cron: "0 4 * * *"', wf)
         self.assertIn("catalogue/manual.csv", wf)
         self.assertIn("workflow_dispatch:", wf)
         self.assertIn("mode:", wf)
@@ -2139,8 +2139,8 @@ class CollateCatalogueTests(unittest.TestCase):
         self.assertIn("git add catalogue/", wf)
 
     def test_incremental_rechecks_date_derived_status(self) -> None:
-        t0 = dt.datetime(2026, 6, 1, 4, 0, tzinfo=dt.timezone.utc)
-        t1 = t0 + dt.timedelta(days=21)  # 2026-06-22 (within 28-day auto full-refresh window)
+        t0 = dt.datetime(2026, 6, 14, 4, 0, tzinfo=dt.timezone.utc)
+        t1 = t0 + dt.timedelta(days=7)  # 2026-06-21 (within 7-day auto full-refresh window)
 
         members = [
             ("Q1", "Q20650540"),  # Movie starting 2026-06-15 -> Not yet aired on t0, Finished Airing on t1
@@ -2844,6 +2844,94 @@ class PartLAndJTests(unittest.TestCase):
             self.assertIn("### Example Titles (up to 20)", report)
             header, _ = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
             self.assertEqual(header, cc.OUTPUT_COLUMNS)
+
+    def test_include_csv_admits_overrides_and_exclude_wins(self) -> None:
+        members = [
+            ("Q1", "Q63952888"),
+            ("Q2", "Q999001"),  # included via include.csv despite failing rules a/b/c & unclear type
+            ("Q3", "Q999002"),  # in both include.csv and exclude.csv -> exclude wins
+            ("Q4", "Q999003"),  # included via include.csv with explicit duration/episode -> Movie
+        ]
+        details = {
+            "Q1": _make_item_bindings(
+                "Q1", en="Normal TV", classes=[("Q63952888", "anime television series")], sitelinks=10
+            ),
+            "Q2": _make_item_bindings(
+                "Q2", en="Included Override", classes=[("Q999001", "franchise")], sitelinks=5
+            ),
+            "Q3": _make_item_bindings(
+                "Q3", en="Excluded Override", classes=[("Q999002", "animated series")], sitelinks=6
+            ),
+            "Q4": _make_item_bindings(
+                "Q4",
+                en="Included Movie Guess",
+                classes=[("Q999003", "anime project")],
+                episodes=["1"],
+                durations=[("90", "Q7727")],
+                sitelinks=7,
+            ),
+        }
+        xref_candidates = {
+            "Q2": {"class_labels": [("Q999001", "franchise")], "ext_ids": {}},
+            "Q3": {"class_labels": [("Q999002", "animated series")], "ext_ids": {"P4086": "1", "P8729": "2"}},
+            "Q4": {"class_labels": [("Q999003", "anime project")], "ext_ids": {"P4086": "3"}},
+        }
+        fake = FakeWikidata(
+            class_members=members, details=details, xref_candidates=xref_candidates
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp) / "catalogue"
+            cat_dir.mkdir(parents=True)
+            _write_manual(
+                cat_dir / "include.csv",
+                cc.INCLUDE_COLUMNS,
+                [["Q2", "manual include"], ["Q3", "should lose to exclude"], ["Q4", "movie guess"]],
+            )
+            _write_manual(
+                cat_dir / "exclude.csv",
+                cc.EXCLUDE_COLUMNS,
+                [["Q3", "explicitly excluded"]],
+            )
+            summary = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            self.assertEqual(summary["total"], 3)
+            self.assertEqual(summary["xref_summary"]["included_via_include_csv"], 2)
+            self.assertEqual(summary["xref_summary"]["excluded"], 1)
+
+            _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            by_title = {r["title"]: r for r in rows}
+            self.assertIn("Normal TV", by_title)
+            self.assertIn("Included Override", by_title)
+            self.assertNotIn("Excluded Override", by_title)
+            self.assertEqual(by_title["Included Override"]["type"], "TV")
+            self.assertEqual(by_title["Included Movie Guess"]["type"], "Movie")
+
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("**Included via include.csv:** 2", report)
+            self.assertIn("**Excluded (`exclude.csv`):** 1", report)
+
+    def test_include_csv_missing_and_header_only_are_fine(self) -> None:
+        members = [("Q1", "Q63952888")]
+        details = {
+            "Q1": _make_item_bindings(
+                "Q1", en="Only TV", classes=[("Q63952888", "anime television series")], sitelinks=10
+            ),
+        }
+        fake = FakeWikidata(class_members=members, details=details)
+        with tempfile.TemporaryDirectory() as tmp:
+            # Missing include.csv is fine and must NOT be created by collator.
+            missing_dir = Path(tmp) / "missing"
+            s1 = cc.run_collate(missing_dir, sparql_fn=fake, today=FIXED_TODAY)
+            self.assertEqual(s1["total"], 1)
+            self.assertEqual(s1["xref_summary"]["included_via_include_csv"], 0)
+            self.assertFalse((missing_dir / "include.csv").exists())
+
+            # Header-only include.csv is fine.
+            header_dir = Path(tmp) / "header_only"
+            header_dir.mkdir(parents=True)
+            _write_manual(header_dir / "include.csv", cc.INCLUDE_COLUMNS, [])
+            s2 = cc.run_collate(header_dir, sparql_fn=fake, today=FIXED_TODAY)
+            self.assertEqual(s2["total"], 1)
+            self.assertEqual(s2["xref_summary"]["included_via_include_csv"], 0)
 
 
 if __name__ == "__main__":

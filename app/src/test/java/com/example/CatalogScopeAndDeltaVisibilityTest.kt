@@ -483,23 +483,23 @@ class CatalogScopeAndDeltaVisibilityTest {
 
         val recentIds2027 = env2027.repository.observeRecentAnime(limit = 20).first().map { it.animeId }
         assertTrue("2027 anime must appear under 2027 clock", 902027 in recentIds2027)
-        assertTrue("2028 (clockYear + 1) anime must appear under 2027 clock", 902028 in recentIds2027)
-        assertFalse("2029 (clockYear + 2) must stay excluded under 2027 clock", 902029 in recentIds2027)
+        assertFalse("2028 (future year) must be excluded from Recent Releases under 2027 clock", 902028 in recentIds2027)
+        assertFalse("2029 (future year) must stay excluded under 2027 clock", 902029 in recentIds2027)
 
         val facetYears2027 = env2027.repository.getCatalogFacets(includeExplicit = false).years
         assertTrue(2027 in facetYears2027)
         assertTrue(2028 in facetYears2027)
         assertFalse(2029 in facetYears2027)
 
-        // Contrast with a 2026 clock on the same data: 2027 is admitted, 2028 is excluded.
+        // Contrast with a 2026 clock on the same data: 2027 and 2028 are both future years for Recent Releases.
         val clock2026 = Clock.fixed(Instant.parse("2026-06-15T12:00:00Z"), ZoneOffset.UTC)
         val env2026 = createInitializedEnv(clock = clock2026)
         val apply2026 = env2026.repository.applyCatalogDeltaJson(futureDeltaJson)
         assertTrue(apply2026 is DeltaApplyResult.Applied)
 
         val recentIds2026 = env2026.repository.observeRecentAnime(limit = 20).first().map { it.animeId }
-        assertTrue(902027 in recentIds2026)
-        assertFalse(902028 in recentIds2026)
+        assertFalse("2027 (future year) must be excluded from Recent Releases under 2026 clock", 902027 in recentIds2026)
+        assertFalse("2028 (future year) must be excluded from Recent Releases under 2026 clock", 902028 in recentIds2026)
 
         val facetYears2026 = env2026.repository.getCatalogFacets(includeExplicit = false).years
         assertTrue(2027 in facetYears2026)

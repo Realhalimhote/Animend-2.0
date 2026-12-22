@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.catalog.remote.CatalogUpdateFailure
 import com.example.data.catalog.remote.CatalogUpdateSyncResult
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.AnimeSummary
@@ -251,6 +252,25 @@ class HomeViewModel(
         viewModelScope.launch {
             try {
                 val result = repository.syncCatalogUpdateOnce()
+                if (result is CatalogUpdateSyncResult.Failed &&
+                    result.failure is CatalogUpdateFailure.NetworkUnavailable
+                ) {
+                    repository.invalidateCatalogDerivedCaches()
+                    val query = searchState.value.query.trim()
+                    if (searchState.value.isSearchActive && query.isNotEmpty()) {
+                        val includeExplicit = repository.getCurrentIncludeExplicitContent()
+                        val rev = repository.catalogRevision.value
+                        val sig = Triple(query, includeExplicit, rev)
+                        runHomeSearchFirstPage(query, includeExplicit, sig).join()
+                    }
+                    refreshState.update {
+                        it.copy(
+                            isRefreshing = false,
+                            feedback = null
+                        )
+                    }
+                    return@launch
+                }
                 if (result is CatalogUpdateSyncResult.Applied) {
                     val query = searchState.value.query.trim()
                     if (searchState.value.isSearchActive && query.isNotEmpty()) {

@@ -36,6 +36,18 @@ interface CatalogSyncDao {
     suspend fun insertAppliedPackage(pkg: AppliedCatalogPackageEntity)
 
     @Query(
+        """
+        DELETE FROM applied_catalog_packages
+        WHERE rowid NOT IN (
+            SELECT rowid FROM applied_catalog_packages
+            ORDER BY appliedAtMs DESC, packageVersion DESC, targetCatalogVersion DESC
+            LIMIT :maxKeep
+        )
+        """
+    )
+    suspend fun pruneAppliedPackages(maxKeep: Int = 20)
+
+    @Query(
         "SELECT * FROM anime_relations WHERE sourceAnimeId = :animeId OR targetAnimeId = :animeId ORDER BY relationOrder ASC, targetAnimeId ASC"
     )
     suspend fun getRelationsForAnime(animeId: Int): List<AnimeRelationEntity>

@@ -2,6 +2,7 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.catalog.remote.CatalogUpdateFailure
 import com.example.data.catalog.remote.CatalogUpdateSyncResult
 import com.example.data.repository.AnimeRepository
 import com.example.domain.model.AnimeSummary
@@ -146,9 +147,46 @@ class DiscoverViewModel(
                         scheduleFeedbackAutoDismiss(newFeedback, autoDismissDelayMs)
                     }
 
-                    is CatalogUpdateSyncResult.AlreadyApplied,
-                    is CatalogUpdateSyncResult.NoUpdateAvailable,
                     is CatalogUpdateSyncResult.Failed -> {
+                        if (result.failure is CatalogUpdateFailure.NetworkUnavailable) {
+                            val currentCriteria = baseState.value.criteria
+                            val targetRevision = repository.catalogRevision.value
+                            val refreshedFacets = repository.getCatalogFacets(
+                                includeExplicit = currentCriteria.includeExplicitContent
+                            )
+                            val refreshedFirstPage = repository.discoverAnimePaged(
+                                criteria = currentCriteria,
+                                page = 0,
+                                pageSize = PAGE_SIZE
+                            )
+                            lastLoadedSignature = currentCriteria to targetRevision
+                            searchJob?.cancel()
+                            baseState.update { current ->
+                                current.copy(
+                                    facets = refreshedFacets,
+                                    results = refreshedFirstPage,
+                                    isLoading = false,
+                                    isLoadingMore = false,
+                                    hasMore = refreshedFirstPage.size >= PAGE_SIZE,
+                                    currentPage = 0,
+                                    isRefreshing = false,
+                                    refreshFeedback = null
+                                )
+                            }
+                        } else {
+                            val newFeedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
+                            baseState.update {
+                                it.copy(
+                                    isRefreshing = false,
+                                    refreshFeedback = newFeedback
+                                )
+                            }
+                            scheduleFeedbackAutoDismiss(newFeedback, autoDismissDelayMs)
+                        }
+                    }
+
+                    is CatalogUpdateSyncResult.AlreadyApplied,
+                    is CatalogUpdateSyncResult.NoUpdateAvailable -> {
                         val newFeedback = CatalogRefreshFeedbackMapper.fromSyncResult(result)
                         baseState.update {
                             it.copy(
@@ -243,6 +281,10 @@ class DiscoverViewModel(
 
     fun setYear(year: Int?) {
         updateCriteria { it.copy(year = year) }
+    }
+
+    fun setSeason(season: String?) {
+        updateCriteria { it.copy(season = season) }
     }
 
     fun setSortBy(sortBy: SortOption) {

@@ -177,31 +177,15 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "Expected release signing SHA-256: ${CERT_SHA256}"
 
-      - name: Verify bundled anime dataset asset
+      - name: Copy latest Wikidata catalogue into assets (release builds only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true }}
         run: |
-          python3 - <<'EOF'
-          import csv, os, sys
+          set -euo pipefail
+          test -f catalogue/animend_catalogue.csv
+          cp catalogue/animend_catalogue.csv app/src/main/assets/anime_full_dataset.csv
 
-          path = "app/src/main/assets/anime_full_dataset.csv"
-          if not os.path.isfile(path):
-              sys.exit(f"ERROR: Missing bundled dataset at {path}")
-
-          valid_ids = set()
-          with open(path, "r", encoding="utf-8") as f:
-              for row in csv.DictReader(f):
-                  raw_id = (row.get("anime_id") or "").strip()
-                  title = (row.get("title") or "").strip()
-                  try:
-                      aid = int(float(raw_id))
-                  except ValueError:
-                      continue
-                  if aid > 0 and title:
-                      valid_ids.add(aid)
-
-          print(f"Verified dataset asset: {len(valid_ids)} unique valid anime records")
-          if len(valid_ids) < 5000:
-              sys.exit(f"ERROR: Expected at least 5000 valid records, found {len(valid_ids)}")
-          EOF
+      - name: Verify bundled anime dataset asset
+        run: python3 tools/check_catalogue_guards.py app/src/main/assets/anime_full_dataset.csv
 
       - name: Run unit tests
         run: |

@@ -29,7 +29,8 @@ class CatalogUpdateCoordinator(
     private val releaseClient: GitHubCatalogReleaseClient,
     private val downloader: StreamingCatalogDownloader,
     private val catalogDeltaApplier: CatalogDeltaApplier,
-    private val appVersionCode: Int
+    private val appVersionCode: Int,
+    private val onFallbackToBaseSnapshot: (suspend () -> Boolean)? = null
 ) {
     private val updateMutex = Mutex()
     private val _isSyncInProgress = MutableStateFlow(false)
@@ -89,8 +90,12 @@ class CatalogUpdateCoordinator(
                             CatalogUpdateSyncResult.Applied(verified = verified, applyResult = applyResult)
                         is DeltaApplyResult.AlreadyApplied ->
                             CatalogUpdateSyncResult.AlreadyApplied(verified = verified, applyResult = applyResult)
-                        is DeltaApplyResult.Rejected ->
+                        is DeltaApplyResult.Rejected -> {
+                            if (shouldFallbackToBaseSnapshot(applyResult.reason)) {
+                                onFallbackToBaseSnapshot?.invoke()
+                            }
                             CatalogUpdateSyncResult.Failed(mapDeltaRejection(verified, applyResult))
+                        }
                     }
                 }
             }
@@ -254,7 +259,45 @@ class CatalogUpdateCoordinator(
 
     private suspend fun applyVerifiedUpdateLocked(
         verified: CatalogPackageDownloadResult.Verified
-    ): DeltaApplyResult = catalogDeltaApplier.applyFromFile(verified.packageFile)
+    ): DeltaApplyResult {
+        return try {
+            catalogDeltaApplier.applyFromFile(verified.packageFile)
+        } finally {
+            withContext(Dispatchers.IO) {
+                deleteDownloadedPackageFiles(verified.packageFile)
+            }
+        }
+    }
+
+    private fun deleteDownloadedPackageFiles(packageFile: java.io.File) {
+        if (packageFile.exists()) {
+            packageFile.delete()
+        }
+        val parent = packageFile.parentFile ?: return
+        val siblings = parent.listFiles() ?: return
+        for (child in siblings) {
+            if (!child.isFile) continue
+            val name = child.name.lowercase()
+            if (name.endsWith(".delta.json") ||
+                name.endsWith(".delta.tmp") ||
+                name.endsWith(".snapshot.json") ||
+                name.endsWith(".snapshot.tmp")
+            ) {
+                child.delete()
+            }
+        }
+    }
+
+    private fun shouldFallbackToBaseSnapshot(reason: DeltaRejectionReason): Boolean =
+        when (reason) {
+            DeltaRejectionReason.INVALID_FORMAT,
+            DeltaRejectionReason.INVALID_CHECKSUM,
+            DeltaRejectionReason.TARGET_NOT_FOUND,
+            DeltaRejectionReason.BASELINE_NOT_INITIALIZED,
+            DeltaRejectionReason.WRONG_BASE_VERSION,
+            DeltaRejectionReason.CONFLICTING_PACKAGE_RECEIPT -> true
+            else -> false
+        }
 
     private suspend fun readValidatedSyncState(): CatalogSyncStateEntity? {
         val prefs = preferencesManager.preferencesFlow.first()

@@ -116,7 +116,11 @@ class AnimeRepository(
                 appVersionCode = BuildConfig.VERSION_CODE
             ),
             catalogDeltaApplier = catalogDeltaApplier,
-            appVersionCode = BuildConfig.VERSION_CODE
+            appVersionCode = BuildConfig.VERSION_CODE,
+            onFallbackToBaseSnapshot = {
+                ensureCatalogImported()
+                true
+            }
         )
     }
     private val _importStatus = MutableStateFlow<ImportStatus>(ImportStatus.Checking)
@@ -385,12 +389,15 @@ class AnimeRepository(
     fun observeTopRatedAnime(limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummary>> =
         animeDao.observeTopRatedAnime(limit, includeExplicit).map { list -> list.map { it.toDomain() } }
 
-    fun observeRecentAnime(limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummary>> =
-        animeDao.observeRecentAnime(
-            maxYear = currentMaxCatalogYear(),
+    fun observeRecentAnime(limit: Int = 20, includeExplicit: Boolean = false): Flow<List<AnimeSummary>> {
+        val (currentYear, currentSeasonOrder) = currentCatalogYearAndSeasonOrder()
+        return animeDao.observeRecentAnime(
+            currentYear = currentYear,
+            currentSeasonOrder = currentSeasonOrder,
             limit = limit,
             includeExplicit = includeExplicit
         ).map { list -> list.map { it.toDomain() } }
+    }
 
     fun observeByGenre(
         genre: String,
@@ -450,6 +457,19 @@ class AnimeRepository(
         val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
         calendar.timeInMillis = clock.millis()
         return calendar.get(Calendar.YEAR) + 1
+    }
+
+    private fun currentCatalogYearAndSeasonOrder(): Pair<Int, Int> {
+        val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+        calendar.timeInMillis = clock.millis()
+        val year = calendar.get(Calendar.YEAR)
+        val seasonOrder = when (calendar.get(Calendar.MONTH)) {
+            Calendar.JANUARY, Calendar.FEBRUARY, Calendar.MARCH -> 1
+            Calendar.APRIL, Calendar.MAY, Calendar.JUNE -> 2
+            Calendar.JULY, Calendar.AUGUST, Calendar.SEPTEMBER -> 3
+            else -> 4
+        }
+        return year to seasonOrder
     }
 
     fun resurfaceBucketFor(nowMs: Long = clock.millis()): Long =

@@ -49,15 +49,17 @@ BATCH_SIZE = 200
 FIRST_ANIMEND_ID = 1000001
 SHRINK_LIMIT = 0.05
 STATE_FILENAME = "collation_state.json"
-FULL_REFRESH_MAX_AGE_DAYS = 28
+FULL_REFRESH_MAX_AGE_DAYS = 7
 MODIFIED_OVERLAP_DAYS = 3
 POPULARITY_STABILITY_THRESHOLD = 100
 VALID_MODES: Tuple[str, ...] = ("auto", "incremental", "full")
 
-# Part L / L2: cross-reference admission.
+# Part L / L2 / I2: cross-reference admission and user-managed lists.
 XREF_ADMISSION_ENABLED = True
 EXCLUDE_FILENAME = "exclude.csv"
 EXCLUDE_COLUMNS: List[str] = ["wikidata_qid", "reason"]
+INCLUDE_FILENAME = "include.csv"
+INCLUDE_COLUMNS: List[str] = ["wikidata_qid", "reason"]
 
 XREF_PROPERTY_LABELS: Dict[str, str] = {
     "mal": "MyAnimeList anime ID",
@@ -1734,6 +1736,7 @@ def evaluate_xref_candidate(
     excluded_qids: Set[str],
     admission_enabled: bool = False,
     episodes: Sequence[str] = (),
+    included_qids: Optional[Set[str]] = None,
 ) -> Dict[str, Any]:
     """Evaluate a single unrecognised_format candidate against Part L / L2 rules."""
     present_ids = {k: v for k, v in external_ids.items() if v and v.strip()}
@@ -1780,9 +1783,16 @@ def evaluate_xref_candidate(
     # Rule a: >= 2 IDs normally, or >= 3 for generic series labels when no "anim" label.
     passes_rule_a = id_count >= 3 if (has_generic_series and not has_anim) else id_count >= 2
 
+    included_set = included_qids or set()
     if qid in excluded_qids:
         outcome = "excluded"
         admit = False
+    elif qid in included_set:
+        if inferred_type not in VALID_TYPES:
+            inferred_type = guess_anime_xref_type(durations_min, episodes=episodes)
+            type_guessed = True
+        outcome = "included_via_include_csv"
+        admit = True
     elif not passes_rule_a:
         outcome = "rule_a"
         admit = False
@@ -1825,6 +1835,7 @@ def fetch_xref_evaluations(
     excluded_qids: Set[str],
     batch_size: int = BATCH_SIZE,
     admission_enabled: bool = False,
+    included_qids: Optional[Set[str]] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
     """Fetch external-ID statements + P31 labels and evaluate Part L candidates."""
     if not candidates:
@@ -1885,6 +1896,7 @@ def fetch_xref_evaluations(
                 excluded_qids=excluded_qids,
                 admission_enabled=admission_enabled,
                 episodes=episodes,
+                included_qids=included_qids,
             )
         )
     return evaluations, {k: v[0] for k, v in resolved_props.items()}
@@ -2809,6 +2821,45 @@ def load_exclude_csv(path: Path) -> Tuple[Dict[str, str], bool]:
     return excluded, False
 
 
+def load_include_csv(path: Path) -> Dict[str, str]:
+    """Load and validate user-managed catalogue/include.csv (wikidata_qid, reason).
+
+    Read-only: never creates or writes the file. Missing or header-only files return ``{}``.
+    """
+    if not path.exists():
+        return {}
+
+    with path.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header is None:
+            return {}
+        normalized_header = [col.strip().lstrip("\ufeff") for col in header]
+        if normalized_header != INCLUDE_COLUMNS:
+            raise CollationError(
+                f"Invalid header in {path}: expected {INCLUDE_COLUMNS}, "
+                f"got {normalized_header}."
+            )
+        included: Dict[str, str] = {}
+        for line_num, row in enumerate(reader, start=2):
+            if not row or all(not cell.strip() for cell in row):
+                continue
+            if len(row) > len(INCLUDE_COLUMNS):
+                raise CollationError(
+                    f"Malformed row {line_num} in {path}: expected "
+                    f"{len(INCLUDE_COLUMNS)} cells, got {len(row)}."
+                )
+            qid = row[0].strip()
+            reason = row[1].strip() if len(row) > 1 else ""
+            if not QID_RE.match(qid):
+                raise CollationError(
+                    f"Invalid wikidata_qid {qid!r} on line {line_num} of {path}."
+                )
+            if qid not in included:
+                included[qid] = reason
+    return included
+
+
 def load_manual_csv(
     path: Path, registry: IdRegistry
 ) -> Tuple[List[ManualRow], bool, List[str]]:
@@ -3477,8 +3528,11 @@ def collate(
 
         if effective_row.get("type", "").strip() not in VALID_TYPES:
             xref_ev = xref_by_qid.get(qid)
+            is_include_override = (
+                xref_ev is not None and xref_ev.get("outcome") == "included_via_include_csv"
+            )
             if (
-                xref_admission_enabled
+                (xref_admission_enabled or is_include_override)
                 and xref_ev is not None
                 and xref_ev.get("qualifies")
                 and qid not in excluded_set
@@ -3904,6 +3958,7 @@ def build_report(
     xref_counts = Counter(str(ev.get("outcome", "")) for ev in evals_list)
     qualifying_count = sum(1 for ev in evals_list if ev.get("qualifies"))
     admitted_count = xref_counts.get("admitted", 0)
+    included_via_csv_count = xref_counts.get("included_via_include_csv", 0)
     guessed_type_count = sum(
         1 for ev in evals_list if ev.get("qualifies") and ev.get("type_guessed")
     )
@@ -3916,6 +3971,7 @@ def build_report(
             f"- **Candidates evaluated:** {len(evals_list)}",
             f"- **Would-admit:** {qualifying_count}",
             f"- **Admitted:** {admitted_count}",
+            f"- **Included via include.csv:** {included_via_csv_count}",
             f"- **Guessed type:** {guessed_type_count}",
             f"- **Rejected by rule a (insufficient external IDs):** {xref_counts.get('rule_a', 0)}",
             f"- **Rejected by rule b (no qualifying class label / ID count):** {xref_counts.get('rule_b', 0)}",
@@ -4104,6 +4160,7 @@ def run_collate(
     todo_path = catalogue_dir / "todo.csv"
     manual_path = catalogue_dir / "manual.csv"
     exclude_path = catalogue_dir / EXCLUDE_FILENAME
+    include_path = catalogue_dir / INCLUDE_FILENAME
     report_path = catalogue_dir / "report.md"
     state_path = catalogue_dir / STATE_FILENAME
 
@@ -4122,6 +4179,8 @@ def run_collate(
     )
     excluded_map, created_starter_exclude = load_exclude_csv(exclude_path)
     excluded_qids = set(excluded_map.keys())
+    included_map = load_include_csv(include_path)
+    included_qids = set(included_map.keys())
     prev_count = count_previous_catalogue_rows(catalogue_path)
 
     mode_used, mode_reason, prev_state, prev_rows, prev_raw, prev_todo = select_collation_mode(
@@ -4190,6 +4249,15 @@ def run_collate(
                 if prev_year >= min_recheck_year:
                     status_recheck_qids.add(qid)
 
+        include_force_qids = {
+            qid
+            for qid in included_qids
+            if qid not in excluded_qids
+            and (
+                qid not in registry.by_qid
+                or registry.by_qid[qid].animend_id not in prev_rows
+            )
+        }
         changed_qids = (
             new_qids
             | modified_qids
@@ -4197,6 +4265,7 @@ def run_collate(
             | todo_qids
             | missing_from_prev_outputs
             | status_recheck_qids
+            | include_force_qids
         ) & discovered_set
 
         unchanged_qids = (discovered_set - changed_qids) - excluded_qids
@@ -4243,6 +4312,7 @@ def run_collate(
         excluded_qids=excluded_qids,
         batch_size=batch_size,
         admission_enabled=XREF_ADMISSION_ENABLED,
+        included_qids=included_qids,
     )
     stage_timings.append(("Cross-reference check", max(0.0, time.monotonic() - t_xref)))
 
@@ -4391,6 +4461,9 @@ def run_collate(
         "candidates": len(xref_evals),
         "would_admit": sum(1 for ev in xref_evals if ev.get("qualifies")),
         "admitted": sum(1 for ev in xref_evals if ev.get("outcome") == "admitted"),
+        "included_via_include_csv": sum(
+            1 for ev in xref_evals if ev.get("outcome") == "included_via_include_csv"
+        ),
         "guessed_type": sum(
             1 for ev in xref_evals if ev.get("qualifies") and ev.get("type_guessed")
         ),

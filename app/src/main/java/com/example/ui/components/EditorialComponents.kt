@@ -322,8 +322,10 @@ fun AnimePosterItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     width: Dp? = 136.dp,
-    showMatchReason: Boolean = false
+    showMatchReason: Boolean = false,
+    titleOverride: String? = null
 ) {
+    val shownTitle = titleOverride?.takeIf { it.isNotBlank() } ?: anime.displayTitle
     val sizeModifier = if (width != null) modifier.width(width) else modifier.fillMaxWidth()
     Column(
         modifier = sizeModifier
@@ -333,7 +335,7 @@ fun AnimePosterItem(
             .semantics(mergeDescendants = true) {}
     ) {
         AnimePosterArtwork(
-            title = anime.displayTitle,
+            title = shownTitle,
             type = anime.type,
             year = anime.year,
             primaryGenre = anime.genres.firstOrNull(),
@@ -341,7 +343,7 @@ fun AnimePosterItem(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = anime.displayTitle,
+            text = shownTitle,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onBackground,
             maxLines = 2,

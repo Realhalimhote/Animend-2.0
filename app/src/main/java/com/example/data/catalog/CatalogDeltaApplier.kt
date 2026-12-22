@@ -170,6 +170,7 @@ class CatalogDeltaApplier(
                                 appliedAtMs = now
                             )
                         )
+                        catalogSyncDao.pruneAppliedPackages(MAX_APPLIED_RECEIPTS)
                         catalogSyncDao.upsertSyncState(
                             validSync.copy(
                                 currentCatalogVersion = manifest.targetCatalogVersion,
@@ -402,6 +403,7 @@ class CatalogDeltaApplier(
 
     companion object {
         private const val BATCH_FLUSH_THRESHOLD = 500
+        const val MAX_APPLIED_RECEIPTS = 20
 
         private fun applySparsePatch(base: AnimeEntity, patch: AnimePatchRecord): AnimeEntity {
             val nextTitle = patch.title.resolve(base.title)

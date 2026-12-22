@@ -23,7 +23,12 @@ object UnusedAnimeDaoStub : AnimeDao {
     override suspend fun updateCoverUrl(animeId: Int, coverUrl: String) = Unit
     override fun observePopularAnime(limit: Int, includeExplicit: Boolean): Flow<List<AnimeSummaryTuple>> = emptyFlow()
     override fun observeTopRatedAnime(limit: Int, includeExplicit: Boolean): Flow<List<AnimeSummaryTuple>> = emptyFlow()
-    override fun observeRecentAnime(maxYear: Int, limit: Int, includeExplicit: Boolean): Flow<List<AnimeSummaryTuple>> = emptyFlow()
+    override fun observeRecentAnime(
+        currentYear: Int,
+        currentSeasonOrder: Int,
+        limit: Int,
+        includeExplicit: Boolean
+    ): Flow<List<AnimeSummaryTuple>> = emptyFlow()
     override fun observeByGenre(genre: String, limit: Int, includeExplicit: Boolean): Flow<List<AnimeSummaryTuple>> = emptyFlow()
     override fun observeContinueExploring(limit: Int, includeExplicit: Boolean): Flow<List<AnimeSummaryTuple>> = emptyFlow()
     override suspend fun searchDiscoverPaged(query: SupportSQLiteQuery): List<AnimeSummaryTuple> = emptyList()

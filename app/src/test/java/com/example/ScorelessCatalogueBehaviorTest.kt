@@ -165,7 +165,7 @@ class ScorelessCatalogueBehaviorTest {
         assertTrue(recent.isNotEmpty())
         assertEquals("Newest non-explicit genreless title must lead Recent", 1000001, recent.first().animeId)
         assertFalse(recent.any { it.animeId == 1000005 })
-        assertTrue("Undated entries still follow dated entries", recent.last().animeId == 1000006)
+        assertFalse("Undated entries are excluded from Recent Releases", recent.any { it.animeId == 1000006 })
 
         val action = repo.observeByGenre("Action", 10, includeExplicit = false).first()
         assertEquals(listOf(1000002, 1000004), action.map { it.animeId })

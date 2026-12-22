@@ -112,6 +112,7 @@ data class FilterCriteria(
     val studio: String? = null,
     val type: String? = null,
     val year: Int? = null,
+    val season: String? = null,
     val sortBy: SortOption = SortOption.POPULARITY,
     val includeExplicitContent: Boolean = false
 ) {
@@ -121,7 +122,8 @@ data class FilterCriteria(
             demographics.size +
             (if (studio != null) 1 else 0) +
             (if (type != null) 1 else 0) +
-            (if (year != null) 1 else 0)
+            (if (year != null) 1 else 0) +
+            (if (season != null) 1 else 0)
 }
 
 data class CatalogFacets(
@@ -131,6 +133,7 @@ data class CatalogFacets(
     val studios: List<String> = emptyList(),
     val types: List<String> = emptyList(),
     val years: List<Int> = emptyList(),
+    val seasons: List<String> = DEFAULT_SEASONS,
     val hasScores: Boolean = false,
     val hasRanks: Boolean = false
 ) {
@@ -140,6 +143,10 @@ data class CatalogFacets(
             if (hasScores) add(SortOption.RATING)
             if (hasRanks) add(SortOption.RANKING)
         }
+
+    companion object {
+        val DEFAULT_SEASONS: List<String> = listOf("Winter", "Spring", "Summer", "Fall")
+    }
 }
 
 data class UserPreferences(

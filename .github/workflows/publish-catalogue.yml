@@ -1,6 +1,11 @@
 name: Publish Incremental Catalogue Updates
 
 on:
+  workflow_run:
+    workflows:
+      - "Collate Wikidata Catalogue"
+    types:
+      - completed
   workflow_dispatch:
     inputs:
       source_mode:
@@ -85,6 +90,7 @@ concurrency:
 jobs:
   plan-and-validate:
     name: Evaluate Provenance Gate, Recover State, Generate & Validate
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && vars.AUTO_PUBLISH_ENABLED == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -119,6 +125,7 @@ jobs:
       - name: Plan, generate, and validate catalogue update
         id: plan_step
         env:
+          EVENT_NAME: ${{ github.event_name }}
           SOURCE_MODE: ${{ inputs.source_mode }}
           CATALOGUE_CSV: ${{ inputs.catalogue_csv }}
           PREVIOUS_SNAPSHOTS: ${{ inputs.previous_snapshots }}
@@ -133,6 +140,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           CONFIRM_PROD: ${{ inputs.confirm_production_publish }}
           PROD_APPROVAL_VAR: ${{ vars.CATALOG_PRODUCTION_PUBLISHING_APPROVED }}
+          AUTO_PUBLISH_ENABLED_VAR: ${{ vars.AUTO_PUBLISH_ENABLED }}
           REPO_FULL: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -145,12 +153,29 @@ jobs:
           OWNER="${REPO_FULL%%/*}"
           REPO="${REPO_FULL#*/}"
           PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          EFFECTIVE_CHANNEL="${RELEASE_CHANNEL:-test}"
-          MANUAL_SOURCE_MODE="${SOURCE_MODE:-wikidata}"
+          if [ "${EVENT_NAME}" = "workflow_run" ]; then
+            TRIGGER_TYPE="workflow_run"
+            EFFECTIVE_CHANNEL="production"
+            MANUAL_SOURCE_MODE="wikidata"
+            EFFECTIVE_DRY_RUN="false"
+            RESOLVED_MIN_APP="$(python3 -c 'import json; v=json.load(open("tools/catalogue_publish_config.json")).get("minAppVersionCode"); print("" if v is None else v)')"
+            if [ -z "${RESOLVED_MIN_APP}" ]; then
+              echo "::error::Auto-publish refused: minAppVersionCode in tools/catalogue_publish_config.json is null."
+              exit 1
+            fi
+          else
+            TRIGGER_TYPE="manual"
+            EFFECTIVE_CHANNEL="${RELEASE_CHANNEL:-test}"
+            MANUAL_SOURCE_MODE="${SOURCE_MODE:-wikidata}"
+            EFFECTIVE_DRY_RUN="${DRY_RUN:-true}"
+            RESOLVED_MIN_APP="${MIN_APP_VERSION:-3}"
+          fi
 
           ARGS=(
-            --trigger-type manual
+            --trigger-type "${TRIGGER_TYPE}"
             --policy-file tools/catalogue_source_policy.json
+            --publish-config tools/catalogue_publish_config.json
+            --auto-publish-enabled-var "${AUTO_PUBLISH_ENABLED_VAR:-}"
             --source-mode "${MANUAL_SOURCE_MODE}"
             --baseline-csv app/src/main/assets/anime_full_dataset.csv
             --id-registry catalogue/animend_ids.csv
@@ -158,7 +183,7 @@ jobs:
             --report-out "${REPORT_FILE}"
             --package-id "${PACKAGE_ID:-catalog-delta}"
             --package-version "${PACKAGE_VERSION:-1}"
-            --min-app-version-code "${MIN_APP_VERSION:-3}"
+            --min-app-version-code "${RESOLVED_MIN_APP}"
             --release-channel "${EFFECTIVE_CHANNEL}"
             --owner "${OWNER}"
             --repository "${REPO}"
@@ -175,7 +200,7 @@ jobs:
             ARGS+=(--catalogue-csv "${CATALOGUE_CSV:-catalogue/animend_catalogue.csv}" --auto-sequence)
           fi
 
-          if [ "${DRY_RUN:-true}" = "false" ]; then
+          if [ "${EFFECTIVE_DRY_RUN}" = "false" ]; then
             ARGS+=(--no-dry-run)
           else
             ARGS+=(--dry-run)
@@ -208,7 +233,7 @@ jobs:
             exit 1
           fi
 
-          if [ "${DRY_RUN:-true}" = "false" ] && [ "${EFFECTIVE_CHANNEL}" = "production" ] && [ "${OUTCOME}" = "blocked" ]; then
+          if [ "${EFFECTIVE_DRY_RUN}" = "false" ] && [ "${EFFECTIVE_CHANNEL}" = "production" ] && [ "${OUTCOME}" = "blocked" ]; then
             echo "::error::Production catalogue publication blocked: ${OUTCOME_REASON}"
             exit 1
           fi
@@ -271,6 +296,7 @@ jobs:
       - name: Re-verify safeguards, regenerate deterministically, and validate assets
         id: build_assets
         env:
+          EVENT_NAME: ${{ github.event_name }}
           SOURCE_MODE: ${{ inputs.source_mode }}
           CATALOGUE_CSV: ${{ inputs.catalogue_csv }}
           PREVIOUS_SNAPSHOTS: ${{ inputs.previous_snapshots }}
@@ -285,6 +311,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           CONFIRM_PROD: ${{ inputs.confirm_production_publish }}
           PROD_APPROVAL_VAR: ${{ vars.CATALOG_PRODUCTION_PUBLISHING_APPROVED }}
+          AUTO_PUBLISH_ENABLED_VAR: ${{ vars.AUTO_PUBLISH_ENABLED }}
           PUBLISHED_AT: ${{ needs.plan-and-validate.outputs.published_at }}
           REPO_FULL: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -298,15 +325,29 @@ jobs:
           OWNER="${REPO_FULL%%/*}"
           REPO="${REPO_FULL#*/}"
 
-          if [ "${DRY_RUN:-true}" = "true" ]; then
-            echo "::error::Refusing to publish while dry_run=true."
-            exit 1
+          if [ "${EVENT_NAME}" = "workflow_run" ]; then
+            TRIGGER_TYPE="workflow_run"
+            MANUAL_SOURCE_MODE="wikidata"
+            RESOLVED_MIN_APP="$(python3 -c 'import json; v=json.load(open("tools/catalogue_publish_config.json")).get("minAppVersionCode"); print("" if v is None else v)')"
+            if [ -z "${RESOLVED_MIN_APP}" ]; then
+              echo "::error::Auto-publish refused: minAppVersionCode in tools/catalogue_publish_config.json is null."
+              exit 1
+            fi
+          else
+            TRIGGER_TYPE="manual"
+            if [ "${DRY_RUN:-true}" = "true" ]; then
+              echo "::error::Refusing to publish while dry_run=true."
+              exit 1
+            fi
+            MANUAL_SOURCE_MODE="${SOURCE_MODE:-wikidata}"
+            RESOLVED_MIN_APP="${MIN_APP_VERSION:-3}"
           fi
 
-          MANUAL_SOURCE_MODE="${SOURCE_MODE:-wikidata}"
           ARGS=(
-            --trigger-type manual
+            --trigger-type "${TRIGGER_TYPE}"
             --policy-file tools/catalogue_source_policy.json
+            --publish-config tools/catalogue_publish_config.json
+            --auto-publish-enabled-var "${AUTO_PUBLISH_ENABLED_VAR:-}"
             --source-mode "${MANUAL_SOURCE_MODE}"
             --baseline-csv app/src/main/assets/anime_full_dataset.csv
             --id-registry catalogue/animend_ids.csv
@@ -314,7 +355,7 @@ jobs:
             --report-out "${REPORT_FILE}"
             --package-id "${PACKAGE_ID:-catalog-delta}"
             --package-version "${PACKAGE_VERSION:-1}"
-            --min-app-version-code "${MIN_APP_VERSION:-3}"
+            --min-app-version-code "${RESOLVED_MIN_APP}"
             --release-channel "${RELEASE_CHANNEL}"
             --owner "${OWNER}"
             --repository "${REPO}"

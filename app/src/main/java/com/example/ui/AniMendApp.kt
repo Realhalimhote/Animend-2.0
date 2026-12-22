@@ -362,6 +362,7 @@ private fun MainScaffold(appContainer: AppContainer) {
                             onSelectStudio = discoverViewModel::setStudio,
                             onSelectType = discoverViewModel::setType,
                             onSelectYear = discoverViewModel::setYear,
+                            onSelectSeason = discoverViewModel::setSeason,
                             onSelectSort = discoverViewModel::setSortBy,
                             onClearFilters = discoverViewModel::clearAllFilters,
                             onResetEverything = discoverViewModel::resetEverything,
