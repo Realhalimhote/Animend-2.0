@@ -2284,7 +2284,7 @@ class PartLAndJTests(unittest.TestCase):
         self.assertEqual(ev_special["outcome"], "would_admit")
         self.assertTrue(ev_special["qualifies"])
         self.assertEqual(ev_special["inferred_type"], "Special")
-        self.assertFalse(ev_special["type_guessed"])
+        self.assertNotIn("type_guessed", ev_special)
 
         # Series-like -> TV
         ev_tv = cc.evaluate_xref_candidate(
@@ -2447,61 +2447,29 @@ class PartLAndJTests(unittest.TestCase):
         self.assertEqual(ev_anime_2["outcome"], "unclear_type")
         self.assertFalse(ev_anime_2["qualifies"])
 
-        # Part L2 unclear-type guessing for 'anime' labels with >= 3 IDs.
-        ev_guess_movie = cc.evaluate_xref_candidate(
-            "Q72",
-            "Anime Movie Guess",
-            {"mal": "1", "anilist": "2", "anidb": "3"},
-            ["anime"],
-            [("Q907", "anime")],
-            [90.0],
-            excluded_qids=set(),
-            episodes=["1"],
-        )
-        self.assertTrue(ev_guess_movie["qualifies"])
-        self.assertEqual(ev_guess_movie["inferred_type"], "Movie")
-        self.assertTrue(ev_guess_movie["type_guessed"])
-
-        ev_guess_special = cc.evaluate_xref_candidate(
-            "Q73",
-            "Anime Special Guess",
-            {"mal": "1", "anilist": "2", "anidb": "3"},
-            ["anime project"],
-            [("Q908", "anime project")],
-            [35.0],
-            excluded_qids=set(),
-            episodes=["1"],
-        )
-        self.assertTrue(ev_guess_special["qualifies"])
-        self.assertEqual(ev_guess_special["inferred_type"], "Special")
-        self.assertTrue(ev_guess_special["type_guessed"])
-
-        ev_guess_tv_ep = cc.evaluate_xref_candidate(
-            "Q74",
-            "Anime Multi-Ep Guess",
-            {"mal": "1", "anilist": "2", "anidb": "3"},
-            ["anime"],
-            [("Q907", "anime")],
-            [24.0],
-            excluded_qids=set(),
-            episodes=["12"],
-        )
-        self.assertTrue(ev_guess_tv_ep["qualifies"])
-        self.assertEqual(ev_guess_tv_ep["inferred_type"], "TV")
-        self.assertTrue(ev_guess_tv_ep["type_guessed"])
-
-        ev_guess_tv_default = cc.evaluate_xref_candidate(
-            "Q75",
-            "Anime Default TV Guess",
-            {"mal": "1", "anilist": "2", "anidb": "3"},
-            ["anime"],
-            [("Q907", "anime")],
-            [],
-            excluded_qids=set(),
-        )
-        self.assertTrue(ev_guess_tv_default["qualifies"])
-        self.assertEqual(ev_guess_tv_default["inferred_type"], "TV")
-        self.assertTrue(ev_guess_tv_default["type_guessed"])
+        # Part P: guess_anime_xref_type is removed; unclear-type 'anime' items with >= 3 IDs are held back.
+        self.assertFalse(hasattr(cc, "guess_anime_xref_type"))
+        for qid_t, label_t, durs_t, eps_t in (
+            ("Q72", "anime", [90.0], ["1"]),
+            ("Q73", "anime project", [35.0], ["1"]),
+            ("Q74", "anime", [24.0], ["12"]),
+            ("Q75", "anime", [], []),
+        ):
+            ev_held = cc.evaluate_xref_candidate(
+                qid_t,
+                f"Unclear {qid_t}",
+                {"mal": "1", "anilist": "2", "anidb": "3"},
+                [label_t],
+                [("Q907", label_t)],
+                durs_t,
+                excluded_qids=set(),
+                episodes=eps_t,
+            )
+            # 24 min single duration with 12 episodes is still unclear because ep_count != 1.
+            self.assertFalse(ev_held["qualifies"], msg=qid_t)
+            self.assertEqual(ev_held["outcome"], "unclear_type", msg=qid_t)
+            self.assertEqual(ev_held["inferred_type"], "", msg=qid_t)
+            self.assertNotIn("type_guessed", ev_held, msg=qid_t)
 
         # Excluded QID overrides qualifying candidate
         ev_excl = cc.evaluate_xref_candidate(
@@ -2602,22 +2570,27 @@ class PartLAndJTests(unittest.TestCase):
             with mock.patch.object(cc, "XREF_ADMISSION_ENABLED", False):
                 summary_off = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
             self.assertEqual(summary_off["total"], 1)
-            self.assertEqual(summary_off["xref_summary"]["would_admit"], 2)
+            self.assertEqual(summary_off["xref_summary"]["would_admit"], 1)
             self.assertEqual(summary_off["xref_summary"]["admitted"], 0)
-            self.assertEqual(summary_off["xref_summary"]["guessed_type"], 1)
+            self.assertNotIn("guessed_type", summary_off["xref_summary"])
             self.assertEqual(summary_off["xref_summary"]["rule_a"], 1)
             self.assertEqual(summary_off["xref_summary"]["rule_b"], 1)
             self.assertEqual(summary_off["xref_summary"]["rule_c"], 1)
-            self.assertEqual(summary_off["xref_summary"]["unclear_type"], 1)
+            self.assertEqual(summary_off["xref_summary"]["unclear_type"], 2)
 
             header, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
             self.assertEqual([r["title"] for r in rows], ["Included TV"])
             self.assertNotIn("image_url", header)
             self.assertNotIn("poster", header)
+            _, todo_off = _read_csv_dicts(cat_dir / "todo.csv")
+            todo_reasons_off = {r["wikidata_qid"]: r["reason"] for r in todo_off}
+            self.assertEqual(todo_reasons_off["Q6"], "unclear_type")
+            self.assertEqual(todo_reasons_off["Q7"], "unclear_type")
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
             self.assertIn("## Cross-Reference Admission", report)
             self.assertIn("`would_admit`", report)
-            self.assertIn("**Guessed type:** 1", report)
+            self.assertIn("**Held back for unclear type:** 2", report)
+            self.assertNotIn("Guessed type", report)
             self.assertIn("`rule_a`", report)
             self.assertIn("`rule_b`", report)
             self.assertIn("`rule_c`", report)
@@ -2629,21 +2602,27 @@ class PartLAndJTests(unittest.TestCase):
             self.assertEqual(excl_header, ["wikidata_qid", "reason"])
             self.assertEqual(excl_rows, [])
 
-            # With default XREF_ADMISSION_ENABLED = True, Q2 and Q7 are admitted with permanent IDs.
+            # With default XREF_ADMISSION_ENABLED = True, only Q2 (clear type TV) is admitted.
+            # Q6 and Q7 (unclear type) are held back in todo.csv with reason unclear_type.
             cat_dir_on = Path(tmp) / "catalogue_on"
             summary_on = cc.run_collate(cat_dir_on, sparql_fn=fake, today=FIXED_TODAY)
-            self.assertEqual(summary_on["total"], 3)
-            self.assertEqual(summary_on["xref_summary"]["admitted"], 2)
-            self.assertEqual(summary_on["xref_summary"]["guessed_type"], 1)
+            self.assertEqual(summary_on["total"], 2)
+            self.assertEqual(summary_on["xref_summary"]["admitted"], 1)
+            self.assertEqual(summary_on["xref_summary"]["unclear_type"], 2)
+            self.assertNotIn("guessed_type", summary_on["xref_summary"])
             _, rows_on = _read_csv_dicts(cat_dir_on / "animend_catalogue.csv")
             by_title = {r["title"]: r for r in rows_on}
             self.assertEqual(by_title["Candidate Adult Series"]["type"], "TV")
             self.assertEqual(by_title["Candidate Adult Series"]["rating"], "Rx - Hentai")
             self.assertIn("Hentai", json.loads(by_title["Candidate Adult Series"]["genres"]))
-            self.assertEqual(by_title["Guessed Anime Movie"]["type"], "Movie")
-            self.assertTrue(by_title["Guessed Anime Movie"]["anime_id"])
+            self.assertNotIn("Guessed Anime Movie", by_title)
+            _, todo_on = _read_csv_dicts(cat_dir_on / "todo.csv")
+            todo_reasons_on = {r["wikidata_qid"]: r["reason"] for r in todo_on}
+            self.assertEqual(todo_reasons_on["Q6"], "unclear_type")
+            self.assertEqual(todo_reasons_on["Q7"], "unclear_type")
             report_on = (cat_dir_on / "report.md").read_text(encoding="utf-8")
-            self.assertIn("`admitted` (guessed: Movie)", report_on)
+            self.assertIn("**Held back for unclear type:** 2", report_on)
+            self.assertNotIn("guessed:", report_on)
 
     def test_exclude_csv_blocks_wikidata_and_xref_and_keeps_registry_id(self) -> None:
         members = [("Q1", "Q63952888"), ("Q2", "Q63952888"), ("Q3", "Q999001")]
@@ -2848,23 +2827,23 @@ class PartLAndJTests(unittest.TestCase):
     def test_include_csv_admits_overrides_and_exclude_wins(self) -> None:
         members = [
             ("Q1", "Q63952888"),
-            ("Q2", "Q999001"),  # included via include.csv despite failing rules a/b/c & unclear type
+            ("Q2", "Q999001"),  # included via include.csv with clear series label -> admitted (skips rules a/b/c)
             ("Q3", "Q999002"),  # in both include.csv and exclude.csv -> exclude wins
-            ("Q4", "Q999003"),  # included via include.csv with explicit duration/episode -> Movie
+            ("Q4", "Q999003"),  # included via include.csv with unclear type -> held back as unclear_type
         ]
         details = {
             "Q1": _make_item_bindings(
                 "Q1", en="Normal TV", classes=[("Q63952888", "anime television series")], sitelinks=10
             ),
             "Q2": _make_item_bindings(
-                "Q2", en="Included Override", classes=[("Q999001", "franchise")], sitelinks=5
+                "Q2", en="Included Clear Series", classes=[("Q999001", "television series")], sitelinks=5
             ),
             "Q3": _make_item_bindings(
                 "Q3", en="Excluded Override", classes=[("Q999002", "animated series")], sitelinks=6
             ),
             "Q4": _make_item_bindings(
                 "Q4",
-                en="Included Movie Guess",
+                en="Included Unclear Type",
                 classes=[("Q999003", "anime project")],
                 episodes=["1"],
                 durations=[("90", "Q7727")],
@@ -2872,7 +2851,7 @@ class PartLAndJTests(unittest.TestCase):
             ),
         }
         xref_candidates = {
-            "Q2": {"class_labels": [("Q999001", "franchise")], "ext_ids": {}},
+            "Q2": {"class_labels": [("Q999001", "television series")], "ext_ids": {}},
             "Q3": {"class_labels": [("Q999002", "animated series")], "ext_ids": {"P4086": "1", "P8729": "2"}},
             "Q4": {"class_labels": [("Q999003", "anime project")], "ext_ids": {"P4086": "3"}},
         }
@@ -2885,7 +2864,7 @@ class PartLAndJTests(unittest.TestCase):
             _write_manual(
                 cat_dir / "include.csv",
                 cc.INCLUDE_COLUMNS,
-                [["Q2", "manual include"], ["Q3", "should lose to exclude"], ["Q4", "movie guess"]],
+                [["Q2", "clear series label, skip rule a"], ["Q3", "should lose to exclude"], ["Q4", "unclear type"]],
             )
             _write_manual(
                 cat_dir / "exclude.csv",
@@ -2893,20 +2872,27 @@ class PartLAndJTests(unittest.TestCase):
                 [["Q3", "explicitly excluded"]],
             )
             summary = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
-            self.assertEqual(summary["total"], 3)
-            self.assertEqual(summary["xref_summary"]["included_via_include_csv"], 2)
+            self.assertEqual(summary["total"], 2)
+            self.assertEqual(summary["xref_summary"]["included_via_include_csv"], 1)
+            self.assertEqual(summary["xref_summary"]["unclear_type"], 1)
             self.assertEqual(summary["xref_summary"]["excluded"], 1)
 
             _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
             by_title = {r["title"]: r for r in rows}
             self.assertIn("Normal TV", by_title)
-            self.assertIn("Included Override", by_title)
+            self.assertIn("Included Clear Series", by_title)
+            self.assertEqual(by_title["Included Clear Series"]["type"], "TV")
             self.assertNotIn("Excluded Override", by_title)
-            self.assertEqual(by_title["Included Override"]["type"], "TV")
-            self.assertEqual(by_title["Included Movie Guess"]["type"], "Movie")
+            self.assertNotIn("Included Unclear Type", by_title)
+
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            todo_by_qid = {r["wikidata_qid"]: r["reason"] for r in todo_rows}
+            self.assertEqual(todo_by_qid.get("Q4"), "unclear_type")
+            self.assertNotIn("Q3", todo_by_qid)
 
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
-            self.assertIn("**Included via include.csv:** 2", report)
+            self.assertIn("**Included via include.csv:** 1", report)
+            self.assertIn("**Held back for unclear type:** 1", report)
             self.assertIn("**Excluded (`exclude.csv`):** 1", report)
 
     def test_include_csv_missing_and_header_only_are_fine(self) -> None:

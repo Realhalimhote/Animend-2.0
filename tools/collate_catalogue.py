@@ -1712,20 +1712,6 @@ def infer_xref_type(
     return ""
 
 
-def guess_anime_xref_type(
-    durations_min: Sequence[float],
-    episodes: Sequence[str] = (),
-) -> str:
-    """Guess type for Part L2 unclear-type 'anime' items with >= 3 IDs."""
-    ep_count = _parse_single_episode_count(episodes)
-    single_minutes = _single_duration_minutes(durations_min)
-    if ep_count == 1 and single_minutes is not None:
-        if single_minutes >= 40:
-            return "Movie"
-        return "Special"
-    return "TV"
-
-
 def evaluate_xref_candidate(
     qid: str,
     title: str,
@@ -1756,7 +1742,6 @@ def evaluate_xref_candidate(
             seen_labels_low.add(clean.lower())
 
     inferred_type = infer_xref_type(instance_of, durations_min, episodes=episodes)
-    type_guessed = False
 
     matched_banned: List[str] = []
     for lbl in dedup_labels:
@@ -1767,7 +1752,6 @@ def evaluate_xref_candidate(
 
     labels_low = [lbl.lower() for lbl in dedup_labels]
     has_anim = any("anim" in low for low in labels_low)
-    has_anime = any("anime" in low for low in labels_low)
     has_generic_series = any(low in XREF_GENERIC_SERIES_LABELS for low in labels_low)
     has_no_class_label = len(dedup_labels) == 0
 
@@ -1789,10 +1773,11 @@ def evaluate_xref_candidate(
         admit = False
     elif qid in included_set:
         if inferred_type not in VALID_TYPES:
-            inferred_type = guess_anime_xref_type(durations_min, episodes=episodes)
-            type_guessed = True
-        outcome = "included_via_include_csv"
-        admit = True
+            outcome = "unclear_type"
+            admit = False
+        else:
+            outcome = "included_via_include_csv"
+            admit = True
     elif not passes_rule_a:
         outcome = "rule_a"
         admit = False
@@ -1803,14 +1788,8 @@ def evaluate_xref_candidate(
         outcome = "rule_c"
         admit = False
     elif inferred_type not in VALID_TYPES:
-        if has_anime and id_count >= 3:
-            inferred_type = guess_anime_xref_type(durations_min, episodes=episodes)
-            type_guessed = True
-            outcome = "admitted" if admission_enabled else "would_admit"
-            admit = True
-        else:
-            outcome = "unclear_type"
-            admit = False
+        outcome = "unclear_type"
+        admit = False
     else:
         outcome = "admitted" if admission_enabled else "would_admit"
         admit = True
@@ -1821,7 +1800,6 @@ def evaluate_xref_candidate(
         "external_ids": present_ids,
         "class_labels": dedup_labels,
         "inferred_type": inferred_type,
-        "type_guessed": type_guessed,
         "matched_banned": matched_banned,
         "outcome": outcome,
         "qualifies": admit,
@@ -3563,7 +3541,11 @@ def collate(
                         effective_row["synopsis"] = generate_synopsis(effective_row)
                     source_counts["xref_admitted"] += 1
             if effective_row.get("type", "").strip() not in VALID_TYPES:
-                reason = "unrecognised_format"
+                reason = (
+                    "unclear_type"
+                    if (xref_ev is not None and xref_ev.get("outcome") == "unclear_type")
+                    else "unrecognised_format"
+                )
                 todo_rows.append(
                     {
                         "wikidata_qid": qid,
@@ -3959,9 +3941,7 @@ def build_report(
     qualifying_count = sum(1 for ev in evals_list if ev.get("qualifies"))
     admitted_count = xref_counts.get("admitted", 0)
     included_via_csv_count = xref_counts.get("included_via_include_csv", 0)
-    guessed_type_count = sum(
-        1 for ev in evals_list if ev.get("qualifies") and ev.get("type_guessed")
-    )
+    unclear_type_count = xref_counts.get("unclear_type", 0)
     lines.extend(
         [
             "",
@@ -3972,11 +3952,10 @@ def build_report(
             f"- **Would-admit:** {qualifying_count}",
             f"- **Admitted:** {admitted_count}",
             f"- **Included via include.csv:** {included_via_csv_count}",
-            f"- **Guessed type:** {guessed_type_count}",
+            f"- **Held back for unclear type:** {unclear_type_count}",
             f"- **Rejected by rule a (insufficient external IDs):** {xref_counts.get('rule_a', 0)}",
             f"- **Rejected by rule b (no qualifying class label / ID count):** {xref_counts.get('rule_b', 0)}",
             f"- **Rejected by rule c (excluded P31 class label):** {xref_counts.get('rule_c', 0)}",
-            f"- **Rejected by unclear type:** {xref_counts.get('unclear_type', 0)}",
             f"- **Excluded (`{EXCLUDE_FILENAME}`):** {excluded_count}",
             "",
         ]
@@ -3989,11 +3968,7 @@ def build_report(
             ids_str = ", ".join(f"{k}:{v}" for k, v in sorted(ext_ids.items())) or "*(none)*"
             labels_str = ", ".join(ev.get("class_labels", []) or ()) or "*(none)*"
             outcome = str(ev.get("outcome", ""))
-            rule_cell = (
-                f"`{outcome}` (guessed: {ev.get('inferred_type', '')})"
-                if ev.get("type_guessed") and ev.get("qualifies")
-                else f"`{outcome}`"
-            )
+            rule_cell = f"`{outcome}`"
             lines.append(
                 f"| `{ev.get('qid', '')}` | {_md_cell(str(ev.get('title', '')))} | "
                 f"{_md_cell(ids_str)} | {_md_cell(labels_str)} | {rule_cell} |"
@@ -4463,9 +4438,6 @@ def run_collate(
         "admitted": sum(1 for ev in xref_evals if ev.get("outcome") == "admitted"),
         "included_via_include_csv": sum(
             1 for ev in xref_evals if ev.get("outcome") == "included_via_include_csv"
-        ),
-        "guessed_type": sum(
-            1 for ev in xref_evals if ev.get("qualifies") and ev.get("type_guessed")
         ),
         "rule_a": sum(1 for ev in xref_evals if ev.get("outcome") == "rule_a"),
         "rule_b": sum(1 for ev in xref_evals if ev.get("outcome") == "rule_b"),
