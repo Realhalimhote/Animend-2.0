@@ -242,7 +242,13 @@ jobs:
 
           apk_path = "app/build/outputs/apk/release/app-release.apk"
           apk_size = os.path.getsize(apk_path)
-          print(f"Release APK built at {apk_path} ({apk_size} bytes)")
+          apk_size_mb = apk_size / (1024 * 1024)
+          print(f"Release APK built at {apk_path} ({apk_size} bytes / {apk_size_mb:.2f} MB)")
+          if apk_size < 1024 * 1024:
+              sys.exit(
+                  f"ERROR: Release APK is under 1 MB ({apk_size} bytes / {apk_size_mb:.2f} MB). "
+                  "R8 or resource shrinking may have removed too much."
+              )
 
           with open("app/build.gradle.kts", "r", encoding="utf-8") as gf:
               gradle_text = gf.read()
@@ -322,8 +328,19 @@ jobs:
 
           asset_entry = "assets/anime_full_dataset.csv"
           with zipfile.ZipFile(apk_path, "r") as zf:
-              if asset_entry not in zf.namelist():
+              namelist = set(zf.namelist())
+              if "classes.dex" not in namelist:
+                  sys.exit(f"ERROR: classes.dex is missing from {apk_path}")
+              print(f"Verified classes.dex present in {apk_path}")
+              if asset_entry not in namelist:
                   sys.exit(f"ERROR: {asset_entry} is not packaged inside {apk_path}")
+              asset_info = zf.getinfo(asset_entry)
+              compress_label = (
+                  "STORED (uncompressed)"
+                  if asset_info.compress_type == zipfile.ZIP_STORED
+                  else f"compress_type={asset_info.compress_type}"
+              )
+              print(f"Bundled dataset asset {asset_entry}: {asset_info.file_size} bytes, {compress_label}")
               valid_ids = set()
               with zf.open(asset_entry, "r") as raw:
                   for row in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8")):
@@ -368,7 +385,7 @@ jobs:
           if summary_path:
               with open(summary_path, "a", encoding="utf-8") as sf:
                   sf.write("### AniMend Release APK Verification\n")
-                  sf.write(f"- **APK:** `{apk_filename}` ({apk_size} bytes)\n")
+                  sf.write(f"- **APK:** `{apk_filename}` ({apk_size} bytes / {apk_size_mb:.2f} MB)\n")
                   sf.write(f"- **APK SHA-256:** `{apk_sha256}`\n")
                   sf.write(f"- **applicationId:** `{app_id}`\n")
                   sf.write(f"- **versionCode:** `{ver_code}`\n")
