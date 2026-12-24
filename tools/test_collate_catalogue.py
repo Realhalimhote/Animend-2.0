@@ -3229,5 +3229,75 @@ class PartQOriginalLanguageTests(unittest.TestCase):
             self.assertIn("| `Q2` | Becomes English | English | United States |", section)
 
 
+    def test_unlabelled_p364_returns_missing_and_stays(self) -> None:
+        self.assertEqual(cc.classify_original_language([("Q999", "")]), "missing")
+        self.assertEqual(cc.classify_original_language([("Q999", "   ")]), "missing")
+
+        members = [("Q301", "Q63952888")]
+        details = {
+            "Q301": _make_item_bindings(
+                "Q301",
+                en="Unlabelled Lang Show",
+                classes=[("Q63952888", "anime television series")],
+                sitelinks=10,
+                original_languages=[("Q999", "")],
+            ),
+        }
+        fake = FakeWikidata(class_members=members, details=details)
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp)
+            summary = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            self.assertEqual(summary["total"], 1)
+            self.assertEqual(summary["held_back"], 0)
+
+            _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            self.assertEqual([r["title"] for r in rows], ["Unlabelled Lang Show"])
+
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            self.assertEqual(todo_rows, [])
+
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            section = report.split("## Held back: not Japanese or Chinese", 1)[1]
+            self.assertIn("- **Held back (`not_japanese_or_chinese`):** 0", section)
+            self.assertIn("- **Titles with no P364 (stayed):** 1", section)
+
+    def test_labelled_non_japanese_plus_unlabelled_p364_is_held_back(self) -> None:
+        self.assertEqual(
+            cc.classify_original_language([("Q1860", "English"), ("Q999", "")]),
+            "not_japanese_or_chinese",
+        )
+
+        members = [("Q302", "Q63952888")]
+        details = {
+            "Q302": _make_item_bindings(
+                "Q302",
+                en="Mixed English And Unlabelled",
+                classes=[("Q63952888", "anime television series")],
+                sitelinks=10,
+                original_languages=[("Q1860", "English"), ("Q999", "")],
+                countries_of_origin=[("Q30", "United States")],
+            ),
+        }
+        fake = FakeWikidata(class_members=members, details=details)
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp)
+            summary = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+            self.assertEqual(summary["total"], 0)
+            self.assertEqual(summary["held_back"], 1)
+
+            _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            self.assertEqual(rows, [])
+
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            self.assertEqual(len(todo_rows), 1)
+            self.assertEqual(todo_rows[0]["wikidata_qid"], "Q302")
+            self.assertEqual(todo_rows[0]["reason"], "not_japanese_or_chinese")
+
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            section = report.split("## Held back: not Japanese or Chinese", 1)[1]
+            self.assertIn("- **Held back (`not_japanese_or_chinese`):** 1", section)
+            self.assertIn("- **Titles with no P364 (stayed):** 0", section)
+
+
 if __name__ == "__main__":
     unittest.main()

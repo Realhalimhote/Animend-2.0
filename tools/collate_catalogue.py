@@ -858,10 +858,10 @@ def classify_original_language(
     original_languages: Sequence[Tuple[str, str]],
 ) -> str:
     """Classify a candidate's P364 values: 'missing', 'allowed', or 'not_japanese_or_chinese'."""
-    present = [(q.strip(), lbl.strip()) for q, lbl in original_languages if q.strip() or lbl.strip()]
-    if not present:
+    labelled = [(q.strip(), lbl.strip()) for q, lbl in original_languages if lbl.strip()]
+    if not labelled:
         return "missing"
-    if any(is_japanese_or_chinese_language(q, lbl) for q, lbl in present):
+    if any(is_japanese_or_chinese_language(q, lbl) for q, lbl in labelled):
         return "allowed"
     return ORIGINAL_LANGUAGE_HOLD_REASON
 
