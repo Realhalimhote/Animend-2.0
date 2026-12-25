@@ -1,7 +1,7 @@
 {
-  "last_run_utc": "2026-12-25T11:24:00Z",
-  "last_full_refresh_utc": "2026-12-25T11:02:50Z",
-  "script_fingerprint": "833a7af12e15d1308938bf42ace46adac7ca4f547f8c9b964035fdf275ae9ae5",
+  "last_run_utc": "2026-12-25T11:43:17Z",
+  "last_full_refresh_utc": "2026-12-25T11:43:17Z",
+  "script_fingerprint": "b37f5d0d194d7b3f3e7f3cc0ad6c0a1cc8235ee5182607ba4a399f6e2dc76c7b",
   "manual_qids": [],
   "discovered_qid_count": 8860,
   "missing_p495_qids": [
@@ -211,5 +211,13 @@
     "Q142311986",
     "Q142436874",
     "Q142464067"
+  ],
+  "language_rescued_qids": [
+    "Q1613495",
+    "Q5837184",
+    "Q15971587",
+    "Q97339311",
+    "Q123354230",
+    "Q137004234"
   ]
 }
