@@ -2938,7 +2938,7 @@ class PartLAndJTests(unittest.TestCase):
             self.assertEqual(s2["xref_summary"]["included_via_include_csv"], 0)
 
 
-class PartQOriginalLanguageTests(unittest.TestCase):
+class PartQOriginCountryTests(unittest.TestCase):
     def test_details_query_fetches_p364_and_p495_in_same_pass(self) -> None:
         query = cc.build_details_query(["Q1", "Q2"])
         self.assertIn("wdt:P364 ?origLang", query)
@@ -2950,101 +2950,121 @@ class PartQOriginalLanguageTests(unittest.TestCase):
         self.assertIn('FILTER(LANG(?origLangLabel) = "en")', query)
         self.assertIn('FILTER(LANG(?countryLabel) = "en")', query)
 
-    def test_original_language_filter_rules_todo_and_report(self) -> None:
+    def test_origin_country_filter_rules_todo_and_report(self) -> None:
         members = [
-            ("Q1", "Q63952888"),   # English -> held back
-            ("Q2", "Q63952888"),   # Japanese -> stays
-            ("Q3", "Q63952888"),   # Mandarin -> stays
-            ("Q4", "Q63952888"),   # Cantonese -> stays
-            ("Q5", "Q63952888"),   # label contains "Chinese" -> stays
-            ("Q6", "Q63952888"),   # P364 missing, P495 US -> stays (counted as no P364)
-            ("Q7", "Q63952888"),   # both missing -> stays (counted as no P364)
-            ("Q8", "Q63952888"),   # English, in exclude.csv -> excluded wins
-            ("Q9", "Q63952888"),   # English, in include.csv -> STILL held back (no override)
-            ("Q10", "Q63952888"),  # English + Japanese -> stays
-            ("Q11", "Q63952888"),  # Taiwanese Hokkien -> stays
-            ("Q12", "Q63952888"),  # Standard Chinese & Wu Chinese -> stays
-            ("Q13", "Q63952888"),  # French + English -> held back (xref check covered separately)
+            ("Q1", "Q63952888"),   # US-only -> held back
+            ("Q2", "Q63952888"),   # France-only -> held back
+            ("Q3", "Q63952888"),   # Japan -> stays
+            ("Q4", "Q63952888"),   # South Korea -> stays
+            ("Q5", "Q63952888"),   # People's Republic of China -> stays
+            ("Q6", "Q63952888"),   # Hong Kong -> stays
+            ("Q7", "Q63952888"),   # Taiwan -> stays
+            ("Q8", "Q63952888"),   # Macau -> stays
+            ("Q9", "Q63952888"),   # Japan + US -> stays
+            ("Q10", "Q63952888"),  # English language + country Japan -> stays
+            ("Q11", "Q63952888"),  # Missing country + English language -> stays (no P495)
+            ("Q12", "Q63952888"),  # Both missing -> stays (no P495)
+            ("Q13", "Q63952888"),  # US-only, in exclude.csv -> excluded wins
+            ("Q14", "Q63952888"),  # US-only, in include.csv -> STILL held back (no override)
+            ("Q15", "Q63952888"),  # label containing "china" -> stays
+            ("Q16", "Q63952888"),  # label containing "korea" -> stays
         ]
         details = {
             "Q1": _make_item_bindings(
-                "Q1", en="English Show", classes=[("Q63952888", "anime television series")],
+                "Q1", en="US Only Show", classes=[("Q63952888", "anime television series")],
                 sitelinks=50,
-                original_languages=[("Q1860", "English")],
+                original_languages=[("Q5287", "Japanese")],
                 countries_of_origin=[("Q30", "United States")],
             ),
             "Q2": _make_item_bindings(
-                "Q2", en="Japanese Show", classes=[("Q63952888", "anime television series")],
+                "Q2", en="France Only Show", classes=[("Q63952888", "anime television series")],
+                sitelinks=45,
+                original_languages=[("Q150", "French")],
+                countries_of_origin=[("Q142", "France")],
+            ),
+            "Q3": _make_item_bindings(
+                "Q3", en="Japan Show", classes=[("Q63952888", "anime television series")],
                 sitelinks=40,
                 original_languages=[("Q5287", "Japanese")],
                 countries_of_origin=[("Q17", "Japan")],
             ),
-            "Q3": _make_item_bindings(
-                "Q3", en="Mandarin Show", classes=[("Q63952888", "anime television series")],
-                sitelinks=35,
-                original_languages=[("Q9192", "Mandarin")],
-            ),
             "Q4": _make_item_bindings(
-                "Q4", en="Cantonese Show", classes=[("Q63952888", "anime television series")],
-                sitelinks=30,
-                original_languages=[("Q9186", "Cantonese")],
+                "Q4", en="South Korea Show", classes=[("Q63952888", "anime television series")],
+                sitelinks=35,
+                countries_of_origin=[("Q884", "South Korea")],
             ),
             "Q5": _make_item_bindings(
-                "Q5", en="Chinese Variant Show", classes=[("Q63952888", "anime television series")],
-                sitelinks=25,
-                original_languages=[("Q33350", "Hakka Chinese")],
+                "Q5", en="China Show", classes=[("Q63952888", "anime television series")],
+                sitelinks=30,
+                countries_of_origin=[("Q148", "People's Republic of China")],
             ),
             "Q6": _make_item_bindings(
-                "Q6", en="Missing Lang US Country", classes=[("Q63952888", "anime television series")],
-                sitelinks=20,
-                countries_of_origin=[("Q30", "United States")],
+                "Q6", en="Hong Kong Show", classes=[("Q63952888", "anime television series")],
+                sitelinks=25,
+                countries_of_origin=[("Q8646", "Hong Kong")],
             ),
             "Q7": _make_item_bindings(
-                "Q7", en="Missing Both", classes=[("Q63952888", "anime television series")],
-                sitelinks=15,
+                "Q7", en="Taiwan Show", classes=[("Q63952888", "anime television series")],
+                sitelinks=22,
+                countries_of_origin=[("Q865", "Taiwan")],
             ),
             "Q8": _make_item_bindings(
-                "Q8", en="Excluded English", classes=[("Q63952888", "anime television series")],
+                "Q8", en="Macau Show", classes=[("Q63952888", "anime television series")],
+                sitelinks=20,
+                countries_of_origin=[("Q14773", "Macau")],
+            ),
+            "Q9": _make_item_bindings(
+                "Q9", en="Japan US CoProd", classes=[("Q63952888", "anime television series")],
+                sitelinks=18,
+                original_languages=[("Q1860", "English")],
+                countries_of_origin=[("Q17", "Japan"), ("Q30", "United States")],
+            ),
+            "Q10": _make_item_bindings(
+                "Q10", en="English Lang Japan Country", classes=[("Q63952888", "anime television series")],
+                sitelinks=16,
+                original_languages=[("Q1860", "English")],
+                countries_of_origin=[("Q17", "Japan")],
+            ),
+            "Q11": _make_item_bindings(
+                "Q11", en="Missing Country English Lang", classes=[("Q63952888", "anime television series")],
+                sitelinks=15,
+                original_languages=[("Q1860", "English")],
+            ),
+            "Q12": _make_item_bindings(
+                "Q12", en="Missing Both", classes=[("Q63952888", "anime television series")],
+                sitelinks=14,
+            ),
+            "Q13": _make_item_bindings(
+                "Q13", en="Excluded US", classes=[("Q63952888", "anime television series")],
                 sitelinks=12,
                 original_languages=[("Q1860", "English")],
                 countries_of_origin=[("Q30", "United States")],
             ),
-            "Q9": _make_item_bindings(
-                "Q9", en="Included English", classes=[("Q63952888", "anime television series")],
+            "Q14": _make_item_bindings(
+                "Q14", en="Included US", classes=[("Q63952888", "anime television series")],
                 sitelinks=11,
                 original_languages=[("Q1860", "English")],
-                countries_of_origin=[("Q145", "United Kingdom")],
+                countries_of_origin=[("Q30", "United States")],
             ),
-            "Q10": _make_item_bindings(
-                "Q10", en="Bilingual JP EN", classes=[("Q63952888", "anime television series")],
+            "Q15": _make_item_bindings(
+                "Q15", en="China Variant Show", classes=[("Q63952888", "anime television series")],
                 sitelinks=10,
-                original_languages=[("Q1860", "English"), ("Q5287", "Japanese")],
+                countries_of_origin=[("Q9991", "Republic of China")],
             ),
-            "Q11": _make_item_bindings(
-                "Q11", en="Hokkien Show", classes=[("Q63952888", "anime television series")],
+            "Q16": _make_item_bindings(
+                "Q16", en="Korea Variant Show", classes=[("Q63952888", "anime television series")],
                 sitelinks=9,
-                original_languages=[("Q36778", "Taiwanese Hokkien")],
-            ),
-            "Q12": _make_item_bindings(
-                "Q12", en="Standard Wu Show", classes=[("Q63952888", "anime television series")],
-                sitelinks=8,
-                original_languages=[("Q727694", "Standard Chinese"), ("Q34290", "Wu Chinese")],
-            ),
-            "Q13": _make_item_bindings(
-                "Q13", en="French English Show", classes=[("Q63952888", "anime television series")],
-                sitelinks=7,
-                original_languages=[("Q150", "French"), ("Q1860", "English")],
-                countries_of_origin=[("Q142", "France"), ("Q30", "United States")],
+                countries_of_origin=[("Q9992", "Korea")],
             ),
         }
         fake = FakeWikidata(class_members=members, details=details)
         with tempfile.TemporaryDirectory() as tmp:
             cat_dir = Path(tmp)
-            _write_manual(cat_dir / "exclude.csv", cc.EXCLUDE_COLUMNS, [["Q8", "user excluded"]])
-            _write_manual(cat_dir / "include.csv", cc.INCLUDE_COLUMNS, [["Q9", "try override"]])
+            _write_manual(cat_dir / "exclude.csv", cc.EXCLUDE_COLUMNS, [["Q13", "user excluded"]])
+            _write_manual(cat_dir / "include.csv", cc.INCLUDE_COLUMNS, [["Q14", "try override"]])
 
             summary = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
-            self.assertEqual(summary["total"], 9)
+            self.assertEqual(summary["total"], 12)
             self.assertEqual(summary["held_back"], 3)
 
             # Verify no extra full pass beyond the single batched details query.
@@ -3056,15 +3076,18 @@ class PartQOriginalLanguageTests(unittest.TestCase):
             self.assertEqual(
                 titles,
                 {
-                    "Japanese Show",
-                    "Mandarin Show",
-                    "Cantonese Show",
-                    "Chinese Variant Show",
-                    "Missing Lang US Country",
+                    "Japan Show",
+                    "South Korea Show",
+                    "China Show",
+                    "Hong Kong Show",
+                    "Taiwan Show",
+                    "Macau Show",
+                    "Japan US CoProd",
+                    "English Lang Japan Country",
+                    "Missing Country English Lang",
                     "Missing Both",
-                    "Bilingual JP EN",
-                    "Hokkien Show",
-                    "Standard Wu Show",
+                    "China Variant Show",
+                    "Korea Variant Show",
                 },
             )
 
@@ -3074,31 +3097,28 @@ class PartQOriginalLanguageTests(unittest.TestCase):
                 todo_by_qid,
                 {
                     "Q1": "not_japanese_or_chinese",
-                    "Q9": "not_japanese_or_chinese",
-                    "Q13": "not_japanese_or_chinese",
+                    "Q2": "not_japanese_or_chinese",
+                    "Q14": "not_japanese_or_chinese",
                 },
             )
-            self.assertNotIn("Q8", todo_by_qid)
+            self.assertNotIn("Q13", todo_by_qid)
 
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
-            self.assertIn("## Held back: not Japanese or Chinese", report)
-            section = report.split("## Held back: not Japanese or Chinese", 1)[1]
+            self.assertIn("## Held back: not made in Japan, Korea or China", report)
+            section = report.split("## Held back: not made in Japan, Korea or China", 1)[1]
             self.assertIn("- **Held back (`not_japanese_or_chinese`):** 3", section)
-            self.assertIn("- **Titles with no P364 (stayed):** 2", section)
-            self.assertIn("| `Q1` | English Show | English | United States |", section)
-            self.assertIn("| `Q9` | Included English | English | United Kingdom |", section)
-            self.assertIn(
-                "| `Q13` | French English Show | French, English | France, United States |",
-                section,
-            )
-            self.assertNotIn("Excluded English", section)
+            self.assertIn("- **Titles with no P495 (stayed):** 2", section)
+            self.assertIn("| `Q1` | US Only Show | Japanese | United States |", section)
+            self.assertIn("| `Q2` | France Only Show | French | France |", section)
+            self.assertIn("| `Q14` | Included US | English | United States |", section)
+            self.assertNotIn("Excluded US", section)
 
-    def test_xref_admitted_english_held_back_even_with_include_csv(self) -> None:
+    def test_xref_admitted_us_held_back_even_with_include_csv(self) -> None:
         p4086 = ["Q201", "Q202"]
         details = {
             "Q201": _make_item_bindings(
                 "Q201",
-                en="Xref English",
+                en="Xref US",
                 classes=[("Q5398426", "television series")],
                 sitelinks=10,
                 original_languages=[("Q1860", "English")],
@@ -3106,10 +3126,10 @@ class PartQOriginalLanguageTests(unittest.TestCase):
             ),
             "Q202": _make_item_bindings(
                 "Q202",
-                en="Xref Japanese",
+                en="Xref Japan",
                 classes=[("Q5398426", "television series")],
                 sitelinks=12,
-                original_languages=[("Q5287", "Japanese")],
+                original_languages=[("Q1860", "English")],
                 countries_of_origin=[("Q17", "Japan")],
             ),
         }
@@ -3130,7 +3150,7 @@ class PartQOriginalLanguageTests(unittest.TestCase):
             cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
 
             _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
-            self.assertEqual([r["title"] for r in rows], ["Xref Japanese"])
+            self.assertEqual([r["title"] for r in rows], ["Xref Japan"])
 
             _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
             self.assertEqual(len(todo_rows), 1)
@@ -3138,28 +3158,28 @@ class PartQOriginalLanguageTests(unittest.TestCase):
             self.assertEqual(todo_rows[0]["reason"], "not_japanese_or_chinese")
 
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
-            section = report.split("## Held back: not Japanese or Chinese", 1)[1]
+            section = report.split("## Held back: not made in Japan, Korea or China", 1)[1]
             self.assertIn("- **Held back (`not_japanese_or_chinese`):** 1", section)
-            self.assertIn("| `Q201` | Xref English | English | United States |", section)
+            self.assertIn("| `Q201` | Xref US | English | United States |", section)
 
-    def test_incremental_language_eligibility_transitions(self) -> None:
+    def test_incremental_origin_country_eligibility_transitions(self) -> None:
         t0 = dt.datetime(2026, 4, 1, 12, 0, tzinfo=dt.timezone.utc)
         t1 = dt.datetime(2026, 4, 2, 12, 0, tzinfo=dt.timezone.utc)
         members = [("Q1", "Q63952888"), ("Q2", "Q63952888"), ("Q3", "Q63952888")]
 
-        # Run 1 (full): Q1 missing P364 (stays), Q2 Japanese (stays), Q3 English (held back).
+        # Run 1 (full): Q1 missing P495 (stays), Q2 Japan (stays), Q3 US (held back).
         details_r1 = {
             "Q1": _make_item_bindings(
-                "Q1", en="Unchanged No P364", classes=[("Q63952888", "anime television series")],
+                "Q1", en="Unchanged No P495", classes=[("Q63952888", "anime television series")],
                 sitelinks=30,
             ),
             "Q2": _make_item_bindings(
-                "Q2", en="Becomes English", classes=[("Q63952888", "anime television series")],
+                "Q2", en="Becomes US", classes=[("Q63952888", "anime television series")],
                 sitelinks=20,
-                original_languages=[("Q5287", "Japanese")],
+                countries_of_origin=[("Q17", "Japan")],
             ),
             "Q3": _make_item_bindings(
-                "Q3", en="Becomes Japanese", classes=[("Q63952888", "anime television series")],
+                "Q3", en="Becomes Japan", classes=[("Q63952888", "anime television series")],
                 sitelinks=10,
                 original_languages=[("Q1860", "English")],
                 countries_of_origin=[("Q30", "United States")],
@@ -3169,28 +3189,29 @@ class PartQOriginalLanguageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cat_dir = Path(tmp)
             s1 = cc.run_collate(
-                cat_dir, sparql_fn=fake1, now_utc=t0, script_fingerprint="fp-q"
+                cat_dir, sparql_fn=fake1, now_utc=t0, script_fingerprint="fp-q-p495"
             )
             self.assertEqual(s1["mode"], "full")
             self.assertEqual(s1["total"], 2)
             self.assertEqual(s1["held_back"], 1)
 
             state1 = json.loads((cat_dir / "collation_state.json").read_text(encoding="utf-8"))
-            self.assertEqual(state1["missing_p364_qids"], ["Q1"])
+            self.assertEqual(state1["missing_p495_qids"], ["Q1"])
 
-            # Run 2 (incremental): Q1 unchanged, Q2 modified -> English, Q3 modified -> Japanese.
+            # Run 2 (incremental): Q1 unchanged, Q2 modified -> US, Q3 modified -> Japan.
             details_r2 = {
                 "Q1": details_r1["Q1"],
                 "Q2": _make_item_bindings(
-                    "Q2", en="Becomes English", classes=[("Q63952888", "anime television series")],
+                    "Q2", en="Becomes US", classes=[("Q63952888", "anime television series")],
                     sitelinks=20,
                     original_languages=[("Q1860", "English")],
                     countries_of_origin=[("Q30", "United States")],
                 ),
                 "Q3": _make_item_bindings(
-                    "Q3", en="Becomes Japanese", classes=[("Q63952888", "anime television series")],
+                    "Q3", en="Becomes Japan", classes=[("Q63952888", "anime television series")],
                     sitelinks=10,
-                    original_languages=[("Q5287", "Japanese")],
+                    original_languages=[("Q1860", "English")],
+                    countries_of_origin=[("Q17", "Japan")],
                 ),
             }
             date_mod = {
@@ -3202,7 +3223,7 @@ class PartQOriginalLanguageTests(unittest.TestCase):
                 class_members=members, details=details_r2, date_modified=date_mod
             )
             s2 = cc.run_collate(
-                cat_dir, sparql_fn=fake2, now_utc=t1, script_fingerprint="fp-q"
+                cat_dir, sparql_fn=fake2, now_utc=t1, script_fingerprint="fp-q-p495"
             )
             self.assertEqual(s2["mode"], "incremental")
             self.assertEqual(s2["total"], 2)
@@ -3214,7 +3235,7 @@ class PartQOriginalLanguageTests(unittest.TestCase):
             self.assertEqual(fetched, {"Q2", "Q3"})
 
             _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
-            self.assertEqual({r["title"] for r in rows}, {"Unchanged No P364", "Becomes Japanese"})
+            self.assertEqual({r["title"] for r in rows}, {"Unchanged No P495", "Becomes Japan"})
 
             _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
             self.assertEqual(
@@ -3223,24 +3244,23 @@ class PartQOriginalLanguageTests(unittest.TestCase):
             )
 
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
-            section = report.split("## Held back: not Japanese or Chinese", 1)[1]
+            section = report.split("## Held back: not made in Japan, Korea or China", 1)[1]
             self.assertIn("- **Held back (`not_japanese_or_chinese`):** 1", section)
-            self.assertIn("- **Titles with no P364 (stayed):** 1", section)
-            self.assertIn("| `Q2` | Becomes English | English | United States |", section)
+            self.assertIn("- **Titles with no P495 (stayed):** 1", section)
+            self.assertIn("| `Q2` | Becomes US | English | United States |", section)
 
-
-    def test_unlabelled_p364_returns_missing_and_stays(self) -> None:
-        self.assertEqual(cc.classify_original_language([("Q999", "")]), "missing")
-        self.assertEqual(cc.classify_original_language([("Q999", "   ")]), "missing")
+    def test_unlabelled_p495_returns_missing_and_stays(self) -> None:
+        self.assertEqual(cc.classify_origin_country([("Q999", "")]), "missing")
+        self.assertEqual(cc.classify_origin_country([("Q999", "   ")]), "missing")
 
         members = [("Q301", "Q63952888")]
         details = {
             "Q301": _make_item_bindings(
                 "Q301",
-                en="Unlabelled Lang Show",
+                en="Unlabelled Country Show",
                 classes=[("Q63952888", "anime television series")],
                 sitelinks=10,
-                original_languages=[("Q999", "")],
+                countries_of_origin=[("Q999", "")],
             ),
         }
         fake = FakeWikidata(class_members=members, details=details)
@@ -3251,19 +3271,19 @@ class PartQOriginalLanguageTests(unittest.TestCase):
             self.assertEqual(summary["held_back"], 0)
 
             _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
-            self.assertEqual([r["title"] for r in rows], ["Unlabelled Lang Show"])
+            self.assertEqual([r["title"] for r in rows], ["Unlabelled Country Show"])
 
             _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
             self.assertEqual(todo_rows, [])
 
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
-            section = report.split("## Held back: not Japanese or Chinese", 1)[1]
+            section = report.split("## Held back: not made in Japan, Korea or China", 1)[1]
             self.assertIn("- **Held back (`not_japanese_or_chinese`):** 0", section)
-            self.assertIn("- **Titles with no P364 (stayed):** 1", section)
+            self.assertIn("- **Titles with no P495 (stayed):** 1", section)
 
-    def test_labelled_non_japanese_plus_unlabelled_p364_is_held_back(self) -> None:
+    def test_labelled_non_allowed_plus_unlabelled_p495_is_held_back(self) -> None:
         self.assertEqual(
-            cc.classify_original_language([("Q1860", "English"), ("Q999", "")]),
+            cc.classify_origin_country([("Q30", "United States"), ("Q999", "")]),
             "not_japanese_or_chinese",
         )
 
@@ -3271,11 +3291,11 @@ class PartQOriginalLanguageTests(unittest.TestCase):
         details = {
             "Q302": _make_item_bindings(
                 "Q302",
-                en="Mixed English And Unlabelled",
+                en="Mixed US And Unlabelled",
                 classes=[("Q63952888", "anime television series")],
                 sitelinks=10,
-                original_languages=[("Q1860", "English"), ("Q999", "")],
-                countries_of_origin=[("Q30", "United States")],
+                original_languages=[("Q1860", "English")],
+                countries_of_origin=[("Q30", "United States"), ("Q999", "")],
             ),
         }
         fake = FakeWikidata(class_members=members, details=details)
@@ -3294,9 +3314,10 @@ class PartQOriginalLanguageTests(unittest.TestCase):
             self.assertEqual(todo_rows[0]["reason"], "not_japanese_or_chinese")
 
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
-            section = report.split("## Held back: not Japanese or Chinese", 1)[1]
+            section = report.split("## Held back: not made in Japan, Korea or China", 1)[1]
             self.assertIn("- **Held back (`not_japanese_or_chinese`):** 1", section)
-            self.assertIn("- **Titles with no P364 (stayed):** 0", section)
+            self.assertIn("- **Titles with no P495 (stayed):** 0", section)
+
 
 
 if __name__ == "__main__":

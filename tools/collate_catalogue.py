@@ -61,16 +61,15 @@ EXCLUDE_COLUMNS: List[str] = ["wikidata_qid", "reason"]
 INCLUDE_FILENAME = "include.csv"
 INCLUDE_COLUMNS: List[str] = ["wikidata_qid", "reason"]
 
-# Part Q: original-language (P364) rule; P495 is fetched for report info only.
-ORIGINAL_LANGUAGE_HOLD_REASON = "not_japanese_or_chinese"
-ALLOWED_ORIGINAL_LANGUAGE_LABELS: Set[str] = {
-    "japanese",
-    "mandarin",
-    "cantonese",
-    "chinese",
-    "standard chinese",
-    "wu chinese",
-    "taiwanese hokkien",
+# Part Q: country of origin (P495) rule; P364 is fetched for report info only.
+ORIGIN_COUNTRY_HOLD_REASON = "not_japanese_or_chinese"
+ALLOWED_ORIGIN_COUNTRY_LABELS: Set[str] = {
+    "japan",
+    "south korea",
+    "people's republic of china",
+    "hong kong",
+    "taiwan",
+    "macau",
 }
 
 XREF_PROPERTY_LABELS: Dict[str, str] = {
@@ -845,25 +844,29 @@ def build_details_query(qids: Sequence[str]) -> str:
     )
 
 
-def is_japanese_or_chinese_language(qid: str, label: str) -> bool:
-    """Return True if a P364 (QID, English label) pair is Japanese or Chinese."""
+def is_allowed_origin_country(qid: str, label: str) -> bool:
+    """Return True if a P495 (QID, English label) pair is Japan, Korea, or China/HK/TW/MO."""
     del qid
     low = label.strip().lower()
     if not low:
         return False
-    return low in ALLOWED_ORIGINAL_LANGUAGE_LABELS or "chinese" in low
+    return (
+        low in ALLOWED_ORIGIN_COUNTRY_LABELS
+        or "china" in low
+        or "korea" in low
+    )
 
 
-def classify_original_language(
-    original_languages: Sequence[Tuple[str, str]],
+def classify_origin_country(
+    countries_of_origin: Sequence[Tuple[str, str]],
 ) -> str:
-    """Classify a candidate's P364 values: 'missing', 'allowed', or 'not_japanese_or_chinese'."""
-    labelled = [(q.strip(), lbl.strip()) for q, lbl in original_languages if lbl.strip()]
+    """Classify a candidate's P495 values: 'missing', 'allowed', or 'not_japanese_or_chinese'."""
+    labelled = [(q.strip(), lbl.strip()) for q, lbl in countries_of_origin if lbl.strip()]
     if not labelled:
         return "missing"
-    if any(is_japanese_or_chinese_language(q, lbl) for q, lbl in labelled):
+    if any(is_allowed_origin_country(q, lbl) for q, lbl in labelled):
         return "allowed"
-    return ORIGINAL_LANGUAGE_HOLD_REASON
+    return ORIGIN_COUNTRY_HOLD_REASON
 
 
 def _format_qid_label_list(pairs: Sequence[Tuple[str, str]]) -> str:
@@ -3190,11 +3193,11 @@ def load_collation_state(path: Path) -> Tuple[Optional[Dict[str, Any]], Optional
     disc_count = data.get("discovered_qid_count")
     if not isinstance(disc_count, int) or isinstance(disc_count, bool) or disc_count < 0:
         return None, f"{path.name} missing/invalid discovered_qid_count"
-    missing_p364_raw = data.get("missing_p364_qids", [])
-    if not isinstance(missing_p364_raw, list) or not all(
-        isinstance(q, str) for q in missing_p364_raw
+    missing_p495_raw = data.get("missing_p495_qids", [])
+    if not isinstance(missing_p495_raw, list) or not all(
+        isinstance(q, str) for q in missing_p495_raw
     ):
-        return None, f"{path.name} invalid missing_p364_qids"
+        return None, f"{path.name} invalid missing_p495_qids"
     return (
         {
             "last_run_utc": data["last_run_utc"],
@@ -3204,7 +3207,7 @@ def load_collation_state(path: Path) -> Tuple[Optional[Dict[str, Any]], Optional
             "script_fingerprint": fp.strip(),
             "manual_qids": [q.strip() for q in manual_qids if q.strip()],
             "discovered_qid_count": disc_count,
-            "missing_p364_qids": [q.strip() for q in missing_p364_raw if q.strip()],
+            "missing_p495_qids": [q.strip() for q in missing_p495_raw if q.strip()],
         },
         None,
     )
@@ -3456,7 +3459,7 @@ def collate(
     xref_admission_enabled: bool = False,
     xref_evals: Optional[Sequence[Dict[str, Any]]] = None,
     image_coverage: Optional[Dict[str, Any]] = None,
-    prev_missing_p364_qids: Optional[Set[str]] = None,
+    prev_missing_p495_qids: Optional[Set[str]] = None,
     report_context_out: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[Dict[str, str]], List[Dict[str, str]], str, bool]:
     """Assemble final catalogue rows, todo rows, report markdown, and manual_dirty."""
@@ -3466,7 +3469,7 @@ def collate(
     keep_unchanged_qids = unchanged_qids or set()
     excluded_set = set(excluded_qids or ())
     excluded_seen: Set[str] = set()
-    prev_missing_p364_set = set(prev_missing_p364_qids or ())
+    prev_missing_p495_set = set(prev_missing_p495_qids or ())
     xref_by_qid: Dict[str, Dict[str, Any]] = {
         str(ev["qid"]): ev for ev in (xref_evals or ())
     }
@@ -3511,8 +3514,8 @@ def collate(
         reason_existing = t_row.get("reason", "").strip()
         if reason_existing:
             held_back_counts[reason_existing] += 1
-    lang_held_back_entries: List[Dict[str, str]] = []
-    missing_p364_qids: Set[str] = set()
+    origin_held_back_entries: List[Dict[str, str]] = []
+    missing_p495_qids: Set[str] = set()
 
     source_counts: Counter = Counter()
     title_fallback_counts: Counter = Counter()
@@ -3537,8 +3540,8 @@ def collate(
         included_ids.add(entry.animend_id)
         included_qids.add(qid)
         preserved_ids.add(entry.animend_id)
-        if qid in prev_missing_p364_set:
-            missing_p364_qids.add(qid)
+        if qid in prev_missing_p495_set:
+            missing_p495_qids.add(qid)
         source_counts["unchanged_preserved"] += 1
 
     # Process Wikidata items deterministically.
@@ -3647,11 +3650,12 @@ def collate(
                 held_back_counts[reason] += 1
                 continue
 
-        # Part Q: hold back only when P364 is present and none is Japanese/Chinese.
-        # P495 is report-only; include.csv does NOT override this rule; exclude.csv already won above.
-        orig_lang_status = classify_original_language(item.original_languages)
-        if orig_lang_status == ORIGINAL_LANGUAGE_HOLD_REASON:
-            reason = ORIGINAL_LANGUAGE_HOLD_REASON
+        # Part Q: hold back only when P495 has at least one English-labelled value and none is
+        # Japan, Korea, or China/HK/TW/MO. P364 is report-only; include.csv does NOT override;
+        # exclude.csv already won above.
+        origin_country_status = classify_origin_country(item.countries_of_origin)
+        if origin_country_status == ORIGIN_COUNTRY_HOLD_REASON:
+            reason = ORIGIN_COUNTRY_HOLD_REASON
             title_for_report = effective_row.get("title") or working_title
             todo_rows.append(
                 {
@@ -3663,7 +3667,7 @@ def collate(
                 }
             )
             held_back_counts[reason] += 1
-            lang_held_back_entries.append(
+            origin_held_back_entries.append(
                 {
                     "qid": qid,
                     "title": title_for_report,
@@ -3702,8 +3706,8 @@ def collate(
         included_qids.add(qid)
         if was_xref_admitted:
             source_counts["xref_admitted"] += 1
-        if orig_lang_status == "missing":
-            missing_p364_qids.add(qid)
+        if origin_country_status == "missing":
+            missing_p495_qids.add(qid)
         source_counts["wikidata_with_manual" if manual else "wikidata"] += 1
         unmapped_labels.update(item_unmapped)
         for field_name in CLASSIFICATION_FIELDS:
@@ -3835,7 +3839,7 @@ def collate(
     combined_timings: List[Tuple[str, float]] = list(stage_timings or ())
     combined_timings.append(("Collate & report", max(0.0, time.monotonic() - collate_started)))
 
-    lang_held_back_entries.sort(
+    origin_held_back_entries.sort(
         key=lambda e: int(e["qid"][1:]) if QID_RE.match(e["qid"]) else 0
     )
 
@@ -3849,8 +3853,8 @@ def collate(
                 "unmapped_labels": unmapped_labels,
                 "stage_timings": combined_timings,
                 "run_changes": run_changes,
-                "lang_held_back_entries": lang_held_back_entries,
-                "missing_p364_qids": missing_p364_qids,
+                "origin_held_back_entries": origin_held_back_entries,
+                "missing_p495_qids": missing_p495_qids,
             }
         )
 
@@ -3871,8 +3875,8 @@ def collate(
         xref_evals=xref_evals,
         xref_admission_enabled=xref_admission_enabled,
         image_coverage=image_coverage,
-        lang_held_back_entries=lang_held_back_entries,
-        missing_p364_count=len(missing_p364_qids),
+        origin_held_back_entries=origin_held_back_entries,
+        missing_p495_count=len(missing_p495_qids),
         today=ref_today,
     )
     return final_rows, todo_rows, report, manual_dirty
@@ -3896,8 +3900,8 @@ def build_report(
     xref_evals: Optional[Sequence[Dict[str, Any]]] = None,
     xref_admission_enabled: bool = False,
     image_coverage: Optional[Dict[str, Any]] = None,
-    lang_held_back_entries: Optional[Sequence[Dict[str, str]]] = None,
-    missing_p364_count: int = 0,
+    origin_held_back_entries: Optional[Sequence[Dict[str, str]]] = None,
+    missing_p495_count: int = 0,
 ) -> str:
     total = len(final_rows)
     adult_included = sum(
@@ -4161,23 +4165,23 @@ def build_report(
     else:
         lines.append("No image examples found.")
 
-    # Part Q: Original language (P364) rule summary and table.
-    lang_entries = list(lang_held_back_entries or ())
-    lang_held_count = held_back_counts.get(ORIGINAL_LANGUAGE_HOLD_REASON, len(lang_entries))
+    # Part Q: Country of origin (P495) rule summary and table.
+    origin_entries = list(origin_held_back_entries or ())
+    origin_held_count = held_back_counts.get(ORIGIN_COUNTRY_HOLD_REASON, len(origin_entries))
     lines.extend(
         [
             "",
-            "## Held back: not Japanese or Chinese",
+            "## Held back: not made in Japan, Korea or China",
             "",
-            f"- **Held back (`{ORIGINAL_LANGUAGE_HOLD_REASON}`):** {lang_held_count}",
-            f"- **Titles with no P364 (stayed):** {missing_p364_count}",
+            f"- **Held back (`{ORIGIN_COUNTRY_HOLD_REASON}`):** {origin_held_count}",
+            f"- **Titles with no P495 (stayed):** {missing_p495_count}",
             "",
         ]
     )
-    if lang_entries:
+    if origin_entries:
         lines.append("| QID | Title | Language labels | Country labels |")
         lines.append("| --- | --- | --- | --- |")
-        for entry in lang_entries:
+        for entry in origin_entries:
             lines.append(
                 f"| `{entry.get('qid', '')}` | {_md_cell(str(entry.get('title', '')))} | "
                 f"{_md_cell(str(entry.get('languages', '*(none)*')))} | "
@@ -4464,8 +4468,8 @@ def run_collate(
         excluded_qids=excluded_qids,
         xref_admission_enabled=XREF_ADMISSION_ENABLED,
         xref_evals=xref_evals,
-        prev_missing_p364_qids=(
-            set(prev_state["missing_p364_qids"])
+        prev_missing_p495_qids=(
+            set(prev_state["missing_p495_qids"])
             if mode_used == "incremental" and prev_state is not None
             else None
         ),
@@ -4527,8 +4531,8 @@ def run_collate(
         xref_evals=xref_evals,
         xref_admission_enabled=XREF_ADMISSION_ENABLED,
         image_coverage=image_coverage,
-        lang_held_back_entries=report_ctx["lang_held_back_entries"],
-        missing_p364_count=len(report_ctx["missing_p364_qids"]),
+        origin_held_back_entries=report_ctx["origin_held_back_entries"],
+        missing_p495_count=len(report_ctx["missing_p495_qids"]),
         today=ref_today,
     )
 
@@ -4590,8 +4594,8 @@ def run_collate(
         "script_fingerprint": current_fingerprint,
         "manual_qids": current_manual_qids,
         "discovered_qid_count": len(discovered_qids),
-        "missing_p364_qids": sorted(
-            report_ctx["missing_p364_qids"], key=lambda q: int(q[1:])
+        "missing_p495_qids": sorted(
+            report_ctx["missing_p495_qids"], key=lambda q: int(q[1:])
         ),
     }
     atomic_write_text(state_path, json.dumps(state_payload, indent=2) + "\n")
