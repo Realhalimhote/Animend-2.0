@@ -8,7 +8,7 @@ import java.io.InputStreamReader
 
 object AnimeCsvParser {
 
-    const val ESTIMATED_TOTAL_RECORDS = 8420
+    const val ESTIMATED_TOTAL_RECORDS = 8800
 
     fun parseStream(
         inputStream: InputStream,
