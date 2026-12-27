@@ -3420,8 +3420,12 @@ class UmbrellaSeriesTests(unittest.TestCase):
             if i != 8
         }
         details["Q1"] = _make_item_bindings(
-            "Q1", en="Parent Two", classes=[("Q63952888", "anime television series")],
+            "Q1", en="X", classes=[("Q63952888", "anime television series")],
             sitelinks=100, parts=["Q2", "Q3"],
+        )
+        details["Q2"] = _make_item_bindings(
+            "Q2", en="x, season 1", classes=[("Q63952888", "anime television series")],
+            sitelinks=98,
         )
         details["Q4"] = _make_item_bindings(
             "Q4", en="Parent One", classes=[("Q63952888", "anime television series")],
@@ -3475,10 +3479,11 @@ class UmbrellaSeriesTests(unittest.TestCase):
 
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
             section = report.split("## Held back: umbrella series", 1)[1]
-            self.assertIn("- **Umbrella candidates:** 1", section)
+            self.assertIn("- **Candidates found:** 1", section)
             self.assertIn("- **Held back:** 1", section)
-            self.assertIn("5% safety cap:** not exceeded (1 of 22 catalogue items)", section)
-            self.assertIn("| `Q1` | Parent Two | 2 | Show 2, Show 3 |", section)
+            self.assertIn("- **Kept as original series:** 0", section)
+            self.assertIn("5% safety cap:** not exceeded (1 would be held back of 22 catalogue items)", section)
+            self.assertIn("| `Q1` | X | 2 | x, season 1, Show 3 | a |", section)
             self.assertIn("wdt:P527", " ".join(fake.queries))
 
             state_path = cat_dir / cc.STATE_FILENAME
@@ -3488,6 +3493,119 @@ class UmbrellaSeriesTests(unittest.TestCase):
             loaded_state, state_error = cc.load_collation_state(state_path)
             self.assertIsNone(state_error)
             self.assertEqual(loaded_state["umbrella_qids"], [])
+
+    def test_season_one_match_rules_original_series_and_candidate_based_cap(self) -> None:
+        members = [(f"Q{i}", "Q63952888") for i in range(1, 41)]
+        details = {
+            f"Q{i}": _make_item_bindings(
+                f"Q{i}",
+                en=f"Show {i}",
+                classes=[("Q63952888", "anime television series")],
+                sitelinks=100 - i,
+            )
+            for i in range(1, 41)
+        }
+        details["Q1"] = _make_item_bindings(
+            "Q1", en="X", classes=[("Q63952888", "anime television series")],
+            sitelinks=100, start_dates=[("+2020-01-10T00:00:00Z", "10")],
+            parts=["Q2", "Q3"],
+        )
+        details["Q2"] = _make_item_bindings(
+            "Q2", en="x, season 1", classes=[("Q63952888", "anime television series")],
+            sitelinks=99, start_dates=[("+2020-04-10T00:00:00Z", "10")],
+        )
+        details["Q4"] = _make_item_bindings(
+            "Q4", en="Different Year", classes=[("Q63952888", "anime television series")],
+            sitelinks=96, start_dates=[("+2020-01-10T00:00:00Z", "10")],
+            parts=["Q5", "Q6"],
+        )
+        details["Q5"] = _make_item_bindings(
+            "Q5", en="Not First Season", classes=[("Q63952888", "anime television series")],
+            sitelinks=95, start_dates=[("+2021-01-10T00:00:00Z", "10")],
+        )
+        details["Q6"] = _make_item_bindings(
+            "Q6", en="Also Not First Season", classes=[("Q63952888", "anime television series")],
+            sitelinks=94, start_dates=[("+2022-04-10T00:00:00Z", "10")],
+        )
+        details["Q7"] = _make_item_bindings(
+            "Q7", en="Sailor Moon", classes=[("Q63952888", "anime television series")],
+            sitelinks=93, start_dates=[("+1992-01-10T00:00:00Z", "10")],
+            parts=["Q8", "Q9", "Q10"],
+        )
+        for qid, title, start_date in (
+            ("Q8", "R", "+1994-01-10T00:00:00Z"),
+            ("Q9", "S", "+1995-01-10T00:00:00Z"),
+            ("Q10", "Stars", "+1996-01-10T00:00:00Z"),
+        ):
+            details[qid] = _make_item_bindings(
+                qid, en=title, classes=[("Q63952888", "anime television series")],
+                start_dates=[(start_date, "10")],
+            )
+        details["Q11"] = _make_item_bindings(
+            "Q11", en="Same Season", classes=[("Q63952888", "anime television series")],
+            sitelinks=89, start_dates=[("+2020-02-10T00:00:00Z", "10")],
+            parts=["Q12", "Q13"],
+        )
+        details["Q12"] = _make_item_bindings(
+            "Q12", en="Matching year and winter", classes=[("Q63952888", "anime television series")],
+            start_dates=[("+2020-03-10T00:00:00Z", "10")],
+        )
+        details["Q13"] = _make_item_bindings(
+            "Q13", en="Other child", classes=[("Q63952888", "anime television series")],
+            start_dates=[("+2021-01-10T00:00:00Z", "10")],
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp)
+            summary = cc.run_collate(
+                cat_dir,
+                sparql_fn=FakeWikidata(class_members=members, details=details),
+                today=FIXED_TODAY,
+            )
+            self.assertEqual(summary["total"], 38)
+            _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            qids_by_id = {
+                entry.animend_id: entry.wikidata_qid
+                for entry in cc.load_id_registry(cat_dir / "animend_ids.csv").entries
+            }
+            included_qids = {qids_by_id[int(row["anime_id"])] for row in rows}
+            self.assertNotIn("Q1", included_qids)
+            self.assertNotIn("Q11", included_qids)
+            self.assertTrue({"Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q8", "Q9", "Q10"} <= included_qids)
+
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            self.assertEqual(
+                {row["wikidata_qid"]: row["reason"] for row in todo_rows},
+                {"Q1": "umbrella_series", "Q11": "umbrella_series"},
+            )
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            section = report.split("## Held back: umbrella series", 1)[1]
+            self.assertIn("- **Candidates found:** 4", section)
+            self.assertIn("- **Held back:** 2", section)
+            self.assertIn("- **Kept as original series:** 2", section)
+            self.assertIn("5% safety cap:** not exceeded (2 would be held back of 40 catalogue items)", section)
+            self.assertIn("| `Q1` | X | 2 | x, season 1, Show 3 | a |", section)
+            self.assertIn("| `Q11` | Same Season | 2 | Matching year and winter, Other child | b |", section)
+            kept = section.split("### Kept as original series (first 20)", 1)[1]
+            self.assertIn("| `Q4` | Different Year | 2 |", kept)
+            self.assertIn("| `Q7` | Sailor Moon | 3 |", kept)
+
+    def test_first_season_title_suffix_variants(self) -> None:
+        parent = {"title": "X", "year": "", "season": ""}
+        for title in (
+            "X, season 1",
+            "X season 1",
+            "X 1st season",
+            "X season one",
+            "X s1",
+            "x, SEASON 1,",
+        ):
+            with self.subTest(title=title):
+                matched = cc._first_season_match(
+                    parent,
+                    [("Q2", {"title": title, "year": "", "season": ""})],
+                )
+                self.assertEqual(matched, ("Q2", "a"))
 
     def test_safety_cap_blocks_umbrella_holds(self) -> None:
         members = [(f"Q{i}", "Q63952888") for i in range(1, 21)]
@@ -3501,12 +3619,20 @@ class UmbrellaSeriesTests(unittest.TestCase):
             for i in range(1, 21)
         }
         details["Q1"] = _make_item_bindings(
-            "Q1", en="Parent One", classes=[("Q63952888", "anime television series")],
+            "Q1", en="Show 2", classes=[("Q63952888", "anime television series")],
             sitelinks=100, parts=["Q2", "Q3"],
         )
+        details["Q2"] = _make_item_bindings(
+            "Q2", en="Show 2 season 1", classes=[("Q63952888", "anime television series")],
+            sitelinks=98,
+        )
         details["Q4"] = _make_item_bindings(
-            "Q4", en="Parent Two", classes=[("Q63952888", "anime television series")],
+            "Q4", en="Show 5", classes=[("Q63952888", "anime television series")],
             sitelinks=96, parts=["Q5", "Q6"],
+        )
+        details["Q5"] = _make_item_bindings(
+            "Q5", en="Show 5, Season 1", classes=[("Q63952888", "anime television series")],
+            sitelinks=95,
         )
         with tempfile.TemporaryDirectory() as tmp:
             cat_dir = Path(tmp)
@@ -3520,10 +3646,13 @@ class UmbrellaSeriesTests(unittest.TestCase):
             self.assertEqual(todo_rows, [])
             report = (cat_dir / "report.md").read_text(encoding="utf-8")
             section = report.split("## Held back: umbrella series", 1)[1]
-            self.assertIn("- **Umbrella candidates:** 2", section)
+            self.assertIn("- **Candidates found:** 2", section)
             self.assertIn("- **Held back:** 0", section)
-            self.assertIn("5% safety cap:** blocked; no umbrella items held back (2 of 20", section)
-            self.assertIn("| `Q1` | Parent One | 2 | Show 2, Show 3 |", section)
+            self.assertIn("- **Kept as original series:** 0", section)
+            self.assertIn("5% safety cap:** blocked; no umbrella items held back "
+                          "(2 would be held back of 20 catalogue items)", section)
+            self.assertIn("| `Q1` | Show 2 | 2 | Show 2 season 1, Show 3 | a |", section)
+            self.assertIn("| `Q4` | Show 5 | 2 | Show 5, Season 1, Show 6 | a |", section)
 
     def test_incremental_run_rechecks_parent_when_child_enters_catalogue(self) -> None:
         t0 = dt.datetime(2026, 6, 1, 4, 0, tzinfo=dt.timezone.utc)
@@ -3549,6 +3678,10 @@ class UmbrellaSeriesTests(unittest.TestCase):
         details_v1["Q1"] = _make_item_bindings(
             "Q1", en="Parent", classes=[("Q63952888", "anime television series")],
             sitelinks=99, parts=["Q2", "Q3"],
+        )
+        details_v1["Q2"] = _make_item_bindings(
+            "Q2", en="Parent season 1",
+            classes=[("Q63952888", "anime television series")], sitelinks=98,
         )
         members_v2 = members_v1 + [("Q3", "Q63952888")]
         details_v2 = dict(details_v1)

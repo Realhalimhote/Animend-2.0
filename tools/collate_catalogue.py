@@ -3427,6 +3427,39 @@ def apply_manual_overrides(base: Dict[str, str], manual: ManualRow) -> Dict[str,
     return merged
 
 
+def _first_season_match(
+    parent_row: Dict[str, str],
+    child_rows: Sequence[Tuple[str, Dict[str, str]]],
+) -> Optional[Tuple[str, str]]:
+    """Return the first child QID and matching rule for an umbrella's first season."""
+    parent_title = parent_row.get("title", "").strip().casefold().rstrip(",").rstrip()
+    suffixes = (
+        ", season 1",
+        " season 1",
+        " 1st season",
+        " season one",
+        " s1",
+    )
+    valid_seasons = {"spring", "summer", "fall", "winter"}
+    parent_year = parent_row.get("year", "").strip()
+    parent_season = parent_row.get("season", "").strip().casefold()
+    for child_qid, child_row in child_rows:
+        child_title = child_row.get("title", "").strip().casefold().rstrip(",").rstrip()
+        if parent_title and any(child_title == parent_title + suffix for suffix in suffixes):
+            return child_qid, "a"
+    if parent_year and parent_season in valid_seasons:
+        for child_qid, child_row in child_rows:
+            child_year = child_row.get("year", "").strip()
+            child_season = child_row.get("season", "").strip().casefold()
+            if (
+                child_year == parent_year
+                and child_season == parent_season
+                and child_season in valid_seasons
+            ):
+                return child_qid, "b"
+    return None
+
+
 def _build_base_row_from_wikidata(
     item: WikidataItem,
     today: dt.date,
@@ -3843,12 +3876,13 @@ def collate(
         source_counts["manual_new"] += 1
 
     # Evaluate parents against one post-filter snapshot; removing one never changes another's count.
-    included_title_by_qid = {
-        qid: row.get("title", "")
+    included_row_by_qid = {
+        qid: row
         for row, _sitelinks, qid in included
         if qid
     }
     umbrella_entries: List[Dict[str, Any]] = []
+    kept_original_umbrellas: List[Dict[str, Any]] = []
     for qid in sorted(included_qids, key=lambda q: int(q[1:])):
         item = items.get(qid)
         if item is None:
@@ -3858,16 +3892,29 @@ def collate(
             key=lambda q: int(q[1:]),
         )
         if len(child_qids) >= 2:
-            umbrella_entries.append(
-                {
-                    "qid": qid,
-                    "title": included_title_by_qid.get(qid, ""),
-                    "children": [
-                        {"qid": child_qid, "title": included_title_by_qid.get(child_qid, "")}
-                        for child_qid in child_qids
-                    ],
-                }
-            )
+            parent_row = included_row_by_qid[qid]
+            children = [
+                (child_qid, included_row_by_qid[child_qid])
+                for child_qid in child_qids
+            ]
+            matched = _first_season_match(parent_row, children)
+            entry = {
+                "qid": qid,
+                "title": parent_row.get("title", ""),
+                "children": [
+                    {"qid": child_qid, "title": child_row.get("title", "")}
+                    for child_qid, child_row in children
+                ],
+            }
+            if matched is None:
+                kept_original_umbrellas.append(entry)
+            else:
+                entry["matched_child_qid"] = matched[0]
+                entry["matched_child_title"] = included_row_by_qid[matched[0]].get(
+                    "title", ""
+                )
+                entry["match_rule"] = matched[1]
+                umbrella_entries.append(entry)
 
     umbrella_base_total = len(included)
     umbrella_cap_blocked = (
@@ -4012,6 +4059,7 @@ def collate(
                 "umbrella_held_back_count": umbrella_held_back_count,
                 "umbrella_cap_blocked": umbrella_cap_blocked,
                 "umbrella_base_total": umbrella_base_total,
+                "kept_original_umbrellas": kept_original_umbrellas,
             }
         )
 
@@ -4039,6 +4087,7 @@ def collate(
         umbrella_held_back_count=umbrella_held_back_count,
         umbrella_cap_blocked=umbrella_cap_blocked,
         umbrella_base_total=umbrella_base_total,
+        kept_original_umbrellas=kept_original_umbrellas,
         today=ref_today,
     )
     return final_rows, todo_rows, report, manual_dirty
@@ -4069,6 +4118,7 @@ def build_report(
     umbrella_held_back_count: int = 0,
     umbrella_cap_blocked: bool = False,
     umbrella_base_total: int = 0,
+    kept_original_umbrellas: Optional[Sequence[Dict[str, Any]]] = None,
 ) -> str:
     total = len(final_rows)
     adult_included = sum(
@@ -4123,6 +4173,8 @@ def build_report(
         lines.append("None.")
 
     umbrella_list = list(umbrella_entries or ())
+    kept_original_list = list(kept_original_umbrellas or ())
+    umbrella_candidate_count = len(umbrella_list) + len(kept_original_list)
     umbrella_cap_status = (
         "blocked; no umbrella items held back"
         if umbrella_cap_blocked
@@ -4133,18 +4185,21 @@ def build_report(
             "",
             "## Held back: umbrella series",
             "",
-            f"- **Umbrella candidates:** {len(umbrella_list)}",
+            f"- **Candidates found:** {umbrella_candidate_count}",
             f"- **Held back:** {umbrella_held_back_count}",
+            f"- **Kept as original series:** {len(kept_original_list)}",
             f"- **5% safety cap:** {umbrella_cap_status} "
-            f"({len(umbrella_list)} of {umbrella_base_total} catalogue items)",
+            f"({len(umbrella_list)} would be held back of {umbrella_base_total} catalogue items)",
             "",
         ]
     )
     if umbrella_list:
         lines.extend(
             [
-                "| QID | Title | Children in catalogue | First three child titles |",
-                "| --- | --- | ---: | --- |",
+                "### Umbrellas meeting the first-season rule",
+                "",
+                "| QID | Title | Children in catalogue | First three child titles | Matched rule |",
+                "| --- | --- | ---: | --- | --- |",
             ]
         )
         for entry in umbrella_list:
@@ -4153,7 +4208,23 @@ def build_report(
             )
             lines.append(
                 f"| `{entry.get('qid', '')}` | {_md_cell(str(entry.get('title', '')))} | "
-                f"{len(entry.get('children', []))} | {_md_cell(first_child_titles)} |"
+                f"{len(entry.get('children', []))} | {_md_cell(first_child_titles)} | "
+                f"{entry.get('match_rule', '')} |"
+            )
+    else:
+        lines.append("None.")
+    lines.extend(["", "### Kept as original series (first 20)", ""])
+    if kept_original_list:
+        lines.extend(
+            [
+                "| QID | Title | Children in catalogue |",
+                "| --- | --- | ---: |",
+            ]
+        )
+        for entry in kept_original_list[:20]:
+            lines.append(
+                f"| `{entry.get('qid', '')}` | {_md_cell(str(entry.get('title', '')))} | "
+                f"{len(entry.get('children', []))} |"
             )
     else:
         lines.append("None.")
@@ -4749,6 +4820,7 @@ def run_collate(
         umbrella_held_back_count=report_ctx["umbrella_held_back_count"],
         umbrella_cap_blocked=report_ctx["umbrella_cap_blocked"],
         umbrella_base_total=report_ctx["umbrella_base_total"],
+        kept_original_umbrellas=report_ctx["kept_original_umbrellas"],
         today=ref_today,
     )
 
