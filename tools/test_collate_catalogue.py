@@ -259,6 +259,7 @@ def _make_item_bindings(
     end_dates: Sequence[Tuple[str, str]] = (),
     original_languages: Sequence[Tuple[str, str]] = (),  # (qid, en_label)
     countries_of_origin: Sequence[Tuple[str, str]] = (),  # (qid, en_label)
+    parts: Sequence[str] = (),
 ) -> List[Dict[str, Any]]:
     item_uri = _uri(f"http://www.wikidata.org/entity/{qid}")
     rows: List[Dict[str, Any]] = []
@@ -319,6 +320,14 @@ def _make_item_bindings(
                 "item": item_uri,
                 "prop": _b("country_of_origin"),
                 "val": _b(f"{c_qid}|{c_label}"),
+            }
+        )
+    for part_qid in parts:
+        rows.append(
+            {
+                "item": item_uri,
+                "prop": _b("part"),
+                "val": _uri(f"http://www.wikidata.org/entity/{part_qid}"),
             }
         )
     return rows
@@ -3391,6 +3400,208 @@ class PartQOriginCountryTests(unittest.TestCase):
             section = report.split(PART_Q_HEADING, 1)[1]
             self.assertIn("- **Held back (`not_japanese_or_chinese`):** 1", section)
             self.assertIn("- **Titles with no P495 (stayed):** 0", section)
+
+
+class UmbrellaSeriesTests(unittest.TestCase):
+    def test_umbrella_filter_uses_final_catalogue_children_and_reports_them(self) -> None:
+        members = [
+            (f"Q{i}", "Q63952888")
+            for i in range(1, 26)
+            if i != 8
+        ]
+        details = {
+            f"Q{i}": _make_item_bindings(
+                f"Q{i}",
+                en=f"Show {i}",
+                classes=[("Q63952888", "anime television series")],
+                sitelinks=100 - i,
+            )
+            for i in range(1, 26)
+            if i != 8
+        }
+        details["Q1"] = _make_item_bindings(
+            "Q1", en="Parent Two", classes=[("Q63952888", "anime television series")],
+            sitelinks=100, parts=["Q2", "Q3"],
+        )
+        details["Q4"] = _make_item_bindings(
+            "Q4", en="Parent One", classes=[("Q63952888", "anime television series")],
+            sitelinks=96, parts=["Q5"],
+        )
+        details["Q6"] = _make_item_bindings(
+            "Q6", en="Parent Excluded Child", classes=[("Q63952888", "anime television series")],
+            sitelinks=94, parts=["Q7", "Q21", "Q22"],
+        )
+        details["Q25"] = _make_item_bindings(
+            "Q25", en="Parent No Catalogue Children",
+            classes=[("Q63952888", "anime television series")],
+            sitelinks=75, parts=["Q26", "Q27"],
+        )
+        details["Q8"] = _make_item_bindings(
+            "Q8", en="Unrecognised Child", sitelinks=90,
+        )
+        fake = FakeWikidata(
+            class_members=members,
+            p4086_qids=["Q8", "Q26", "Q27"],
+            details=details,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp)
+            _write_manual(
+                cat_dir / "exclude.csv",
+                cc.EXCLUDE_COLUMNS,
+                [["Q21", "excluded child"], ["Q22", "excluded child"],
+                 ["Q26", "excluded child"], ["Q27", "excluded child"]],
+            )
+            summary = cc.run_collate(cat_dir, sparql_fn=fake, today=FIXED_TODAY)
+
+            self.assertEqual(summary["total"], 21)
+            _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            included_qids = {
+                entry.wikidata_qid
+                for entry in cc.load_id_registry(cat_dir / "animend_ids.csv").entries
+                if entry.animend_id in {int(row["anime_id"]) for row in rows}
+            }
+            self.assertNotIn("Q1", included_qids)
+            self.assertTrue({"Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "Q25"} <= included_qids)
+
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            todo = {row["wikidata_qid"]: row["reason"] for row in todo_rows}
+            self.assertEqual(todo["Q1"], "umbrella_series")
+            self.assertEqual(todo["Q8"], "unrecognised_format")
+            self.assertNotIn("Q4", todo)
+            self.assertNotIn("Q6", todo)
+            self.assertNotIn("Q25", todo)
+
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            section = report.split("## Held back: umbrella series", 1)[1]
+            self.assertIn("- **Umbrella candidates:** 1", section)
+            self.assertIn("- **Held back:** 1", section)
+            self.assertIn("5% safety cap:** not exceeded (1 of 22 catalogue items)", section)
+            self.assertIn("| `Q1` | Parent Two | 2 | Show 2, Show 3 |", section)
+            self.assertIn("wdt:P527", " ".join(fake.queries))
+
+            state_path = cat_dir / cc.STATE_FILENAME
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            state.pop("umbrella_qids")
+            state_path.write_text(json.dumps(state), encoding="utf-8")
+            loaded_state, state_error = cc.load_collation_state(state_path)
+            self.assertIsNone(state_error)
+            self.assertEqual(loaded_state["umbrella_qids"], [])
+
+    def test_safety_cap_blocks_umbrella_holds(self) -> None:
+        members = [(f"Q{i}", "Q63952888") for i in range(1, 21)]
+        details = {
+            f"Q{i}": _make_item_bindings(
+                f"Q{i}",
+                en=f"Show {i}",
+                classes=[("Q63952888", "anime television series")],
+                sitelinks=100 - i,
+            )
+            for i in range(1, 21)
+        }
+        details["Q1"] = _make_item_bindings(
+            "Q1", en="Parent One", classes=[("Q63952888", "anime television series")],
+            sitelinks=100, parts=["Q2", "Q3"],
+        )
+        details["Q4"] = _make_item_bindings(
+            "Q4", en="Parent Two", classes=[("Q63952888", "anime television series")],
+            sitelinks=96, parts=["Q5", "Q6"],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp)
+            summary = cc.run_collate(
+                cat_dir,
+                sparql_fn=FakeWikidata(class_members=members, details=details),
+                today=FIXED_TODAY,
+            )
+            self.assertEqual(summary["total"], 20)
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            self.assertEqual(todo_rows, [])
+            report = (cat_dir / "report.md").read_text(encoding="utf-8")
+            section = report.split("## Held back: umbrella series", 1)[1]
+            self.assertIn("- **Umbrella candidates:** 2", section)
+            self.assertIn("- **Held back:** 0", section)
+            self.assertIn("5% safety cap:** blocked; no umbrella items held back (2 of 20", section)
+            self.assertIn("| `Q1` | Parent One | 2 | Show 2, Show 3 |", section)
+
+    def test_incremental_run_rechecks_parent_when_child_enters_catalogue(self) -> None:
+        t0 = dt.datetime(2026, 6, 1, 4, 0, tzinfo=dt.timezone.utc)
+        t1 = t0 + dt.timedelta(days=7)
+        members_v1 = [
+            (f"Q{i}", "Q63952888")
+            for i in range(1, 21)
+            if i != 3
+        ]
+        details_v1 = {
+            f"Q{i}": _make_item_bindings(
+                f"Q{i}",
+                en=f"Show {i}",
+                classes=(
+                    [("Q63952888", "anime television series")]
+                    if i != 3
+                    else []
+                ),
+                sitelinks=100 - i,
+            )
+            for i in range(1, 21)
+        }
+        details_v1["Q1"] = _make_item_bindings(
+            "Q1", en="Parent", classes=[("Q63952888", "anime television series")],
+            sitelinks=99, parts=["Q2", "Q3"],
+        )
+        members_v2 = members_v1 + [("Q3", "Q63952888")]
+        details_v2 = dict(details_v1)
+        details_v2["Q3"] = _make_item_bindings(
+            "Q3", en="Show 3", classes=[("Q63952888", "anime television series")],
+            sitelinks=97,
+        )
+        modified = {f"Q{i}": "2026-05-01T00:00:00Z" for i in range(1, 21)}
+        modified["Q3"] = "2026-06-06T00:00:00Z"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cat_dir = Path(tmp)
+            cc.run_collate(
+                cat_dir,
+                sparql_fn=FakeWikidata(
+                    class_members=members_v1, p4086_qids=["Q3"], details=details_v1
+                ),
+                now_utc=t0,
+                script_fingerprint="umbrella-incremental",
+            )
+            fake2 = FakeWikidata(
+                class_members=members_v2,
+                p4086_qids=["Q3"],
+                details=details_v2,
+                date_modified=modified,
+            )
+            summary = cc.run_collate(
+                cat_dir,
+                sparql_fn=fake2,
+                now_utc=t1,
+                script_fingerprint="umbrella-incremental",
+            )
+            self.assertEqual(summary["mode"], "incremental")
+            detail_qids = {
+                qid
+                for query in fake2.queries
+                if 'BIND("label" AS ?prop)' in query
+                for qid in FakeWikidata._query_qids(query)
+            }
+            self.assertTrue({"Q1", "Q3"} <= detail_qids)
+            _, rows = _read_csv_dicts(cat_dir / "animend_catalogue.csv")
+            qids_by_id = {
+                entry.animend_id: entry.wikidata_qid
+                for entry in cc.load_id_registry(cat_dir / "animend_ids.csv").entries
+            }
+            included_qids = {qids_by_id[int(row["anime_id"])] for row in rows}
+            self.assertNotIn("Q1", included_qids)
+            self.assertTrue({"Q2", "Q3"} <= included_qids)
+            _, todo_rows = _read_csv_dicts(cat_dir / "todo.csv")
+            self.assertIn(
+                {"wikidata_qid": "Q1", "reason": "umbrella_series"},
+                [{key: row[key] for key in ("wikidata_qid", "reason")} for row in todo_rows],
+            )
 
 
 if __name__ == "__main__":

@@ -554,6 +554,7 @@ class WikidataItem:
     romaji_titles: List[str] = field(default_factory=list)
     original_languages: List[Tuple[str, str]] = field(default_factory=list)  # (qid, en_label)
     countries_of_origin: List[Tuple[str, str]] = field(default_factory=list)  # (qid, en_label)
+    parts: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -850,6 +851,12 @@ def build_details_query(qids: Sequence[str]) -> str:
         '    OPTIONAL { ?country rdfs:label ?countryLabel . FILTER(LANG(?countryLabel) = "en") }\n'
         '    BIND("country_of_origin" AS ?prop)\n'
         '    BIND(CONCAT(REPLACE(STR(?country), "^.*/", ""), "|", COALESCE(?countryLabel, "")) AS ?val)\n'
+        "  }\n"
+        "  UNION {\n"
+        "    ?item wdt:P527 ?part .\n"
+        "    FILTER(ISIRI(?part))\n"
+        '    BIND("part" AS ?prop)\n'
+        "    BIND(?part AS ?val)\n"
         "  }\n"
         "}"
     )
@@ -1613,6 +1620,10 @@ def fetch_wikidata_details_for_qids(
                 )
                 if pair not in target_list:
                     target_list.append(pair)
+            elif prop == "part":
+                part_qid = _extract_qid(val)
+                if part_qid and part_qid not in item.parts:
+                    item.parts.append(part_qid)
     _record_time("Item details", t0)
 
     t0 = time.monotonic()
@@ -3227,6 +3238,9 @@ def load_collation_state(path: Path) -> Tuple[Optional[Dict[str, Any]], Optional
         isinstance(q, str) for q in language_rescued_raw
     ):
         return None, f"{path.name} invalid language_rescued_qids"
+    umbrella_raw = data.get("umbrella_qids", [])
+    if not isinstance(umbrella_raw, list) or not all(isinstance(q, str) for q in umbrella_raw):
+        return None, f"{path.name} invalid umbrella_qids"
     return (
         {
             "last_run_utc": data["last_run_utc"],
@@ -3238,6 +3252,7 @@ def load_collation_state(path: Path) -> Tuple[Optional[Dict[str, Any]], Optional
             "discovered_qid_count": disc_count,
             "missing_p495_qids": [q.strip() for q in missing_p495_raw if q.strip()],
             "language_rescued_qids": [q.strip() for q in language_rescued_raw if q.strip()],
+            "umbrella_qids": [q.strip() for q in umbrella_raw if q.strip()],
         },
         None,
     )
@@ -3536,6 +3551,7 @@ def collate(
     included_ids: Set[int] = set()
     included_qids: Set[str] = set()
     preserved_ids: Set[int] = set()
+    included_stats_by_qid: Dict[str, Tuple[Counter, Counter, Dict[str, str]]] = {}
     todo_rows: List[Dict[str, str]] = [
         t_row
         for t_row in (carried_todo_rows or ())
@@ -3578,6 +3594,11 @@ def collate(
         if qid in prev_language_rescued_set:
             language_rescued_qids.add(qid)
         source_counts["unchanged_preserved"] += 1
+        included_stats_by_qid[qid] = (
+            Counter({"unchanged_preserved": 1}),
+            Counter(),
+            {},
+        )
 
     # Process Wikidata items deterministically.
     for qid in sorted(items.keys(), key=lambda q: int(q[1:])):
@@ -3747,14 +3768,23 @@ def collate(
         included_qids.add(qid)
         if was_xref_admitted:
             source_counts["xref_admitted"] += 1
+        source_key = "wikidata_with_manual" if manual else "wikidata"
+        source_counts[source_key] += 1
+        item_source_counts = Counter({source_key: 1})
+        if was_xref_admitted:
+            item_source_counts["xref_admitted"] += 1
         if origin_country_status == "missing":
             missing_p495_qids.add(qid)
         elif lang_rescued:
             language_rescued_qids.add(qid)
-        source_counts["wikidata_with_manual" if manual else "wikidata"] += 1
         unmapped_labels.update(item_unmapped)
         for field_name in CLASSIFICATION_FIELDS:
             classification_source_counts[field_name][class_sources[field_name]] += 1
+        included_stats_by_qid[qid] = (
+            item_source_counts,
+            item_unmapped.copy(),
+            dict(class_sources),
+        )
 
     # Handle manual rows whose wikidata_qid was not returned by discovery.
     for qid, manual in manual_by_qid.items():
@@ -3777,6 +3807,11 @@ def collate(
         included_ids.add(entry.animend_id)
         included_qids.add(qid)
         source_counts["manual_qid_only"] += 1
+        included_stats_by_qid[qid] = (
+            Counter({"manual_qid_only": 1}),
+            Counter(),
+            {},
+        )
 
     # Handle manual rows referencing an existing anime_id with no QID.
     for aid_int, manual in manual_by_id.items():
@@ -3806,6 +3841,80 @@ def collate(
         included.append((row, None, ""))
         included_ids.add(entry.animend_id)
         source_counts["manual_new"] += 1
+
+    # Evaluate parents against one post-filter snapshot; removing one never changes another's count.
+    included_title_by_qid = {
+        qid: row.get("title", "")
+        for row, _sitelinks, qid in included
+        if qid
+    }
+    umbrella_entries: List[Dict[str, Any]] = []
+    for qid in sorted(included_qids, key=lambda q: int(q[1:])):
+        item = items.get(qid)
+        if item is None:
+            continue
+        child_qids = sorted(
+            set(item.parts) & included_qids,
+            key=lambda q: int(q[1:]),
+        )
+        if len(child_qids) >= 2:
+            umbrella_entries.append(
+                {
+                    "qid": qid,
+                    "title": included_title_by_qid.get(qid, ""),
+                    "children": [
+                        {"qid": child_qid, "title": included_title_by_qid.get(child_qid, "")}
+                        for child_qid in child_qids
+                    ],
+                }
+            )
+
+    umbrella_base_total = len(included)
+    umbrella_cap_blocked = (
+        bool(umbrella_entries)
+        and len(umbrella_entries) * 100 > umbrella_base_total * 5
+    )
+    umbrella_held_back_count = 0
+    if umbrella_entries and not umbrella_cap_blocked:
+        umbrella_qids = {entry["qid"] for entry in umbrella_entries}
+        retained: List[Tuple[Dict[str, str], Optional[int], str]] = []
+        for row, sitelinks, qid in included:
+            if qid not in umbrella_qids:
+                retained.append((row, sitelinks, qid))
+                continue
+            todo_rows.append(
+                {
+                    "wikidata_qid": qid,
+                    "working_title": row.get("title", ""),
+                    "reason": "umbrella_series",
+                    "wiki_pages": str(items[qid].sitelinks or 0),
+                    "link": f"https://www.wikidata.org/wiki/{qid}",
+                }
+            )
+            held_back_counts["umbrella_series"] += 1
+            umbrella_held_back_count += 1
+            anime_id = int(row["anime_id"])
+            included_ids.discard(anime_id)
+            included_qids.discard(qid)
+            preserved_ids.discard(anime_id)
+
+            source_stats, unmapped_stats, class_source_stats = included_stats_by_qid.pop(
+                qid, (Counter(), Counter(), {})
+            )
+            for key, count in source_stats.items():
+                source_counts[key] -= count
+                if source_counts[key] <= 0:
+                    del source_counts[key]
+            unmapped_labels.subtract(unmapped_stats)
+            for key in list(unmapped_labels):
+                if unmapped_labels[key] <= 0:
+                    del unmapped_labels[key]
+            for field_name, source in class_source_stats.items():
+                counts = classification_source_counts[field_name]
+                counts[source] -= 1
+                if counts[source] <= 0:
+                    del counts[source]
+        included = retained
 
     # Re-apply manual popularity overrides so manual always wins.
     manual_pop_override_ids: Set[int] = {
@@ -3899,6 +4008,10 @@ def collate(
                 "origin_held_back_entries": origin_held_back_entries,
                 "missing_p495_qids": missing_p495_qids,
                 "language_rescued_qids": language_rescued_qids,
+                "umbrella_entries": umbrella_entries,
+                "umbrella_held_back_count": umbrella_held_back_count,
+                "umbrella_cap_blocked": umbrella_cap_blocked,
+                "umbrella_base_total": umbrella_base_total,
             }
         )
 
@@ -3922,6 +4035,10 @@ def collate(
         origin_held_back_entries=origin_held_back_entries,
         missing_p495_count=len(missing_p495_qids),
         language_rescued_count=len(language_rescued_qids),
+        umbrella_entries=umbrella_entries,
+        umbrella_held_back_count=umbrella_held_back_count,
+        umbrella_cap_blocked=umbrella_cap_blocked,
+        umbrella_base_total=umbrella_base_total,
         today=ref_today,
     )
     return final_rows, todo_rows, report, manual_dirty
@@ -3948,6 +4065,10 @@ def build_report(
     origin_held_back_entries: Optional[Sequence[Dict[str, str]]] = None,
     missing_p495_count: int = 0,
     language_rescued_count: int = 0,
+    umbrella_entries: Optional[Sequence[Dict[str, Any]]] = None,
+    umbrella_held_back_count: int = 0,
+    umbrella_cap_blocked: bool = False,
+    umbrella_base_total: int = 0,
 ) -> str:
     total = len(final_rows)
     adult_included = sum(
@@ -3998,6 +4119,42 @@ def build_report(
         lines.append("| --- | ---: |")
         for reason, count in sorted(held_back_counts.items(), key=lambda kv: (-kv[1], kv[0])):
             lines.append(f"| `{reason}` | {count} |")
+    else:
+        lines.append("None.")
+
+    umbrella_list = list(umbrella_entries or ())
+    umbrella_cap_status = (
+        "blocked; no umbrella items held back"
+        if umbrella_cap_blocked
+        else "not exceeded"
+    )
+    lines.extend(
+        [
+            "",
+            "## Held back: umbrella series",
+            "",
+            f"- **Umbrella candidates:** {len(umbrella_list)}",
+            f"- **Held back:** {umbrella_held_back_count}",
+            f"- **5% safety cap:** {umbrella_cap_status} "
+            f"({len(umbrella_list)} of {umbrella_base_total} catalogue items)",
+            "",
+        ]
+    )
+    if umbrella_list:
+        lines.extend(
+            [
+                "| QID | Title | Children in catalogue | First three child titles |",
+                "| --- | --- | ---: | --- |",
+            ]
+        )
+        for entry in umbrella_list:
+            first_child_titles = ", ".join(
+                child.get("title", "") for child in entry.get("children", [])[:3]
+            )
+            lines.append(
+                f"| `{entry.get('qid', '')}` | {_md_cell(str(entry.get('title', '')))} | "
+                f"{len(entry.get('children', []))} | {_md_cell(first_child_titles)} |"
+            )
     else:
         lines.append("None.")
 
@@ -4396,6 +4553,7 @@ def run_collate(
         modified_qids = {
             qid for qid, mod_dt in modified_dates.items() if mod_dt > cutoff
         }
+        umbrella_recheck_qids = set(prev_state.get("umbrella_qids", []))
         new_qids = {qid for qid in discovered_qids if qid not in registry.by_qid}
         manual_union_qids = set(prev_state["manual_qids"]) | set(current_manual_qids)
         todo_qids = set(prev_todo.keys())
@@ -4443,6 +4601,7 @@ def run_collate(
             | modified_qids
             | manual_union_qids
             | todo_qids
+            | umbrella_recheck_qids
             | missing_from_prev_outputs
             | status_recheck_qids
             | include_force_qids
@@ -4586,6 +4745,10 @@ def run_collate(
         origin_held_back_entries=report_ctx["origin_held_back_entries"],
         missing_p495_count=len(report_ctx["missing_p495_qids"]),
         language_rescued_count=len(report_ctx["language_rescued_qids"]),
+        umbrella_entries=report_ctx["umbrella_entries"],
+        umbrella_held_back_count=report_ctx["umbrella_held_back_count"],
+        umbrella_cap_blocked=report_ctx["umbrella_cap_blocked"],
+        umbrella_base_total=report_ctx["umbrella_base_total"],
         today=ref_today,
     )
 
@@ -4652,6 +4815,14 @@ def run_collate(
         ),
         "language_rescued_qids": sorted(
             report_ctx["language_rescued_qids"], key=lambda q: int(q[1:])
+        ),
+        "umbrella_qids": sorted(
+            {
+                qid
+                for qid, item in items.items()
+                if len(set(item.parts)) >= 2
+            },
+            key=lambda q: int(q[1:]),
         ),
     }
     atomic_write_text(state_path, json.dumps(state_payload, indent=2) + "\n")
