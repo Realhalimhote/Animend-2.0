@@ -1,12 +1,12 @@
 # AniMend Wikidata Catalogue Report
 
 - **Generated (UTC):** 2026-12-27
-- **Mode used:** full (forced via --mode full)
-- **Total titles:** 8419
-- **Held back titles:** 425
+- **Mode used:** full (auto -> full (script fingerprint changed))
+- **Total titles:** 8453
+- **Held back titles:** 393
 - **Excluded titles (`exclude.csv`):** 25
-- Adult titles included (tagged Rx - Hentai): 172
-- **Wikidata (auto):** 8419
+- Adult titles included (tagged Rx - Hentai): 173
+- **Wikidata (auto):** 8453
 - **Wikidata (unchanged preserved):** 0
 - **Wikidata (with manual override):** 0
 - **Manual (existing ID / QID-only / new):** 0 / 0 / 0
@@ -15,17 +15,17 @@
 
 | Metric | Count |
 | --- | ---: |
-| Changed | 4537 |
-| New | 5 |
-| Removed | 369 |
-| Unchanged | 3877 |
+| Changed | 2 |
+| New | 35 |
+| Removed | 1 |
+| Unchanged | 8416 |
 | Status re-checked | 0 |
 
 ## Held Back by Reason
 
 | Reason | Count |
 | --- | ---: |
-| `umbrella_series` | 369 |
+| `umbrella_series` | 337 |
 | `unclear_type` | 34 |
 | `no_title` | 11 |
 | `not_japanese_or_chinese` | 10 |
@@ -33,381 +33,377 @@
 
 ## Held back: umbrella series
 
-- **Umbrella candidates:** 369
-- **Held back:** 369
-- **5% safety cap:** not exceeded (369 of 8788 catalogue items)
+- **Candidates found:** 370
+- **Held back:** 337
+- **Kept as original series:** 33
+- **5% safety cap:** not exceeded (337 would be held back of 8790 catalogue items)
 
-| QID | Title | Children in catalogue | First three child titles |
-| --- | --- | ---: | --- |
-| `Q239937` | Pokémon | 9 | Pokémon the Series: Diamond and Pearl, Pokémon, Pokémon the Series: Ruby and Sapphire |
-| `Q482865` | Dog Days | 3 | Dog Days, season 1, Dog Days', Dog Days'' |
-| `Q498847` | Ojamajo Doremi | 5 | Ojamajo Doremi, season 1, Ojamajo Doremi ♯, Mo~tto! Ojamajo Doremi |
-| `Q527398` | MegaMan NT Warrior | 2 | MegaMan NT Warrior Axess, Rockman.EXE Stream |
-| `Q632746` | Bakugan Battle Brawlers | 3 | Bakugan: Gundalian Invaders, Bakugan Battle Brawlers: New Vestroia, Bakugan: Mechtanium Surge |
-| `Q696062` | Mobile Suit Gundam 00 | 2 | Mobile Suit Gundam 00, season 1, Mobile Suit Gundam 00 2nd Season |
-| `Q704353` | Sailor Moon | 3 | Sailor Moon R, Sailor Moon S, Sailor Moon Sailor Stars |
-| `Q709716` | Gintama | 4 | Gintama', Gintama': Enchousen, Gintama° |
-| `Q753729` | Hell Girl | 4 | Hell Girl, season 1, Hell Girl: Two Mirrors, Hell Girl: Three Vessels |
-| `Q846649` | Pokémon | 2 | Pokémon the Series: Gold and Silver, Pokémon the Series: The Beginning |
-| `Q1095034` | Clannad | 3 | Clannad After Story, Clannad: Another World, Tomoyo Chapter, Mou Hitotsu no Sekai, Kyou-hen |
-| `Q1154274` | Major | 6 | Major S1, Major S2, Major S3 |
-| `Q1742099` | Jing: King of Bandits | 2 | Jing: King of Bandits, Season 1, Jing: King of Bandits - Seventh Heaven |
-| `Q2461966` | Marvel Anime | 4 | Iron Man, Wolverine, X-Men |
-| `Q2566529` | Himawari! | 2 | Himawari!, season 1, Himawari!! |
-| `Q3006142` | City Hunter | 4 | City Hunter, season 1, City Hunter 2, City Hunter 3 |
-| `Q3271710` | Symphogear | 5 | Symphogear, season 1, Symphogear G, Symphogear GX |
-| `Q3728503` | Galaxy Angel | 4 | Galaxy Angel, season 1, Galaxy Angel Z, Galaxy Angel 3 |
-| `Q3790113` | Saint Seiya: The Hades | 3 | Saint Seiya: The Hades Chapter - Sanctuary, Saint Seiya: The Hades Chapter - Inferno, Saint Seiya: The Hades Chapter - Elysion |
-| `Q3794251` | Yume Miru, Anime: On-chan | 2 | Yume Miru, Anime: On-chan, season 2, Yume Miru, Anime: On-chan, season 1 |
-| `Q3835011` | Little Busters! | 2 | Little Busters! Refrain, Little Busters!, season 1 |
-| `Q3959058` | Shakugan no Shana | 3 | Shakugan no Shana Second, Shakugan no Shana Final, Shakugan no Shana, season 1 |
-| `Q4725448` | Oh My Goddess! | 5 | Evergreen Holy Night, For The Love Of Goddess, Burning Hearts On The Road |
-| `Q10419637` | Ashita no Joe | 2 | Ashita no Joe, season 1, Ashita no Joe, season 2 |
-| `Q10883044` | Nodame Cantabile | 3 | Nodame Cantabile, season 1, Nodame Cantabile: Paris-hen, Nodame Cantabile: Finale |
-| `Q11295656` | Cardfight!! Vanguard | 2 | Cardfight!! Vanguard, season 1, Cardfight!! Vanguard: Asia Circuit |
-| `Q11488031` | The Story of Saiunkoku | 2 | The Story of Saiunkoku, season 1, The Story of Saiunkoku, season 2 |
-| `Q11492028` | Koihime Musō | 3 | Koihime Musō, season 1, Shin Koihime Musō, Shin Koihime Musō: Otome Tairan |
-| `Q11661072` | Blue Exorcist | 5 | Blue Exorcist, season 1, Blue Exorcist, season 2, Blue Exorcist, season 3 |
-| `Q11678056` | Black Butler | 5 | Black Butler, season 1, Black Butler II, Black Butler: Book of Circus |
-| `Q12019559` | Free! | 3 | Free!, season 1, Free! - Eternal Summer, Free! - Dive to the Future |
-| `Q12200299` | BeyWarriors | 2 | BeyWheelz, BeyWarriors: Cyborg |
-| `Q14539183` | Yamishibai: Japanese Ghost Stories | 16 | Yamishibai, season 1, Yamishibai, season 2, Yamishibai, season 3 |
-| `Q14831173` | Space Dandy | 2 | Space Dandy, season 1, Space Dandy, season 2 |
-| `Q15846391` | Love, Chunibyo & Other Delusions | 2 | Love, Chunibyo & Other Delusions -Heart Throb-, Love, Chunibyo & Other Delusions, season 1 |
-| `Q15863567` | K-On! | 2 | K-On!!, K-On!, season 1 |
-| `Q15980655` | Aldnoah.Zero | 2 | Aldnoah.Zero, season 1, Aldnoah.Zero, season 2 |
-| `Q16878993` | Non Non Biyori | 3 | Non Non Biyori, season 1, Non Non Biyori Repeat, Non Non Biyori Nonstop |
-| `Q17210186` | Maria-sama ga Miteru | 4 | Maria-sama ga Miteru, Maria-sama ga Miteru: Haru, Maria-sama ga Miteru 3rd Season |
-| `Q17217722` | Birdy the Mighty: Decode | 2 | Birdy the Mighty: Decode, season 1, Birdy the Mighty: Decode 02 |
-| `Q17219051` | School Rumble | 4 | School Rumble, season 1, School Rumble: Extra Class, School Rumble: 2nd Semester |
-| `Q17219196` | A Certain Magical Index | 3 | A Certain Magical Index, season 1, A Certain Magical Index II, A Certain Magical Index III |
-| `Q17221338` | Dinosaur King | 2 | Ancient Ruler Dinosaur King DKidz Adventure, Ancient Ruler Dinosaur King DKidz Adventure: Pterosaur Legend |
-| `Q18459444` | Cute High Earth Defense Club Love! | 3 | Cute High Earth Defense Club LOVE!, Cute High Earth Defense Club LOVE! LOVE! LOVE!, Cute High Earth Defense Club LOVE! LOVE! |
-| `Q18712381` | Kantai Collection | 2 | KanColle: Itsuka Ano Umi de, Kantai Collection, season 1 |
-| `Q18819991` | Slayers | 5 | Slayers, season 1, Slayers Evolution-R, Slayers Next |
-| `Q22099861` | My Youth Romantic Comedy Is Wrong, as I Expected | 3 | My Teen Romantic Comedy SNAFU, season 1, My Teen Romantic Comedy SNAFU, season 2, My Teen Romantic Comedy SNAFU Climax |
-| `Q22123689` | Pikaia! | 3 | Pikaia!, season 1, Pikaia!!, ピカイア! パイロット版 |
-| `Q22126305` | Attack on Titan | 4 | Attack on Titan, season 1, Attack on Titan, season 2, Attack on Titan, season 3 |
-| `Q22341674` | One-Punch Man | 3 | One-Punch Man, season 1, One-Punch Man, season 2, One-Punch Man, season 3 |
-| `Q23419123` | Berserk | 2 | Berserk, season 1, Berserk, season 2 |
-| `Q23747084` | Beyblade Burst | 2 | Beyblade Burst Turbo, Beyblade Burst Evolution |
-| `Q24045770` | Beyblade | 3 | Beyblade G-Revolution, Beyblade, season 1, Beyblade V-Force |
-| `Q24861591` | Sound! Euphonium | 3 | Sound! Euphonium, season 1, Sound! Euphonium, season 2, Sound! Euphonium, season 3 |
-| `Q24876611` | Bananya | 3 | Bananya, season 1, Bananya and the Curious Bunch, Bananya Around the World |
-| `Q28406930` | Crayon Shin-chan Gaiden | 4 | Crayon Shin-chan Spin-off: Alien vs. Shinnosuke, Crayon Shin-chan Spin-off: Toy Wars, クレヨンしんちゃん外伝 家族連れ狼 |
-| `Q28684947` | Pui Pui Molcar | 2 | Pui Pui Molcar, Pui Pui Molcar Driving School |
-| `Q28859294` | Cardfight!! Vanguard G | 2 | Cardfight!! Vanguard G: Z, Cardfight!! Vanguard G |
-| `Q28930028` | JoJo's Bizarre Adventure | 6 | JoJo's Bizarre Adventure: Stardust Crusaders, JoJo's Bizarre Adventure, season 1, JoJo's Bizarre Adventure: Diamond Is Unbreakable |
-| `Q29469179` | Kemono Friends | 2 | Kemono Friends 2, Kemono Friends, season 1 |
-| `Q33101542` | Granblue Fantasy The Animation | 2 | Granblue Fantasy The Animation Season 2, Granblue Fantasy The Animation |
-| `Q35085291` | Kakegurui | 2 | Kakegurui, season 1, Kakegurui×× |
-| `Q47471788` | The Irregular at Magic High School | 4 | The Irregular at Magic High School, season 1, The Irregular at Magic High School: Visitor Arc, The Irregular at Magic High School, season 3 |
-| `Q47543437` | Oh My Goddess! | 2 | Oh! My Goddess, season 2, Oh My Goddess!, season 1 |
-| `Q50308776` | Overlord | 4 | Overlord season 1, Overlord III, Overlord II |
-| `Q50621313` | Noragami | 2 | Noragami Aragoto, Noragami, season 1 |
-| `Q51720111` | Megalobox | 2 | Megalobox, season 1, Megalobox 2: Nomad |
-| `Q55606650` | Cardfight!! Vanguard | 2 | Cardfight!! Vanguard Extra Story -IF-, Cardfight!! Vanguard (2018), season 1 |
-| `Q55630285` | The Asterisk War | 2 | The Asterisk War, season 1, The Asterisk War, season 2 |
-| `Q55638261` | Zombie Land Saga | 2 | Zombie Land Saga Revenge, Zombie Land Saga, season 1 |
-| `Q57606675` | The Seven Deadly Sins | 5 | The Seven Deadly Sins, season 1, The Seven Deadly Sins: Revival of The Commandments, The Seven Deadly Sins: Signs of Holy War |
-| `Q60168285` | Isekai Quartet | 3 | Isekai Quartet, season 1, Isekai Quartet, season 2, Isekai Quartet, season 3 |
-| `Q61039646` | The Demon Girl Next Door | 2 | The Demon Girl Next Door, season 1, The Demon Girl Next Door, season 2 |
-| `Q61041618` | Dr. Stone | 4 | Dr. Stone, season 1, Dr. Stone: Stone Wars, Dr. STONE: New World |
-| `Q61093402` | The Rising of the Shield Hero | 5 | The Rising of the Shield Hero, season 2, The Rising of the Shield Hero, season 1, The Rising of the Shield Hero, season 3 |
-| `Q61648728` | Classroom of the Elite | 4 | Classroom of the Elite, season 1, Classroom of the Elite, season 2, Classroom of the Elite, season 3 |
-| `Q61663432` | Arifureta | 3 | Arifureta, season 1, Arifureta, season 2, Arifureta, season 3 |
-| `Q61719056` | Horizon in the Middle of Nowhere | 2 | Horizon in the Middle of Nowhere, season 1, Horizon in the Middle of Nowhere, season 2 |
-| `Q61740576` | Princess Connect! Re:Dive | 2 | Princess Connect! Re:Dive, season 1, Princess Connect! Re:Dive, season 2 |
-| `Q61779950` | That Time I Got Reincarnated as a Slime | 4 | That Time I Got Reincarnated as a Slime, season 1, That Time I Got Reincarnated as a Slime, season 2, That Time I Got Reincarnated as a Slime, season 3 |
-| `Q61786454` | The Promised Neverland | 2 | The Promised Neverland, season 1, The Promised Neverland, season 2 |
-| `Q61942581` | In/Spectre | 2 | In/Spectre, season 1, In/Spectre, season 2 |
-| `Q61998245` | Ascendance of a Bookworm | 4 | Ascendance of a Bookworm, season 1, Ascendance of a Bookworm, season 2, Ascendance of a Bookworm, season 3 |
-| `Q62017594` | Kaguya-sama: Love is War | 4 | Kaguya-sama: Love Is War, season 1, Kaguya-sama: Love Is War, season 2, Kaguya-sama: Love Is War, season 3 |
-| `Q62075870` | Encouragement of Climb | 4 | Encouragement of Climb: Second Season, Encouragement of Climb, season 1, Encouragement of Climb: Third Season |
-| `Q62583584` | Ace of Diamond Act II | 2 | Ace of Diamond Act II, season 1, Ace of Diamond Act II, season 2 |
-| `Q62583787` | Beastars | 3 | BEASTARS First Season, BEASTARS Second Season, BEASTARS Final Season |
-| `Q62593542` | The Quintessential Quintuplets | 2 | The Quintessential Quintuplets, season 1, The Quintessential Quintuplets, season 2 |
-| `Q63128249` | Asatir: Mirai No Mukashi Banashi | 2 | Asatir: Mirai No Mukashi Banashi, Asatir 2: Mirai No Mukashi Banashi |
-| `Q63348493` | Sword Art Online | 4 | Sword Art Online: Alicization, Sword Art Online Extra Edition, Sword Art Online, season 1 |
-| `Q63350570` | Demon Slayer: Kimetsu no Yaiba | 4 | Demon Slayer: Kimetsu no Yaiba, season 2, Demon Slayer: Kimetsu no Yaiba, season 1, Demon Slayer: Kimetsu no Yaiba, season 3 |
-| `Q63435787` | Goblin Slayer | 2 | Goblin Slayer II, Goblin Slayer, season 1 |
-| `Q63436671` | Teasing Master Takagi-san | 3 | Teasing Master Takagi-san, season 1, Teasing Master Takagi-san, season 2, Teasing Master Takagi-san, season 3 |
-| `Q63441927` | Golden Kamuy | 4 | Golden Kamuy, season 1, Golden Kamuy, season 4, Golden Kamuy: Sapporo Beer Koujou-hen |
-| `Q63456885` | Grand Blue | 4 | Grand Blue, season 1, Grand Blue, season 2, Grand Blue, season 3 |
-| `Q63686324` | My Hero Academia | 8 | My Hero Academia, season 1, My Hero Academia, season 2, My Hero Academia, season 3 |
-| `Q63891950` | How Not to Summon a Demon Lord | 3 | How Not to Summon a Demon Lord, season 1, How Not to Summon a Demon Lord Ω, How Not to Summon a Demon Lord, season 3 |
-| `Q64028322` | Bungo Stray Dogs | 3 | Bungo Stray Dogs, season 3, Bungo Stray Dogs, season 4, Bungo Stray Dogs, season 5 |
-| `Q64029196` | Laid-Back Camp | 4 | Laid-Back Camp, season 1, Laid-Back Camp, season 2, Laid-Back Camp, season 3 |
-| `Q64055265` | We Never Learn | 2 | We Never Learn, season 1, We Never Learn, season 2 |
-| `Q64063188` | Vinland Saga | 2 | Vinland Saga, season 1, Vinland Saga Season 2 |
-| `Q65086934` | Re:Zero | 5 | Re:Zero, season 1, Re:Zero, season 2, Re:Zero, season 3 |
-| `Q66091988` | Fire Force | 3 | Fire Force, season 1, Fire Force, season 2, Fire Force, season 3 |
-| `Q66105329` | A Certain Scientific Railgun | 4 | A Certain Scientific Railgun, season 1, A Certain Scientific Railgun S, A Certain Scientific Railgun T |
-| `Q66313196` | Mob Psycho 100 | 3 | Mob Psycho 100, season 1, Mob Psycho 100 II, Mob Psycho 100 III |
-| `Q66366745` | Uta no Prince-sama | 2 | Uta no☆Prince-sama♪ Maji Love 1000%, Uta no☆Prince-sama♪ Maji Love 2000% |
-| `Q67144604` | Haikyu!! | 4 | Haikyu!!, season 1, Haikyu!!, season 2, Haikyū!! Karasuno High School vs Shiratorizawa Academy |
-| `Q74918402` | Aikatsu Friends! | 2 | Aikatsu Friends!, season 1, Aikatsu Friends!, season 2 |
-| `Q77641090` | Oreimo | 2 | Ore no Imōto ga Konna ni Kawaii Wake ga Nai, Ore no Imōto ga Konna ni Kawaii Wake ga Nai. |
-| `Q78192585` | The Eccentric Family | 2 | The Eccentric Family, season 1, The Eccentric Family 2 |
-| `Q79310969` | Food Wars!: Shokugeki no Soma | 5 | Food Wars! Shokugeki no Soma, season 1, Food Wars! Shokugeki no Soma, season 2, Food Wars! Shokugeki no Soma, season 3 |
-| `Q86525119` | Date A Live | 5 | Date a Live II, Date A Live, season 1, Date a Live III |
-| `Q86827489` | BanG Dream! | 3 | BanG Dream!, season 1, BanG Dream!, season 2, BanG Dream!, season 3 |
-| `Q86838208` | KonoSuba | 4 | KonoSuba, season 1, KonoSuba, season 2, KonoSuba, season 3 |
-| `Q89247495` | Fate/kaleid liner Prisma Illya | 4 | Fate/kaleid liner Prisma Illya 2wei, Fate/kaleid liner Prisma Illya, season 1, Fate/kaleid liner Prisma Illya 2wei! Herz! |
-| `Q89287826` | Kin-iro Mosaic | 2 | Kin-iro Mosaic, season 1, Hello!! Kin-iro Mosaic |
-| `Q90911783` | My Next Life as a Villainess: All Routes Lead to Doom! | 2 | My Next Life as a Villainess: All Routes Lead to Doom!, season 1, My Next Life as a Villainess: All Routes Lead to Doom! X |
-| `Q91092801` | Welcome to Demon School! Iruma-kun | 4 | Welcome to Demon School! Iruma-kun, season 1, Welcome to Demon School! Iruma-kun, season 2, Welcome to Demon School! Iruma-kun, season 3 |
-| `Q91320001` | Bofuri | 2 | Bofuri, season 1, Bofuri, season 2 |
-| `Q91783825` | Uzaki-chan Wants to Hang Out! | 2 | Uzaki-chan Wants to Hang Out!, season 1, Uzaki-chan wa Asobitai! ω |
-| `Q94418687` | Yes! PreCure 5 | 2 | Yes! PreCure 5, Yes! Pretty Cure 5 Go Go! |
-| `Q96240819` | The Ancient Magus' Bride | 2 | The Ancient Magus' Bride, season 1, The Ancient Magus' Bride, season 2 |
-| `Q96516868` | Dorohedoro | 2 | Dorohedoro, season 1, Dorohedoro, season 2 |
-| `Q97171756` | Yashahime | 2 | Yashahime, season 1, Yashahime, season 2 |
-| `Q98709956` | The Familiar of Zero | 2 | The Familiar of Zero, season 1, The Familiar of Zero F |
-| `Q98796025` | I'm Standing on a Million Lives | 2 | I'm Standing on a Million Lives, season 1, I'm Standing on a Million Lives, season 2 |
-| `Q98803646` | Fly Me to the Moon | 2 | Fly Me to the Moon, season 1, Fly Me to the Moon, season 2 |
-| `Q98803971` | By the Grace of the Gods | 2 | By the Grace of the Gods, season 1, By the Grace of the Gods, season 2 |
-| `Q98821830` | Kuma Kuma Kuma Bear | 2 | Kuma Kuma Kuma Bear, season 1, Kuma Kuma Kuma Bear Punch! |
-| `Q98836118` | To Your Eternity | 3 | To Your Eternity, season 1, To Your Eternity, season 2, To Your Eternity, season 3 |
-| `Q98836216` | Jujutsu Kaisen | 3 | Jujutsu Kaisen, season 1, Jujutsu Kaisen, season 2, Jujutsu Kaisen, season 3 |
-| `Q98915140` | The Misfit of Demon King Academy | 2 | The Misfit of Demon King Academy, season 1, The Misfit of Demon King Academy II |
-| `Q98915260` | Peter Grill and the Philosopher's Time | 2 | Peter Grill and the Philosopher's Time, season 1, Peter Grill and the Philosopher's Time: Super Extra |
-| `Q98923955` | Rent-A-Girlfriend | 5 | Rent-A-Girlfriend, season 1, Rent-A-Girlfriend, season 2, Rent-A-Girlfriend, season 3 |
-| `Q99400994` | Love Live! Superstar!! | 3 | Love Live! Superstar!!, season 1, Love Live! Superstar!!, season 2, Love Live! Superstar!!, season 3 |
-| `Q99512276` | Sword Art Online Alternative Gun Gale Online | 2 | Sword Art Online Alternative Gun Gale Online, season 1, Sword Art Online Alternative: Gun Gale Online II |
-| `Q100255568` | Tokyo Revengers | 3 | Tokyo Revengers, season 1, Tokyo Revengers: Christmas Showdown, Tokyo Revengers: Tenjiku Arc |
-| `Q100331979` | Bottom-tier Character Tomozaki | 2 | Bottom-tier Character Tomozaki, season 1, Bottom-tier Character Tomozaki 2nd Stage |
-| `Q100468914` | Hidamari Sketch | 4 | Hidamari Sketch, Hidamari Sketch × 365, Hidamari Sketch × Hoshimittsu |
-| `Q100471038` | Is the Order a Rabbit? | 3 | Is the Order a Rabbit?, Is the Order a Rabbit??, Is the Order a Rabbit? Bloom |
-| `Q100770690` | Our Last Crusade or the Rise of a New World | 2 | Our Last Crusade or the Rise of a New World, season 1, Our Last Crusade or the Rise of a New World, season 2 |
-| `Q100771042` | Shadows House | 2 | Shadows House, season 1, Shadows House, season 2 |
-| `Q101155037` | Don't Toy With Me, Miss Nagatoro | 2 | Don't Toy with Me, Miss Nagatoro, season 1, Don't Toy with Me, Miss Nagatoro 2nd Attack |
-| `Q101216684` | Age 12: A Little Heart-Pounding | 2 | Age 12: A Little Heart-Pounding, season 1, Age 12: A Little Heart-Pounding, season 2 |
-| `Q101219687` | Kono Oto Tomare! Sounds of Life | 2 | Kono Oto Tomare! Sounds of Life, season 1, Kono Oto Tomare! Sounds of Life, season 2 |
-| `Q101238120` | The Fire Hunter | 2 | The Fire Hunter, season 1, The Fire Hunter, season 2 |
-| `Q102126892` | Mushoku Tensei | 3 | Mushoku Tensei, season 1, Mushoku Tensei, season 2, Mushoku Tensei, season 3 |
-| `Q102175392` | Is It Wrong to Try to Pick Up Girls in a Dungeon? | 6 | Is It Wrong to Try to Pick Up Girls in a Dungeon?, season 1, Is It Wrong to Try to Pick Up Girls in a Dungeon?, season 2, Is It Wrong to Try to Pick Up Girls in a Dungeon?, season 3 |
-| `Q103970675` | Kingdom | 6 | Kingdom, season 1, Kingdom, season 2, Kingdom, season 3 |
-| `Q104333785` | Umamusume: Pretty Derby | 3 | Uma Musume Pretty Derby, season 1, Uma Musume Pretty Derby, season 2, Uma Musume Pretty Derby, season 3 |
-| `Q105224021` | Girlfriend, Girlfriend | 2 | Girlfriend, Girlfriend, season 1, Girlfriend, Girlfriend, season 2 |
-| `Q105275840` | Record of Ragnarok | 2 | Record of Ragnarok, season 1, Record of Ragnarok, season 4 |
-| `Q105277270` | The Duke of Death and His Maid | 3 | The Duke of Death and His Maid, season 1, The Duke of Death and His Maid, season 2, The Duke of Death and His Maid, season 3 |
-| `Q105281335` | Tsukimichi: Moonlit Fantasy | 3 | Tsukimichi: Moonlit Fantasy, season 1, Tsukimichi: Moonlit Fantasy, season 2, Tsukimichi: Moonlit Fantasy, season 3 |
-| `Q105293782` | Hell's Paradise | 2 | Hell's Paradise: Jigokuraku, season 1, Hell's Paradise: Jigokuraku, season 2 |
-| `Q105336863` | The Saint's Magic Power Is Omnipotent | 2 | The Saint's Magic Power is Omnipotent, season 1, The Saint's Magic Power is Omnipotent, season 2 |
-| `Q105352141` | Ro-Kyu-Bu! | 2 | Ro-Kyu-Bu!, season 1, Ro-Kyu-Bu! SS |
-| `Q105471910` | Banished from the Heroes' Party | 2 | Banished from the Heroes' Party, season 1, Banished from the Heroes' Party, season 2 |
-| `Q105523561` | The World's Finest Assassin Gets Reincarnated in a Different World as an Aristocrat | 2 | The World's Finest Assassin Gets Reincarnated in a Different World as an Aristocrat, season 1, The World's Finest Assassin Gets Reincarnated in a Different World as an Aristocrat, season 2 |
-| `Q105602572` | The Detective Is Already Dead | 2 | The Detective is Already Dead, season 1, The Detective is Already Dead, season 2 |
-| `Q105618408` | The Fruit of Evolution | 2 | The Fruit of Evolution, season 1, The Fruit of Evolution, season 2 |
-| `Q105751950` | The Eminence in Shadow | 2 | The Eminence in Shadow, season 1, The Eminence in Shadow, season 2 |
-| `Q105775336` | Sabikui Bisco | 2 | Sabikui Bisco, season 1, Sabikui Bisco, season 2 |
-| `Q105908420` | Haiyore! Nyaruko-san | 2 | Haiyore! Nyaruko-san, season 1, Haiyore! Nyaruko-san W |
-| `Q106089972` | Seirei Gensouki: Spirit Chronicles | 2 | Seirei Gensouki: Spirit Chronicles, season 1, Seirei Gensouki: Spirit Chronicles, season 2 |
-| `Q106350448` | I've Been Killing Slimes for 300 Years and Maxed Out My Level | 2 | I've Been Killing Slimes for 300 Years and Maxed Out My Level, season 1, I've Been Killing Slimes for 300 Years and Maxed Out My Level, season 2 |
-| `Q106404778` | A Couple of Cuckoos | 2 | A Couple of Cuckoos, season 1, A Couple of Cuckoos, season 2 |
-| `Q106522406` | The Faraway Paladin | 2 | The Faraway Paladin, season 1, The Faraway Paladin: The Lord of Rust Mountain |
-| `Q106523151` | Skeleton Knight in Another World | 2 | Skeleton Knight in Another World, season 1, Skeleton Knight in Another World, season 2 |
-| `Q106553607` | The World God Only Knows | 3 | The World God Only Knows II, The World God Only Knows, season 1, The World God Only Knows: Goddesses |
-| `Q106554273` | Infinite Stratos | 2 | Infinite Stratos, season 1, Infinite Stratos 2 |
-| `Q106562462` | Haganai | 2 | Boku wa Tomodachi ga Sukunai, season 1, Boku wa Tomodachi ga Sukunai NEXT |
-| `Q106564855` | Haruka Nogizaka's Secret | 2 | Nogizaka Haruka no Himitsu: Purezza, Nogizaka Haruka no Himitsu, season 1 |
-| `Q106565805` | Freezing | 2 | Freezing - season 1, Freezing Vibration |
-| `Q106567539` | Mitsudomoe | 2 | Mitsudomoe, Mitsudomoe Zōryōchū! |
-| `Q106568090` | Kaginado | 2 | Kaginado, season 1, Kaginado, season 2 |
-| `Q106570554` | Book Girl: Memoir | 3 | Book Girl Memoir I: Prelude to the Dream Girl, Book Girl Memoir II: Requiem of the Sky Dancing Angel, Book Girl Memoir III: Rhapsody of the Maiden in Love |
-| `Q106585371` | Bludgeoning Angel Dokuro-Chan | 2 | Bludgeoning Angel Dokuro-Chan, Bludgeoning Angel Dokuro-Chan 2 |
-| `Q106597679` | Emma – A Victorian Romance | 2 | Emma – A Victorian Romance, Emma - A Victorian Romance: Second Act |
-| `Q106925866` | Is This a Zombie? | 2 | Is This a Zombie?, season 1, Is This a Zombie? of the Dead |
-| `Q107015800` | Baka and Test | 2 | Baka to Test to Shōkanjū, season 1, Baka to Test to Shōkanjū: Ni! |
-| `Q107080944` | Those Who Hunt Elves | 2 | Those Who Hunt Elves, season 1, Those Who Hunt Elves 2 |
-| `Q107093855` | Happy Lesson | 2 | Happy Lesson, season 1, Happy Lesson Advance |
-| `Q107107396` | Mermaid Melody Pichi Pichi Pitch | 2 | Mermaid Melody Pichi Pichi Pitch Pure, Mermaid Melody Pichi Pichi Pitch, season 1 |
-| `Q107353930` | To Love Ru | 2 | Motto To Love Ru, To Love Ru, season 1 |
-| `Q107448055` | Miss Kobayashi's Dragon Maid | 2 | Miss Kobayashi's Dragon Maid, season 1, Miss Kobayashi's Dragon Maid S |
-| `Q107638950` | Gurazeni | 2 | Gurazeni, season 1, Gurazeni, season 2 |
-| `Q107641020` | Amaim Warrior at the Borderline | 2 | Kyoukai Senki Part 2, Kyoukai Senki Part 1 |
-| `Q107736202` | Aharen-san Is Indecipherable | 2 | Aharen-san Is Indecipherable, season 1, Aharen-san Is Indecipherable, season 2 |
-| `Q107861089` | In Another World With My Smartphone | 2 | In Another World With My Smartphone, season 1, In Another World With My Smartphone, season 2 |
-| `Q107985188` | Komi Can't Communicate | 2 | Komi Can't Communicate, season 1, Komi Can't Communicate, season 2 |
-| `Q108059214` | Blue Lock | 2 | Blue Lock, season 1, Blue Lock, season 2 |
-| `Q108091569` | Restaurant to Another World | 2 | Restaurant to Another World, season 1, Restaurant to Another World, season 2 |
-| `Q108230373` | Bocchi the Rock! | 2 | Bocchi the Rock!, season 1, Bocchi the Rock!, season 2 |
-| `Q109252646` | Mobile Suit Gundam: The Witch from Mercury | 2 | Mobile Suit Gundam: The Witch from Mercury, season 1, Mobile Suit Gundam: The Witch from Mercury, season 2 |
-| `Q109333365` | Spy × Family | 3 | Spy × Family, season 1, Spy × Family, season 2, Spy × Family, season 3 |
-| `Q109359207` | Cardfight!! Vanguard overDress | 2 | Cardfight!! Vanguard overDress, season 1, Cardfight!! Vanguard overDress, season 2 |
-| `Q109417391` | Squid Girl | 2 | Squid Girl, season 1, Squid Girl, season 2 |
-| `Q109426380` | My Dress-Up Darling | 2 | My Dress-Up Darling, season 2, My Dress-Up Darling, season 1 |
-| `Q109523881` | Call of the Night | 2 | Call of the Night, season 1, Call of the Night, season 2 |
-| `Q109646937` | Chained Soldier | 2 | Chained Soldier, season 1, Chained Soldier, season 2 |
-| `Q109649174` | Malevolent Spirits | 2 | Malevolent Spirits, season 1, Malevolent Spirits, season 2 |
-| `Q109651922` | Skip and Loafer | 2 | Skip and Loafer, season 1, Skip and Loafer, season 2 |
-| `Q109941378` | Yumeiro Patissiere | 2 | Yumeiro Patissiere, season 1, Yumeiro Patissiere SP Professional |
-| `Q110419753` | The Angel Next Door Spoils Me Rotten | 2 | The Angel Next Door Spoils Me Rotten, season 1, The Angel Next Door Spoils Me Rotten, season 2 |
-| `Q110459264` | Science Fell in Love, So I Tried to Prove It | 2 | Science Fell in Love, So I Tried to Prove It Season 1, Science Fell in Love, So I Tried to Prove It Season 2 |
-| `Q110897361` | Trapped in a Dating Sim | 2 | Trapped in a Dating Sim, season 1, Trapped in a Dating Sim, season 2 |
-| `Q110962162` | Reincarnated as a Sword | 2 | Reincarnated as a Sword, season 1, Reincarnated as a Sword, season 2 |
-| `Q111017057` | The Saga of Tanya the Evil | 2 | The Saga of Tanya the Evil, season 1, The Saga of Tanya the Evil II |
-| `Q111219317` | Spy Classroom | 2 | Spy Classroom, season 1, Spy Classroom, season 2 |
-| `Q112150204` | Kakuriyo: Bed & Breakfast for Spirits | 2 | Kakuriyo: Bed & Breakfast for Spirits, season 1, Kakuriyo: Bed & Breakfast for Spirits, season 2 |
-| `Q112169279` | The Devil Is a Part-Timer! | 2 | The Devil Is a Part-Timer!, season 1, The Devil Is a Part-Timer!! |
-| `Q112192564` | Hyakka Ryōran | 2 | Hyakka Ryōran, season 1, Hyakka Ryōran: Samurai Bride |
-| `Q112305523` | Oshi no Ko | 2 | Oshi no Ko, season 2, Oshi no Ko, season 3 |
-| `Q112573940` | March Comes In Like a Lion | 2 | March Comes In Like a Lion, season 1, March Comes In Like a Lion, season 2 |
-| `Q112898063` | Solo Leveling | 2 | Solo Leveling, season 1, Solo Leveling Season 2 |
-| `Q113033067` | Witch Hat Atelier | 2 | Witch Hat Atelier, season 1, Witch Hat Atelier, season 2 |
-| `Q113110865` | Shangri-La Frontier | 3 | Shangri-La Frontier, season 1, Shangri-La Frontier, season 2, Shangri-La Frontier, season 3 |
-| `Q113245511` | DD Fist of the North Star | 2 | DD Fist of the North Star, DD Fist of the North Star 2: Strawberry Flavor Plus |
-| `Q113292158` | Dark Gathering | 2 | Dark Gathering, season 1, Dark Gathering, season 2 |
-| `Q113434592` | Dropkick on My Devil! | 3 | Dropkick on My Devil!, season 1, Dropkick on My Devil!, season 2, Dropkick on My Devil!, season 3 |
-| `Q113827249` | The Café Terrace and Its Goddesses | 2 | The Café Terrace and Its Goddesses, season 1, The Café Terrace and Its Goddesses, season 2 |
-| `Q113953999` | Farming Life in Another World | 2 | Farming Life in Another World, season 1, Farming Life in Another World, season 2 |
-| `Q114220519` | Rurouni Kenshin | 2 | Rurouni Kenshin, Rurouni Kenshin -Kyoto Disturbance- |
-| `Q114422701` | Shy | 2 | Shy, season 1, Shy 2 |
-| `Q114565614` | Arknights | 3 | Arknights: Prelude to Dawn, Arknights: Perish in Frost, Arknights: Rise from Ember |
-| `Q114798266` | Masamune-kun's Revenge | 2 | Masamune-kun's Revenge, season 1, Masamune-kun's Revenge R |
-| `Q114934194` | Campfire Cooking in Another World with My Absurd Skill | 2 | Campfire Cooking in Another World with My Absurd Skill, season 1, Campfire Cooking in Another World with My Absurd Skill, season 2 |
-| `Q115059158` | I Was Reincarnated as the 7th Prince so I Can Take My Time Perfecting My Magical Ability | 2 | I Was Reincarnated as the 7th Prince so I Can Take My Time Perfecting My Magical Ability, season 1, I Was Reincarnated as the 7th Prince so I Can Take My Time Perfecting My Magical Ability, season 2 |
-| `Q115170564` | The Weakest Tamer Began a Journey to Pick Up Trash | 2 | The Weakest Tamer Began a Journey to Pick Up Trash, season 1, The Weakest Tamer Began a Journey to Pick Up Trash, season 2 |
-| `Q115233654` | Kizuna no Allele | 2 | Kizuna no Allele, 1st season, Kizuna no Allele, 2nd season |
-| `Q115619873` | High Card | 2 | High Card, season 1, High Card, season 2 |
-| `Q115620642` | The Dangers in My Heart | 2 | The Dangers in My Heart, season 1, The Dangers in My Heart, season 2 |
-| `Q115623681` | Blue Orchestra | 2 | Blue Orchestra, season 1, Blue Orchestra, season 2 |
-| `Q115623732` | The Most Heretical Last Boss Queen | 2 | The Most Heretical Last Boss Queen, season 1, The Most Heretical Last Boss Queen, season 2 |
-| `Q115639779` | Kamisama Kiss | 2 | Kamisama Kiss, season 1, Kamisama Kiss 2 |
-| `Q115650016` | 2.5 Dimensional Seduction | 2 | 2.5 Dimensional Seduction, season 1, 2.5 Dimensional Seduction, season 2 |
-| `Q115734731` | Undead Unluck | 2 | Undead Unluck, season 1, Undead Unluck: Winter Arc |
-| `Q115734787` | Mission: Yozakura Family | 2 | Mission: Yozakura Family, season 1, Mission: Yozakura Family, season 2 |
-| `Q115754239` | Mashle | 2 | Mashle, season 1, Mashle, season 2 |
-| `Q115768736` | Berserk of Gluttony | 2 | Berserk of Gluttony, season 1, Berserk of Gluttony, season 2 |
-| `Q115777186` | Kaiju No. 8 | 2 | Kaiju No. 8, season 1, Kaiju No. 8, season 2 |
-| `Q115792176` | Frieren | 3 | Frieren, season 1, Frieren, season 2, Frieren, season 3 |
-| `Q115794047` | Ai Yori Aoshi | 2 | Ai Yori Aoshi Enishi, Ai Yori Aoshi, season 1 |
-| `Q115807177` | The Seven Deadly Sins: Grudge of Edinburgh | 2 | The Seven Deadly Sins: Grudge of Edinburgh, Part 1, The Seven Deadly Sins: Grudge of Edinburgh, Part 2 |
-| `Q116058510` | Arakawa Under the Bridge | 2 | Arakawa Under the Bridge, season 1, Arakawa Under the Bridge, season 2 |
-| `Q116695507` | xxxHolic | 2 | xxxHolic, season 1, xxxHolic: Kei |
-| `Q116699429` | Go! Go! Loser Ranger! | 2 | Go! Go! Loser Ranger!, season 1, Go! Go! Loser Ranger!, season 2 |
-| `Q116732285` | My Happy Marriage | 2 | My Happy Marriage, season 1, My Happy Marriage, season 2 |
-| `Q116769230` | Love Live! Sunshine!! | 2 | Love Live! Sunshine!!, season 1, Love Live! Sunshine!!, season 2 |
-| `Q116787865` | The Apothecary Diaries | 2 | The Apothecary Diaries, season 1, The Apothecary Diaries, season 2 |
-| `Q116982481` | Kimi ni Todoke | 3 | Kimi ni Todoke, season 1, Kimi ni Todoke, season 2, Kimi ni Todoke, season 3 |
-| `Q117010256` | Reborn as a Vending Machine, I Now Wander the Dungeon | 3 | Reborn as a Vending Machine, I Now Wander the Dungeon, season 1, Reborn as a Vending Machine, I Now Wander the Dungeon, season 2, Reborn as a Vending Machine, I Now Wander the Dungeon, season 3 |
-| `Q117088299` | The 100 Girlfriends Who Really, Really, Really, Really, Really Love You | 3 | The 100 Girlfriends Who Really, Really, Really, Really, Really Love You, season 1, The 100 Girlfriends Who Really, Really, Really, Really, Really Love You, season 2, The 100 Girlfriends Who Really, Really, Really, Really, Really Love You, season 3 |
-| `Q117157308` | Gushing over Magical Girls | 2 | Gushing over Magical Girls, season 1, Gushing over Magical Girls, season 2 |
-| `Q117192076` | Alya Sometimes Hides Her Feelings in Russian | 2 | Alya Sometimes Hides Her Feelings in Russian, season 1, Alya Sometimes Hides Her Feelings in Russian, season 2 |
-| `Q117213010` | The Elusive Samurai | 2 | The Elusive Samurai, season 1, The Elusive Samurai, season 2 |
-| `Q117291160` | Tales of Wedding Rings | 2 | Tales of Wedding Rings, season 1, Tales of Wedding Rings, season 2 |
-| `Q117336999` | Wind Breaker | 2 | Wind Breaker, season 1, Wind Breaker, season 2 |
-| `Q117455136` | Toilet-Bound Hanako-kun | 2 | Toilet-bound Hanako-kun, season 1, Toilet-bound Hanako-kun, season 2 |
-| `Q117546379` | Unnamed Memory | 2 | Unnamed Memory, season 1, Unnamed Memory Act.2 |
-| `Q118218872` | As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World | 3 | As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World, season 1, As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World, season 2, As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World, season 3 |
-| `Q118442046` | The Wrong Way to Use Healing Magic | 2 | The Wrong Way to Use Healing Magic, season 1, The Wrong Way to Use Healing Magic, season 2 |
-| `Q118444414` | The Unwanted Undead Adventurer | 2 | The Unwanted Undead Adventurer, season 1, The Unwanted Undead Adventurer, season 2 |
-| `Q118451823` | Medalist | 2 | Medalist, season 1, Medalist, season 2 |
-| `Q118692115` | Delicious in Dungeon | 2 | Delicious in Dungeon, season 1, Delicious in Dungeon, season 2 |
-| `Q119980257` | 'Tis Time for "Torture," Princess | 2 | 'Tis Time for "Torture," Princess, season 1, 'Tis Time for "Torture," Princess, season 2 |
-| `Q120076961` | Spice and Wolf: Merchant Meets the Wise Wolf | 2 | Spice and Wolf: Merchant Meets the Wise Wolf, season 1, Spice and Wolf: Merchant Meets the Wise Wolf, season 2 |
-| `Q120141279` | Natsume's Book of Friends | 7 | Natsume's Book of Friends, season 1, Natsume's Book of Friends Continued, Natsume's Book of Friends Three |
-| `Q120282932` | A Returner's Magic Should Be Special | 2 | A Returner`s Magic Should Be Special Season 2, A Returner`s Magic Should Be Special Season 1 |
-| `Q120334047` | Love Live! School Idol Project | 2 | Love Live! School Idol Project, season 1, Love Live! School Idol Project, season 2 |
-| `Q120472193` | Hyakushō Kizoku | 3 | Hyakushō Kizoku, season 1, Hyakushō Kizoku, season 2, Hyakushō Kizoku, season 3 |
-| `Q120689976` | Ishura | 2 | Ishura, season 1, Ishura, season 2 |
-| `Q120825031` | Sasaki and Peeps | 2 | Sasaki and Peeps, season 1, Sasaki and Peeps, season 2 |
-| `Q121095332` | Oblivion Battery | 2 | Oblivion Battery, season 1, Oblivion Battery, season 2 |
-| `Q121337625` | Sengoku Youko | 2 | Sengoku Youko: The Reformer Siblings Arc, Sengoku Youko: The Thousandfold Chaos Arc |
-| `Q122489192` | Blue Miburo | 2 | Blue Miburo Season 2, Blue Miburo |
-| `Q122705531` | Re:Monster | 2 | Re:Monster, season 1, Re:Monster, season 2 |
-| `Q122908782` | Ron Kamonohashi | 2 | Ron Kamonohashi, season 1, Ron Kamonohashi, season 2 |
-| `Q122982741` | Asura Cryin' | 2 | Asura Cryin', season 1, Asura Cryin', season 2 |
-| `Q123038864` | Bye Bye, Earth | 2 | Bye Bye, Earth, season 1, Bye Bye, Earth, season 2 |
-| `Q123204376` | Saekano | 2 | Saekano: How to Raise a Boring Girlfriend ♭, Saekano, season 1 |
-| `Q123285138` | I Parry Everything | 2 | I Parry Everything, season 1, I Parry Everything, season 2 |
-| `Q123344317` | Snow White with the Red Hair | 2 | Snow White with the Red Hair 1st season, Snow White with the Red Hair 2nd season |
-| `Q123484832` | Blue Box | 2 | Blue Box, season 1, Blue Box, season 2 |
-| `Q123564285` | Dandadan | 3 | Dandadan, season 1, Dandadan, season 2, Dandadan, season 3 |
-| `Q123564308` | MF Ghost | 3 | MF Ghost, season 1, MF Ghost, season 2, MF Ghost, season 3 |
-| `Q123574057` | Magilumiere Magical Girls Inc. | 2 | Magilumiere Co. Ltd., season 1, Magilumiere Co. Ltd., season 2 |
-| `Q123785621` | Puniru Is a Cute Slime | 2 | Puniru Is a Cute Slime, season 1, Puniru Is a Cute Slime, season 2 |
-| `Q123819103` | Too Many Losing Heroines! | 2 | Too Many Losing Heroines!, season 1, Too Many Losing Heroines!, season 2 |
-| `Q123857282` | Cardfight!! Vanguard Divinez | 5 | Cardfight!! Vanguard Divinez, Cardfight!! Vanguard Divinez Season 2, Cardfight!! Vanguard Divinez: Deluxe Arc |
-| `Q124256086` | How to Become Ordinary | 2 | How to Become Ordinary, season 1, How to Become Ordinary, season 2 |
-| `Q124309972` | Monogatari | 2 | Monogatari Series: Second Season, Monogatari Series Off & Monster Season |
-| `Q124325069` | Tonbo! | 2 | Tonbo!, season 1, Tonbo!, season 2 |
-| `Q124329534` | Loner Life in Another World | 2 | Loner Life in Another World, season 1, Loner Life in Another World, season 2 |
-| `Q124454084` | Wistoria: Wand and Sword | 3 | Wistoria: Wand and Sword, season 1, Wistoria: Wand and Sword, season 2, Wistoria: Wand and Sword, season 3 |
-| `Q124513541` | High School DxD | 4 | High School DxD, season 1, High School DxD Born, High School DxD New |
-| `Q124618786` | Let This Grieving Soul Retire! | 2 | Let This Grieving Soul Retire!, season 1, Let This Grieving Soul Retire!, season 2 |
-| `Q124638175` | Genshiken | 2 | Genshiken, season 1, Genshiken 2 |
-| `Q124649269` | Hakkenden: Eight Dogs of the East | 2 | Hakkenden: Eight Dogs of the East, season 1, Hakkenden: Eight Dogs of the East, season 2 |
-| `Q124649505` | Rozen Maiden | 2 | Rozen Maiden, season 1, Rozen Maiden: Träumend |
-| `Q124660797` | Anyway, I'm Falling in Love with You | 2 | Anyway, I'm Falling in Love with You, season 1, Anyway, I'm Falling in Love with You, season 2 |
-| `Q124665184` | Knights of Sidonia | 2 | Knights of Sidonia, season 1, Knights of Sidonia: Battle for Planet Nine |
-| `Q124749024` | Seitokai Yakuindomo | 2 | Seitokai Yakuindomo, season 1, Seitokai Yakuindomo * |
-| `Q124805283` | Tegami Bachi | 2 | Tegami Bachi, season 1, Tegami Bachi Reverse |
-| `Q125436925` | Oni Chichi | 2 | Naughty Hot Pants, Shameless Neat Leggings |
-| `Q125857118` | Possibly the Greatest Alchemist of All Time | 2 | Possibly the Greatest Alchemist of All Time, season 1, Possibly the Greatest Alchemist of All Time, season 2 |
-| `Q125914887` | Medaka Kuroiwa Is Impervious to My Charms | 2 | Medaka Kuroiwa Is Impervious to My Charms, season 1, Medaka Kuroiwa Is Impervious to My Charms, season 2 |
-| `Q126080512` | The Summer Hikaru Died | 2 | The Summer Hikaru Died, season 1, The Summer Hikaru Died, season 2 |
-| `Q126545921` | Kyo Kara Maoh! | 2 | Kyo Kara Maoh!, season 1, Kyo Kara Maoh!, season 2 |
-| `Q126904533` | Ranma ½ | 2 | Ranma ½, season 1, Ranma ½, season 2 |
-| `Q126959847` | Clevatess | 2 | Clevatess, season 1, Clevatess, season 2 |
-| `Q127115567` | Chihayafuru | 3 | Chihayafuru, season 1, Chihayafuru 2, Chihayafuru 3 |
-| `Q128229869` | From Old Country Bumpkin to Master Swordsman | 2 | From Old Country Bumpkin to Master Swordsman, season 1, From Old Country Bumpkin to Master Swordsman, season 2 |
-| `Q129676429` | A Wild Last Boss Appeared! | 2 | A Wild Last Boss Appeared!, season 1, A Wild Last Boss Appeared!, season 2 |
-| `Q130234756` | I Left My A-Rank Party to Help My Former Students Reach the Dungeon Depths! | 2 | I Left My A-Rank Party to Help My Former Students Reach the Dungeon Depths!, season 1, I Left My A-Rank Party to Help My Former Students Reach the Dungeon Depths!, season 2 |
-| `Q130259422` | My Wife is the Student Council President | 2 | My Wife is the Student Council President, season 1, My Wife is the Student Council President+ |
-| `Q130322354` | Massugu ni Ikō: Go Forward. | 2 | Massugu ni Ikō, season 1, Massugu ni Ikō, season 2 |
-| `Q130553563` | The Unaware Atelier Master | 2 | The Unaware Atelier Master, season 1, The Unaware Atelier Master, season 2 |
-| `Q131160789` | Tower of God | 2 | Tower of God, season 1, Tower of God, season 2 |
-| `Q131316156` | You and I Are Polar Opposites | 2 | You and I Are Polar Opposites, season 1, You and I Are Polar Opposites, season 2 |
-| `Q131378386` | Nura: Rise of the Yokai Clan | 2 | Nura: Rise of the Yokai Clan, season 1, Nura: Rise of the Yokai Clan – Demon Capital |
-| `Q131381761` | Buzzer Beater | 2 | Buzzer Beater, season 1, Buzzer Beater II |
-| `Q131389011` | Hell Mode | 3 | Hell Mode, season 1, Hell Mode, season 2, Hell Mode, season 3 |
-| `Q131472736` | Nisekoi | 2 | Nisekoi, season 1, Nisekoi: |
-| `Q131735380` | UniteUp! | 2 | UniteUp!, UniteUp!: Uni:Birth |
-| `Q131923441` | Maria Holic | 2 | Maria Holic, season 1, Maria Holic: Alive |
-| `Q131984499` | The Ramparts of Ice | 2 | The Ramparts of Ice, season 1, The Ramparts of Ice, season 2 |
-| `Q131993937` | Ikki Tousen | 4 | Ikki Tousen: Dragon Destiny, Ikki Tousen: Xtreme Xecutor, Ikki Tousen, season 1 |
-| `Q132173434` | Ah My Buddha | 2 | Amaenaide yo!! Katsu!!, Ah My Buddha, season 1 |
-| `Q132181135` | Mushishi | 3 | Mushishi, season 1, Mushi-Shi: Next Passage, Mushi-Shi: The Shadow that Devours the Sun |
-| `Q132337374` | Azur Lane: Slow Ahead! | 2 | Azur Lane: Slow Ahead!, season 1, Azur Lane: Slow Ahead!, season 2 |
-| `Q132862179` | Jack-of-All-Trades, Party of None | 2 | Jack-of-All-Trades, Party of None, season 1, Jack-of-All-Trades, Party of None, season 2 |
-| `Q133149713` | The Morose Mononokean | 2 | The Morose Mononokean, season 1, The Morose Mononokean, season 2 |
-| `Q133285531` | Bakusō Kyōdai Let's & Go!! | 3 | Bakusō Kyōdai Let's & Go!!, season 1, Bakusō Kyōdai Let's & Go!! WGP, Bakusō Kyōdai Let's & Go!! MAX |
-| `Q133294800` | Dragon Raja | 2 | Dragon Raja II -The Mourner's Eyes-, Dragon Raja -The Blazing Dawn- |
-| `Q133455035` | Draw This, Then Die! | 2 | Draw This, Then Die!, season 1, Draw This, Then Die!, season 2 |
-| `Q134350475` | Queen's Blade | 2 | Queen's Blade: Wandering Warrior, Queen's Blade: Inheritor of the Throne |
-| `Q134390735` | Baki the Grappler | 2 | Baki the Grappler, season 1, Baki the Grappler: Saidai Tournament-hen |
-| `Q134452722` | Junjō Romantica | 3 | Junjō Romantica, season 1, Junjō Romantica 2, Junjō Romantica, season 3 |
-| `Q134611057` | Kaiji | 2 | Kaiji: Ultimate Survivor, Kaiji: Against All Rules |
-| `Q134931688` | Cardfight!! Vanguard will+Dress | 3 | Cardfight!! Vanguard will+Dress, season 1, Cardfight!! Vanguard will+Dress, season 2, Cardfight!! Vanguard will+Dress, season 3 |
-| `Q134979699` | Collar x Malice Movie: Deep Cover | 2 | Collar x Malice Movie: Deep Cover Part 1, Collar x Malice Movie: Deep Cover Part 2 |
-| `Q135106205` | Obake Zukan | 2 | Obake Zukan, Obake Zukan! |
-| `Q135113068` | Grander Musashi | 2 | Grander Musashi RV, Grander Musashi, season 1 |
-| `Q135113075` | Rin-ne | 3 | Rin-ne, season 1, Rin-ne, season 2, Rin-ne, season 3 |
-| `Q135213051` | The Gutsy Frog | 2 | The Gutsy Frog, season 1, The Gutsy Frog, season 2 |
-| `Q135221317` | Daemons of the Shadow Realm | 2 | Daemons of the Shadow Realm, season 1, Daemons of the Shadow Realm, season 2 |
-| `Q135278366` | Bakumatsu | 2 | Bakumatsu, season 1, Bakumatsu: Crisis |
-| `Q135400911` | Snowball Earth | 2 | Snowball Earth, season 1, Snowball Earth, season 2 |
-| `Q135855521` | Sorcerous Stabber Orphen | 2 | Sorcerous Stabber Orphen, season 1, Sorcerous Stabber Orphen 2: Revenge |
-| `Q135873332` | Sorcerous Stabber Orphen | 4 | Sorcerous Stabber Orphen, season 1, Sorcerous Stabber Orphen: Battle of Kimluck, Sorcerous Stabber Orphen: Chaos in Urbanrama |
-| `Q138055584` | Hello Kitty Apple Forest Series | 3 | Hello Kitty: The Apple Forest and the Parallel Town, Hello Kitty: The Fantasy of the Apple Forest, Hello Kitty: The Mystery of the Apple Forest |
-| `Q139149830` | Terra Formars | 2 | Terra Formars, season 1, Terra Formars: Revenge |
-| `Q139268612` | The Idolmaster Cinderella Girls Theater | 4 | The Idolmaster Cinderella Girls Theater, season 1, The Idolmaster Cinderella Girls Theater, season 2, The Idolmaster Cinderella Girls Theater, season 3 |
-| `Q139549274` | Hey, Your Cat Ears Are Showing! | 2 | Hey, Your Cat Ears Are Showing!, season 1, Hey, Your Cat Ears Are Showing!, season 2 |
-| `Q139567518` | Congqian Youzuo Lingjianshan | 2 | Reikenzan: Hoshikuzu-tachi no Utage, Reikenzan: Eichi e no Shikaku |
-| `Q140640861` | Fist of the Blue Sky: Regenesis | 2 | Fist of the Blue Sky: Regenesis, season 1, Fist of the Blue Sky: Regenesis, season 2 |
-| `Q141150428` | Umayuru: Full Gate! | 12 | Seven Heads Are Better than One, Where Friendships Shine! Impressions Tournament!, Let Your Passion Take Form! |
-| `Q141440197` | Girls Bravo | 2 | Girls Bravo, season 1, Girls Bravo, season 2 |
-| `Q141442913` | Corpse Princess | 2 | Corpse Princess: Aka, Corpse Princess: Kuro |
-| `Q141497613` | Jormungand | 2 | Jormungand, season 1, Jormungand: Perfect Order |
-| `Q141514772` | Moyasimon: Tales of Agriculture | 2 | Moyasimon: Tales of Agriculture, season 1, Moyasimon Returns |
-| `Q141514775` | Senyu | 2 | Senyu, season 1, Senyu, season 2 |
-| `Q141514838` | Fighting Beauty Wulong | 2 | Fighting Beauty Wulong, season 1, Fighting Beauty Wulong Rebirth |
-| `Q141514893` | Duel Masters | 2 | Duel Masters Charge, Zero Duel Masters |
-| `Q141514900` | Kimi to Boku | 2 | Kimi to Boku, season 1, Kimi to Boku, season 2 |
-| `Q141864122` | Pro Golfer Saru | 2 | Pro Golfer Saru, season 1, Shin Pro Golfer Saru |
-| `Q142154692` | Harimaware! Koinu | 2 | Harimaware! Koinu, season 1, Harimaware! Koinu, season 2 |
+### Umbrellas meeting the first-season rule
+
+| QID | Title | Children in catalogue | First three child titles | Matched rule |
+| --- | --- | ---: | --- | --- |
+| `Q239937` | Pokémon | 9 | Pokémon the Series: Diamond and Pearl, Pokémon, Pokémon the Series: Ruby and Sapphire | b |
+| `Q482865` | Dog Days | 3 | Dog Days, season 1, Dog Days', Dog Days'' | a |
+| `Q498847` | Ojamajo Doremi | 5 | Ojamajo Doremi, season 1, Ojamajo Doremi ♯, Mo~tto! Ojamajo Doremi | a |
+| `Q632746` | Bakugan Battle Brawlers | 3 | Bakugan: Gundalian Invaders, Bakugan Battle Brawlers: New Vestroia, Bakugan: Mechtanium Surge | b |
+| `Q696062` | Mobile Suit Gundam 00 | 2 | Mobile Suit Gundam 00, season 1, Mobile Suit Gundam 00 2nd Season | a |
+| `Q753729` | Hell Girl | 4 | Hell Girl, season 1, Hell Girl: Two Mirrors, Hell Girl: Three Vessels | a |
+| `Q1154274` | Major | 6 | Major S1, Major S2, Major S3 | a |
+| `Q1742099` | Jing: King of Bandits | 2 | Jing: King of Bandits, Season 1, Jing: King of Bandits - Seventh Heaven | a |
+| `Q2566529` | Himawari! | 2 | Himawari!, season 1, Himawari!! | a |
+| `Q3006142` | City Hunter | 4 | City Hunter, season 1, City Hunter 2, City Hunter 3 | a |
+| `Q3271710` | Symphogear | 5 | Symphogear, season 1, Symphogear G, Symphogear GX | a |
+| `Q3728503` | Galaxy Angel | 4 | Galaxy Angel, season 1, Galaxy Angel Z, Galaxy Angel 3 | a |
+| `Q3794251` | Yume Miru, Anime: On-chan | 2 | Yume Miru, Anime: On-chan, season 2, Yume Miru, Anime: On-chan, season 1 | a |
+| `Q3835011` | Little Busters! | 2 | Little Busters! Refrain, Little Busters!, season 1 | a |
+| `Q3959058` | Shakugan no Shana | 3 | Shakugan no Shana Second, Shakugan no Shana Final, Shakugan no Shana, season 1 | a |
+| `Q10419637` | Ashita no Joe | 2 | Ashita no Joe, season 1, Ashita no Joe, season 2 | a |
+| `Q10883044` | Nodame Cantabile | 3 | Nodame Cantabile, season 1, Nodame Cantabile: Paris-hen, Nodame Cantabile: Finale | a |
+| `Q11295656` | Cardfight!! Vanguard | 2 | Cardfight!! Vanguard, season 1, Cardfight!! Vanguard: Asia Circuit | a |
+| `Q11488031` | The Story of Saiunkoku | 2 | The Story of Saiunkoku, season 1, The Story of Saiunkoku, season 2 | a |
+| `Q11492028` | Koihime Musō | 3 | Koihime Musō, season 1, Shin Koihime Musō, Shin Koihime Musō: Otome Tairan | a |
+| `Q11661072` | Blue Exorcist | 5 | Blue Exorcist, season 1, Blue Exorcist, season 2, Blue Exorcist, season 3 | a |
+| `Q11678056` | Black Butler | 5 | Black Butler, season 1, Black Butler II, Black Butler: Book of Circus | a |
+| `Q12019559` | Free! | 3 | Free!, season 1, Free! - Eternal Summer, Free! - Dive to the Future | a |
+| `Q14539183` | Yamishibai: Japanese Ghost Stories | 16 | Yamishibai, season 1, Yamishibai, season 2, Yamishibai, season 3 | b |
+| `Q14831173` | Space Dandy | 2 | Space Dandy, season 1, Space Dandy, season 2 | a |
+| `Q15846391` | Love, Chunibyo & Other Delusions | 2 | Love, Chunibyo & Other Delusions -Heart Throb-, Love, Chunibyo & Other Delusions, season 1 | a |
+| `Q15863567` | K-On! | 2 | K-On!!, K-On!, season 1 | a |
+| `Q15980655` | Aldnoah.Zero | 2 | Aldnoah.Zero, season 1, Aldnoah.Zero, season 2 | a |
+| `Q16878993` | Non Non Biyori | 3 | Non Non Biyori, season 1, Non Non Biyori Repeat, Non Non Biyori Nonstop | a |
+| `Q17217722` | Birdy the Mighty: Decode | 2 | Birdy the Mighty: Decode, season 1, Birdy the Mighty: Decode 02 | a |
+| `Q17219051` | School Rumble | 4 | School Rumble, season 1, School Rumble: Extra Class, School Rumble: 2nd Semester | a |
+| `Q17219196` | A Certain Magical Index | 3 | A Certain Magical Index, season 1, A Certain Magical Index II, A Certain Magical Index III | a |
+| `Q17221338` | Dinosaur King | 2 | Ancient Ruler Dinosaur King DKidz Adventure, Ancient Ruler Dinosaur King DKidz Adventure: Pterosaur Legend | b |
+| `Q18459444` | Cute High Earth Defense Club Love! | 3 | Cute High Earth Defense Club LOVE!, Cute High Earth Defense Club LOVE! LOVE! LOVE!, Cute High Earth Defense Club LOVE! LOVE! | b |
+| `Q18712381` | Kantai Collection | 2 | KanColle: Itsuka Ano Umi de, Kantai Collection, season 1 | a |
+| `Q18819991` | Slayers | 5 | Slayers, season 1, Slayers Evolution-R, Slayers Next | a |
+| `Q22123689` | Pikaia! | 3 | Pikaia!, season 1, Pikaia!!, ピカイア! パイロット版 | a |
+| `Q22126305` | Attack on Titan | 4 | Attack on Titan, season 1, Attack on Titan, season 2, Attack on Titan, season 3 | a |
+| `Q22341674` | One-Punch Man | 3 | One-Punch Man, season 1, One-Punch Man, season 2, One-Punch Man, season 3 | a |
+| `Q23419123` | Berserk | 2 | Berserk, season 1, Berserk, season 2 | a |
+| `Q24045770` | Beyblade | 3 | Beyblade G-Revolution, Beyblade, season 1, Beyblade V-Force | a |
+| `Q24861591` | Sound! Euphonium | 3 | Sound! Euphonium, season 1, Sound! Euphonium, season 2, Sound! Euphonium, season 3 | a |
+| `Q24876611` | Bananya | 3 | Bananya, season 1, Bananya and the Curious Bunch, Bananya Around the World | a |
+| `Q28684947` | Pui Pui Molcar | 2 | Pui Pui Molcar, Pui Pui Molcar Driving School | b |
+| `Q28930028` | JoJo's Bizarre Adventure | 6 | JoJo's Bizarre Adventure: Stardust Crusaders, JoJo's Bizarre Adventure, season 1, JoJo's Bizarre Adventure: Diamond Is Unbreakable | a |
+| `Q29469179` | Kemono Friends | 2 | Kemono Friends 2, Kemono Friends, season 1 | a |
+| `Q35085291` | Kakegurui | 2 | Kakegurui, season 1, Kakegurui×× | a |
+| `Q47471788` | The Irregular at Magic High School | 4 | The Irregular at Magic High School, season 1, The Irregular at Magic High School: Visitor Arc, The Irregular at Magic High School, season 3 | a |
+| `Q47543437` | Oh My Goddess! | 2 | Oh! My Goddess, season 2, Oh My Goddess!, season 1 | a |
+| `Q50308776` | Overlord | 4 | Overlord season 1, Overlord III, Overlord II | a |
+| `Q50621313` | Noragami | 2 | Noragami Aragoto, Noragami, season 1 | a |
+| `Q51720111` | Megalobox | 2 | Megalobox, season 1, Megalobox 2: Nomad | a |
+| `Q55606650` | Cardfight!! Vanguard | 2 | Cardfight!! Vanguard Extra Story -IF-, Cardfight!! Vanguard (2018), season 1 | b |
+| `Q55630285` | The Asterisk War | 2 | The Asterisk War, season 1, The Asterisk War, season 2 | a |
+| `Q55638261` | Zombie Land Saga | 2 | Zombie Land Saga Revenge, Zombie Land Saga, season 1 | a |
+| `Q57606675` | The Seven Deadly Sins | 5 | The Seven Deadly Sins, season 1, The Seven Deadly Sins: Revival of The Commandments, The Seven Deadly Sins: Signs of Holy War | a |
+| `Q60168285` | Isekai Quartet | 3 | Isekai Quartet, season 1, Isekai Quartet, season 2, Isekai Quartet, season 3 | a |
+| `Q61039646` | The Demon Girl Next Door | 2 | The Demon Girl Next Door, season 1, The Demon Girl Next Door, season 2 | a |
+| `Q61041618` | Dr. Stone | 4 | Dr. Stone, season 1, Dr. Stone: Stone Wars, Dr. STONE: New World | a |
+| `Q61093402` | The Rising of the Shield Hero | 5 | The Rising of the Shield Hero, season 2, The Rising of the Shield Hero, season 1, The Rising of the Shield Hero, season 3 | a |
+| `Q61648728` | Classroom of the Elite | 4 | Classroom of the Elite, season 1, Classroom of the Elite, season 2, Classroom of the Elite, season 3 | a |
+| `Q61663432` | Arifureta | 3 | Arifureta, season 1, Arifureta, season 2, Arifureta, season 3 | a |
+| `Q61719056` | Horizon in the Middle of Nowhere | 2 | Horizon in the Middle of Nowhere, season 1, Horizon in the Middle of Nowhere, season 2 | a |
+| `Q61740576` | Princess Connect! Re:Dive | 2 | Princess Connect! Re:Dive, season 1, Princess Connect! Re:Dive, season 2 | a |
+| `Q61779950` | That Time I Got Reincarnated as a Slime | 4 | That Time I Got Reincarnated as a Slime, season 1, That Time I Got Reincarnated as a Slime, season 2, That Time I Got Reincarnated as a Slime, season 3 | a |
+| `Q61786454` | The Promised Neverland | 2 | The Promised Neverland, season 1, The Promised Neverland, season 2 | a |
+| `Q61942581` | In/Spectre | 2 | In/Spectre, season 1, In/Spectre, season 2 | a |
+| `Q61998245` | Ascendance of a Bookworm | 4 | Ascendance of a Bookworm, season 1, Ascendance of a Bookworm, season 2, Ascendance of a Bookworm, season 3 | a |
+| `Q62017594` | Kaguya-sama: Love is War | 4 | Kaguya-sama: Love Is War, season 1, Kaguya-sama: Love Is War, season 2, Kaguya-sama: Love Is War, season 3 | a |
+| `Q62075870` | Encouragement of Climb | 4 | Encouragement of Climb: Second Season, Encouragement of Climb, season 1, Encouragement of Climb: Third Season | a |
+| `Q62583584` | Ace of Diamond Act II | 2 | Ace of Diamond Act II, season 1, Ace of Diamond Act II, season 2 | a |
+| `Q62583787` | Beastars | 3 | BEASTARS First Season, BEASTARS Second Season, BEASTARS Final Season | b |
+| `Q62593542` | The Quintessential Quintuplets | 2 | The Quintessential Quintuplets, season 1, The Quintessential Quintuplets, season 2 | a |
+| `Q63348493` | Sword Art Online | 4 | Sword Art Online: Alicization, Sword Art Online Extra Edition, Sword Art Online, season 1 | a |
+| `Q63350570` | Demon Slayer: Kimetsu no Yaiba | 4 | Demon Slayer: Kimetsu no Yaiba, season 2, Demon Slayer: Kimetsu no Yaiba, season 1, Demon Slayer: Kimetsu no Yaiba, season 3 | a |
+| `Q63435787` | Goblin Slayer | 2 | Goblin Slayer II, Goblin Slayer, season 1 | a |
+| `Q63436671` | Teasing Master Takagi-san | 3 | Teasing Master Takagi-san, season 1, Teasing Master Takagi-san, season 2, Teasing Master Takagi-san, season 3 | a |
+| `Q63441927` | Golden Kamuy | 4 | Golden Kamuy, season 1, Golden Kamuy, season 4, Golden Kamuy: Sapporo Beer Koujou-hen | a |
+| `Q63456885` | Grand Blue | 4 | Grand Blue, season 1, Grand Blue, season 2, Grand Blue, season 3 | a |
+| `Q63686324` | My Hero Academia | 8 | My Hero Academia, season 1, My Hero Academia, season 2, My Hero Academia, season 3 | a |
+| `Q63891950` | How Not to Summon a Demon Lord | 3 | How Not to Summon a Demon Lord, season 1, How Not to Summon a Demon Lord Ω, How Not to Summon a Demon Lord, season 3 | a |
+| `Q64029196` | Laid-Back Camp | 4 | Laid-Back Camp, season 1, Laid-Back Camp, season 2, Laid-Back Camp, season 3 | a |
+| `Q64055265` | We Never Learn | 2 | We Never Learn, season 1, We Never Learn, season 2 | a |
+| `Q64063188` | Vinland Saga | 2 | Vinland Saga, season 1, Vinland Saga Season 2 | a |
+| `Q65086934` | Re:Zero | 5 | Re:Zero, season 1, Re:Zero, season 2, Re:Zero, season 3 | a |
+| `Q66091988` | Fire Force | 3 | Fire Force, season 1, Fire Force, season 2, Fire Force, season 3 | a |
+| `Q66105329` | A Certain Scientific Railgun | 4 | A Certain Scientific Railgun, season 1, A Certain Scientific Railgun S, A Certain Scientific Railgun T | a |
+| `Q66313196` | Mob Psycho 100 | 3 | Mob Psycho 100, season 1, Mob Psycho 100 II, Mob Psycho 100 III | a |
+| `Q67144604` | Haikyu!! | 4 | Haikyu!!, season 1, Haikyu!!, season 2, Haikyū!! Karasuno High School vs Shiratorizawa Academy | a |
+| `Q74918402` | Aikatsu Friends! | 2 | Aikatsu Friends!, season 1, Aikatsu Friends!, season 2 | a |
+| `Q77641090` | Oreimo | 2 | Ore no Imōto ga Konna ni Kawaii Wake ga Nai, Ore no Imōto ga Konna ni Kawaii Wake ga Nai. | b |
+| `Q78192585` | The Eccentric Family | 2 | The Eccentric Family, season 1, The Eccentric Family 2 | a |
+| `Q79310969` | Food Wars!: Shokugeki no Soma | 5 | Food Wars! Shokugeki no Soma, season 1, Food Wars! Shokugeki no Soma, season 2, Food Wars! Shokugeki no Soma, season 3 | b |
+| `Q86525119` | Date A Live | 5 | Date a Live II, Date A Live, season 1, Date a Live III | a |
+| `Q86827489` | BanG Dream! | 3 | BanG Dream!, season 1, BanG Dream!, season 2, BanG Dream!, season 3 | a |
+| `Q86838208` | KonoSuba | 4 | KonoSuba, season 1, KonoSuba, season 2, KonoSuba, season 3 | a |
+| `Q89247495` | Fate/kaleid liner Prisma Illya | 4 | Fate/kaleid liner Prisma Illya 2wei, Fate/kaleid liner Prisma Illya, season 1, Fate/kaleid liner Prisma Illya 2wei! Herz! | a |
+| `Q89287826` | Kin-iro Mosaic | 2 | Kin-iro Mosaic, season 1, Hello!! Kin-iro Mosaic | a |
+| `Q90911783` | My Next Life as a Villainess: All Routes Lead to Doom! | 2 | My Next Life as a Villainess: All Routes Lead to Doom!, season 1, My Next Life as a Villainess: All Routes Lead to Doom! X | a |
+| `Q91092801` | Welcome to Demon School! Iruma-kun | 4 | Welcome to Demon School! Iruma-kun, season 1, Welcome to Demon School! Iruma-kun, season 2, Welcome to Demon School! Iruma-kun, season 3 | a |
+| `Q91320001` | Bofuri | 2 | Bofuri, season 1, Bofuri, season 2 | a |
+| `Q91783825` | Uzaki-chan Wants to Hang Out! | 2 | Uzaki-chan Wants to Hang Out!, season 1, Uzaki-chan wa Asobitai! ω | a |
+| `Q94418687` | Yes! PreCure 5 | 2 | Yes! PreCure 5, Yes! Pretty Cure 5 Go Go! | b |
+| `Q96240819` | The Ancient Magus' Bride | 2 | The Ancient Magus' Bride, season 1, The Ancient Magus' Bride, season 2 | a |
+| `Q96516868` | Dorohedoro | 2 | Dorohedoro, season 1, Dorohedoro, season 2 | a |
+| `Q97171756` | Yashahime | 2 | Yashahime, season 1, Yashahime, season 2 | a |
+| `Q98709956` | The Familiar of Zero | 2 | The Familiar of Zero, season 1, The Familiar of Zero F | a |
+| `Q98796025` | I'm Standing on a Million Lives | 2 | I'm Standing on a Million Lives, season 1, I'm Standing on a Million Lives, season 2 | a |
+| `Q98803646` | Fly Me to the Moon | 2 | Fly Me to the Moon, season 1, Fly Me to the Moon, season 2 | a |
+| `Q98803971` | By the Grace of the Gods | 2 | By the Grace of the Gods, season 1, By the Grace of the Gods, season 2 | a |
+| `Q98821830` | Kuma Kuma Kuma Bear | 2 | Kuma Kuma Kuma Bear, season 1, Kuma Kuma Kuma Bear Punch! | a |
+| `Q98836118` | To Your Eternity | 3 | To Your Eternity, season 1, To Your Eternity, season 2, To Your Eternity, season 3 | a |
+| `Q98836216` | Jujutsu Kaisen | 3 | Jujutsu Kaisen, season 1, Jujutsu Kaisen, season 2, Jujutsu Kaisen, season 3 | a |
+| `Q98915140` | The Misfit of Demon King Academy | 2 | The Misfit of Demon King Academy, season 1, The Misfit of Demon King Academy II | a |
+| `Q98915260` | Peter Grill and the Philosopher's Time | 2 | Peter Grill and the Philosopher's Time, season 1, Peter Grill and the Philosopher's Time: Super Extra | a |
+| `Q98923955` | Rent-A-Girlfriend | 5 | Rent-A-Girlfriend, season 1, Rent-A-Girlfriend, season 2, Rent-A-Girlfriend, season 3 | a |
+| `Q99400994` | Love Live! Superstar!! | 3 | Love Live! Superstar!!, season 1, Love Live! Superstar!!, season 2, Love Live! Superstar!!, season 3 | a |
+| `Q99512276` | Sword Art Online Alternative Gun Gale Online | 2 | Sword Art Online Alternative Gun Gale Online, season 1, Sword Art Online Alternative: Gun Gale Online II | a |
+| `Q100255568` | Tokyo Revengers | 3 | Tokyo Revengers, season 1, Tokyo Revengers: Christmas Showdown, Tokyo Revengers: Tenjiku Arc | a |
+| `Q100331979` | Bottom-tier Character Tomozaki | 2 | Bottom-tier Character Tomozaki, season 1, Bottom-tier Character Tomozaki 2nd Stage | a |
+| `Q100468914` | Hidamari Sketch | 4 | Hidamari Sketch, Hidamari Sketch × 365, Hidamari Sketch × Hoshimittsu | b |
+| `Q100471038` | Is the Order a Rabbit? | 3 | Is the Order a Rabbit?, Is the Order a Rabbit??, Is the Order a Rabbit? Bloom | b |
+| `Q100770690` | Our Last Crusade or the Rise of a New World | 2 | Our Last Crusade or the Rise of a New World, season 1, Our Last Crusade or the Rise of a New World, season 2 | a |
+| `Q100771042` | Shadows House | 2 | Shadows House, season 1, Shadows House, season 2 | a |
+| `Q101155037` | Don't Toy With Me, Miss Nagatoro | 2 | Don't Toy with Me, Miss Nagatoro, season 1, Don't Toy with Me, Miss Nagatoro 2nd Attack | a |
+| `Q101216684` | Age 12: A Little Heart-Pounding | 2 | Age 12: A Little Heart-Pounding, season 1, Age 12: A Little Heart-Pounding, season 2 | a |
+| `Q101219687` | Kono Oto Tomare! Sounds of Life | 2 | Kono Oto Tomare! Sounds of Life, season 1, Kono Oto Tomare! Sounds of Life, season 2 | a |
+| `Q101238120` | The Fire Hunter | 2 | The Fire Hunter, season 1, The Fire Hunter, season 2 | a |
+| `Q102126892` | Mushoku Tensei | 3 | Mushoku Tensei, season 1, Mushoku Tensei, season 2, Mushoku Tensei, season 3 | a |
+| `Q102175392` | Is It Wrong to Try to Pick Up Girls in a Dungeon? | 6 | Is It Wrong to Try to Pick Up Girls in a Dungeon?, season 1, Is It Wrong to Try to Pick Up Girls in a Dungeon?, season 2, Is It Wrong to Try to Pick Up Girls in a Dungeon?, season 3 | a |
+| `Q103970675` | Kingdom | 6 | Kingdom, season 1, Kingdom, season 2, Kingdom, season 3 | a |
+| `Q104333785` | Umamusume: Pretty Derby | 3 | Uma Musume Pretty Derby, season 1, Uma Musume Pretty Derby, season 2, Uma Musume Pretty Derby, season 3 | b |
+| `Q105224021` | Girlfriend, Girlfriend | 2 | Girlfriend, Girlfriend, season 1, Girlfriend, Girlfriend, season 2 | a |
+| `Q105275840` | Record of Ragnarok | 2 | Record of Ragnarok, season 1, Record of Ragnarok, season 4 | a |
+| `Q105277270` | The Duke of Death and His Maid | 3 | The Duke of Death and His Maid, season 1, The Duke of Death and His Maid, season 2, The Duke of Death and His Maid, season 3 | a |
+| `Q105281335` | Tsukimichi: Moonlit Fantasy | 3 | Tsukimichi: Moonlit Fantasy, season 1, Tsukimichi: Moonlit Fantasy, season 2, Tsukimichi: Moonlit Fantasy, season 3 | a |
+| `Q105293782` | Hell's Paradise | 2 | Hell's Paradise: Jigokuraku, season 1, Hell's Paradise: Jigokuraku, season 2 | b |
+| `Q105336863` | The Saint's Magic Power Is Omnipotent | 2 | The Saint's Magic Power is Omnipotent, season 1, The Saint's Magic Power is Omnipotent, season 2 | a |
+| `Q105352141` | Ro-Kyu-Bu! | 2 | Ro-Kyu-Bu!, season 1, Ro-Kyu-Bu! SS | a |
+| `Q105471910` | Banished from the Heroes' Party | 2 | Banished from the Heroes' Party, season 1, Banished from the Heroes' Party, season 2 | a |
+| `Q105523561` | The World's Finest Assassin Gets Reincarnated in a Different World as an Aristocrat | 2 | The World's Finest Assassin Gets Reincarnated in a Different World as an Aristocrat, season 1, The World's Finest Assassin Gets Reincarnated in a Different World as an Aristocrat, season 2 | a |
+| `Q105602572` | The Detective Is Already Dead | 2 | The Detective is Already Dead, season 1, The Detective is Already Dead, season 2 | a |
+| `Q105618408` | The Fruit of Evolution | 2 | The Fruit of Evolution, season 1, The Fruit of Evolution, season 2 | a |
+| `Q105751950` | The Eminence in Shadow | 2 | The Eminence in Shadow, season 1, The Eminence in Shadow, season 2 | a |
+| `Q105775336` | Sabikui Bisco | 2 | Sabikui Bisco, season 1, Sabikui Bisco, season 2 | a |
+| `Q105908420` | Haiyore! Nyaruko-san | 2 | Haiyore! Nyaruko-san, season 1, Haiyore! Nyaruko-san W | a |
+| `Q106089972` | Seirei Gensouki: Spirit Chronicles | 2 | Seirei Gensouki: Spirit Chronicles, season 1, Seirei Gensouki: Spirit Chronicles, season 2 | a |
+| `Q106350448` | I've Been Killing Slimes for 300 Years and Maxed Out My Level | 2 | I've Been Killing Slimes for 300 Years and Maxed Out My Level, season 1, I've Been Killing Slimes for 300 Years and Maxed Out My Level, season 2 | a |
+| `Q106404778` | A Couple of Cuckoos | 2 | A Couple of Cuckoos, season 1, A Couple of Cuckoos, season 2 | a |
+| `Q106522406` | The Faraway Paladin | 2 | The Faraway Paladin, season 1, The Faraway Paladin: The Lord of Rust Mountain | a |
+| `Q106523151` | Skeleton Knight in Another World | 2 | Skeleton Knight in Another World, season 1, Skeleton Knight in Another World, season 2 | a |
+| `Q106553607` | The World God Only Knows | 3 | The World God Only Knows II, The World God Only Knows, season 1, The World God Only Knows: Goddesses | a |
+| `Q106554273` | Infinite Stratos | 2 | Infinite Stratos, season 1, Infinite Stratos 2 | a |
+| `Q106562462` | Haganai | 2 | Boku wa Tomodachi ga Sukunai, season 1, Boku wa Tomodachi ga Sukunai NEXT | b |
+| `Q106564855` | Haruka Nogizaka's Secret | 2 | Nogizaka Haruka no Himitsu: Purezza, Nogizaka Haruka no Himitsu, season 1 | b |
+| `Q106565805` | Freezing | 2 | Freezing - season 1, Freezing Vibration | b |
+| `Q106568090` | Kaginado | 2 | Kaginado, season 1, Kaginado, season 2 | a |
+| `Q106597679` | Emma – A Victorian Romance | 2 | Emma – A Victorian Romance, Emma - A Victorian Romance: Second Act | b |
+| `Q106925866` | Is This a Zombie? | 2 | Is This a Zombie?, season 1, Is This a Zombie? of the Dead | a |
+| `Q107015800` | Baka and Test | 2 | Baka to Test to Shōkanjū, season 1, Baka to Test to Shōkanjū: Ni! | b |
+| `Q107080944` | Those Who Hunt Elves | 2 | Those Who Hunt Elves, season 1, Those Who Hunt Elves 2 | a |
+| `Q107093855` | Happy Lesson | 2 | Happy Lesson, season 1, Happy Lesson Advance | a |
+| `Q107107396` | Mermaid Melody Pichi Pichi Pitch | 2 | Mermaid Melody Pichi Pichi Pitch Pure, Mermaid Melody Pichi Pichi Pitch, season 1 | a |
+| `Q107353930` | To Love Ru | 2 | Motto To Love Ru, To Love Ru, season 1 | a |
+| `Q107448055` | Miss Kobayashi's Dragon Maid | 2 | Miss Kobayashi's Dragon Maid, season 1, Miss Kobayashi's Dragon Maid S | a |
+| `Q107638950` | Gurazeni | 2 | Gurazeni, season 1, Gurazeni, season 2 | a |
+| `Q107641020` | Amaim Warrior at the Borderline | 2 | Kyoukai Senki Part 2, Kyoukai Senki Part 1 | b |
+| `Q107736202` | Aharen-san Is Indecipherable | 2 | Aharen-san Is Indecipherable, season 1, Aharen-san Is Indecipherable, season 2 | a |
+| `Q107861089` | In Another World With My Smartphone | 2 | In Another World With My Smartphone, season 1, In Another World With My Smartphone, season 2 | a |
+| `Q107985188` | Komi Can't Communicate | 2 | Komi Can't Communicate, season 1, Komi Can't Communicate, season 2 | a |
+| `Q108059214` | Blue Lock | 2 | Blue Lock, season 1, Blue Lock, season 2 | a |
+| `Q108091569` | Restaurant to Another World | 2 | Restaurant to Another World, season 1, Restaurant to Another World, season 2 | a |
+| `Q108230373` | Bocchi the Rock! | 2 | Bocchi the Rock!, season 1, Bocchi the Rock!, season 2 | a |
+| `Q109252646` | Mobile Suit Gundam: The Witch from Mercury | 2 | Mobile Suit Gundam: The Witch from Mercury, season 1, Mobile Suit Gundam: The Witch from Mercury, season 2 | a |
+| `Q109333365` | Spy × Family | 3 | Spy × Family, season 1, Spy × Family, season 2, Spy × Family, season 3 | a |
+| `Q109359207` | Cardfight!! Vanguard overDress | 2 | Cardfight!! Vanguard overDress, season 1, Cardfight!! Vanguard overDress, season 2 | a |
+| `Q109417391` | Squid Girl | 2 | Squid Girl, season 1, Squid Girl, season 2 | a |
+| `Q109426380` | My Dress-Up Darling | 2 | My Dress-Up Darling, season 2, My Dress-Up Darling, season 1 | a |
+| `Q109523881` | Call of the Night | 2 | Call of the Night, season 1, Call of the Night, season 2 | a |
+| `Q109646937` | Chained Soldier | 2 | Chained Soldier, season 1, Chained Soldier, season 2 | a |
+| `Q109649174` | Malevolent Spirits | 2 | Malevolent Spirits, season 1, Malevolent Spirits, season 2 | a |
+| `Q109651922` | Skip and Loafer | 2 | Skip and Loafer, season 1, Skip and Loafer, season 2 | a |
+| `Q109941378` | Yumeiro Patissiere | 2 | Yumeiro Patissiere, season 1, Yumeiro Patissiere SP Professional | a |
+| `Q110419753` | The Angel Next Door Spoils Me Rotten | 2 | The Angel Next Door Spoils Me Rotten, season 1, The Angel Next Door Spoils Me Rotten, season 2 | a |
+| `Q110459264` | Science Fell in Love, So I Tried to Prove It | 2 | Science Fell in Love, So I Tried to Prove It Season 1, Science Fell in Love, So I Tried to Prove It Season 2 | a |
+| `Q110897361` | Trapped in a Dating Sim | 2 | Trapped in a Dating Sim, season 1, Trapped in a Dating Sim, season 2 | a |
+| `Q110962162` | Reincarnated as a Sword | 2 | Reincarnated as a Sword, season 1, Reincarnated as a Sword, season 2 | a |
+| `Q111017057` | The Saga of Tanya the Evil | 2 | The Saga of Tanya the Evil, season 1, The Saga of Tanya the Evil II | a |
+| `Q111219317` | Spy Classroom | 2 | Spy Classroom, season 1, Spy Classroom, season 2 | a |
+| `Q112150204` | Kakuriyo: Bed & Breakfast for Spirits | 2 | Kakuriyo: Bed & Breakfast for Spirits, season 1, Kakuriyo: Bed & Breakfast for Spirits, season 2 | a |
+| `Q112169279` | The Devil Is a Part-Timer! | 2 | The Devil Is a Part-Timer!, season 1, The Devil Is a Part-Timer!! | a |
+| `Q112192564` | Hyakka Ryōran | 2 | Hyakka Ryōran, season 1, Hyakka Ryōran: Samurai Bride | a |
+| `Q112573940` | March Comes In Like a Lion | 2 | March Comes In Like a Lion, season 1, March Comes In Like a Lion, season 2 | a |
+| `Q112898063` | Solo Leveling | 2 | Solo Leveling, season 1, Solo Leveling Season 2 | a |
+| `Q113033067` | Witch Hat Atelier | 2 | Witch Hat Atelier, season 1, Witch Hat Atelier, season 2 | a |
+| `Q113110865` | Shangri-La Frontier | 3 | Shangri-La Frontier, season 1, Shangri-La Frontier, season 2, Shangri-La Frontier, season 3 | a |
+| `Q113292158` | Dark Gathering | 2 | Dark Gathering, season 1, Dark Gathering, season 2 | a |
+| `Q113434592` | Dropkick on My Devil! | 3 | Dropkick on My Devil!, season 1, Dropkick on My Devil!, season 2, Dropkick on My Devil!, season 3 | a |
+| `Q113827249` | The Café Terrace and Its Goddesses | 2 | The Café Terrace and Its Goddesses, season 1, The Café Terrace and Its Goddesses, season 2 | a |
+| `Q113953999` | Farming Life in Another World | 2 | Farming Life in Another World, season 1, Farming Life in Another World, season 2 | a |
+| `Q114220519` | Rurouni Kenshin | 2 | Rurouni Kenshin, Rurouni Kenshin -Kyoto Disturbance- | b |
+| `Q114422701` | Shy | 2 | Shy, season 1, Shy 2 | a |
+| `Q114565614` | Arknights | 3 | Arknights: Prelude to Dawn, Arknights: Perish in Frost, Arknights: Rise from Ember | b |
+| `Q114798266` | Masamune-kun's Revenge | 2 | Masamune-kun's Revenge, season 1, Masamune-kun's Revenge R | a |
+| `Q114934194` | Campfire Cooking in Another World with My Absurd Skill | 2 | Campfire Cooking in Another World with My Absurd Skill, season 1, Campfire Cooking in Another World with My Absurd Skill, season 2 | a |
+| `Q115059158` | I Was Reincarnated as the 7th Prince so I Can Take My Time Perfecting My Magical Ability | 2 | I Was Reincarnated as the 7th Prince so I Can Take My Time Perfecting My Magical Ability, season 1, I Was Reincarnated as the 7th Prince so I Can Take My Time Perfecting My Magical Ability, season 2 | a |
+| `Q115170564` | The Weakest Tamer Began a Journey to Pick Up Trash | 2 | The Weakest Tamer Began a Journey to Pick Up Trash, season 1, The Weakest Tamer Began a Journey to Pick Up Trash, season 2 | a |
+| `Q115233654` | Kizuna no Allele | 2 | Kizuna no Allele, 1st season, Kizuna no Allele, 2nd season | b |
+| `Q115619873` | High Card | 2 | High Card, season 1, High Card, season 2 | a |
+| `Q115620642` | The Dangers in My Heart | 2 | The Dangers in My Heart, season 1, The Dangers in My Heart, season 2 | a |
+| `Q115623681` | Blue Orchestra | 2 | Blue Orchestra, season 1, Blue Orchestra, season 2 | a |
+| `Q115623732` | The Most Heretical Last Boss Queen | 2 | The Most Heretical Last Boss Queen, season 1, The Most Heretical Last Boss Queen, season 2 | a |
+| `Q115639779` | Kamisama Kiss | 2 | Kamisama Kiss, season 1, Kamisama Kiss 2 | a |
+| `Q115650016` | 2.5 Dimensional Seduction | 2 | 2.5 Dimensional Seduction, season 1, 2.5 Dimensional Seduction, season 2 | a |
+| `Q115734731` | Undead Unluck | 2 | Undead Unluck, season 1, Undead Unluck: Winter Arc | a |
+| `Q115734787` | Mission: Yozakura Family | 2 | Mission: Yozakura Family, season 1, Mission: Yozakura Family, season 2 | a |
+| `Q115754239` | Mashle | 2 | Mashle, season 1, Mashle, season 2 | a |
+| `Q115768736` | Berserk of Gluttony | 2 | Berserk of Gluttony, season 1, Berserk of Gluttony, season 2 | a |
+| `Q115777186` | Kaiju No. 8 | 2 | Kaiju No. 8, season 1, Kaiju No. 8, season 2 | a |
+| `Q115792176` | Frieren | 3 | Frieren, season 1, Frieren, season 2, Frieren, season 3 | a |
+| `Q115794047` | Ai Yori Aoshi | 2 | Ai Yori Aoshi Enishi, Ai Yori Aoshi, season 1 | a |
+| `Q116058510` | Arakawa Under the Bridge | 2 | Arakawa Under the Bridge, season 1, Arakawa Under the Bridge, season 2 | a |
+| `Q116695507` | xxxHolic | 2 | xxxHolic, season 1, xxxHolic: Kei | a |
+| `Q116699429` | Go! Go! Loser Ranger! | 2 | Go! Go! Loser Ranger!, season 1, Go! Go! Loser Ranger!, season 2 | a |
+| `Q116732285` | My Happy Marriage | 2 | My Happy Marriage, season 1, My Happy Marriage, season 2 | a |
+| `Q116769230` | Love Live! Sunshine!! | 2 | Love Live! Sunshine!!, season 1, Love Live! Sunshine!!, season 2 | a |
+| `Q116787865` | The Apothecary Diaries | 2 | The Apothecary Diaries, season 1, The Apothecary Diaries, season 2 | a |
+| `Q116982481` | Kimi ni Todoke | 3 | Kimi ni Todoke, season 1, Kimi ni Todoke, season 2, Kimi ni Todoke, season 3 | a |
+| `Q117010256` | Reborn as a Vending Machine, I Now Wander the Dungeon | 3 | Reborn as a Vending Machine, I Now Wander the Dungeon, season 1, Reborn as a Vending Machine, I Now Wander the Dungeon, season 2, Reborn as a Vending Machine, I Now Wander the Dungeon, season 3 | a |
+| `Q117088299` | The 100 Girlfriends Who Really, Really, Really, Really, Really Love You | 3 | The 100 Girlfriends Who Really, Really, Really, Really, Really Love You, season 1, The 100 Girlfriends Who Really, Really, Really, Really, Really Love You, season 2, The 100 Girlfriends Who Really, Really, Really, Really, Really Love You, season 3 | a |
+| `Q117157308` | Gushing over Magical Girls | 2 | Gushing over Magical Girls, season 1, Gushing over Magical Girls, season 2 | a |
+| `Q117192076` | Alya Sometimes Hides Her Feelings in Russian | 2 | Alya Sometimes Hides Her Feelings in Russian, season 1, Alya Sometimes Hides Her Feelings in Russian, season 2 | a |
+| `Q117213010` | The Elusive Samurai | 2 | The Elusive Samurai, season 1, The Elusive Samurai, season 2 | a |
+| `Q117291160` | Tales of Wedding Rings | 2 | Tales of Wedding Rings, season 1, Tales of Wedding Rings, season 2 | a |
+| `Q117336999` | Wind Breaker | 2 | Wind Breaker, season 1, Wind Breaker, season 2 | a |
+| `Q117455136` | Toilet-Bound Hanako-kun | 2 | Toilet-bound Hanako-kun, season 1, Toilet-bound Hanako-kun, season 2 | a |
+| `Q117546379` | Unnamed Memory | 2 | Unnamed Memory, season 1, Unnamed Memory Act.2 | a |
+| `Q118218872` | As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World | 3 | As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World, season 1, As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World, season 2, As a Reincarnated Aristocrat, I'll Use My Appraisal Skill to Rise in the World, season 3 | a |
+| `Q118442046` | The Wrong Way to Use Healing Magic | 2 | The Wrong Way to Use Healing Magic, season 1, The Wrong Way to Use Healing Magic, season 2 | a |
+| `Q118444414` | The Unwanted Undead Adventurer | 2 | The Unwanted Undead Adventurer, season 1, The Unwanted Undead Adventurer, season 2 | a |
+| `Q118451823` | Medalist | 2 | Medalist, season 1, Medalist, season 2 | a |
+| `Q118692115` | Delicious in Dungeon | 2 | Delicious in Dungeon, season 1, Delicious in Dungeon, season 2 | a |
+| `Q119980257` | 'Tis Time for "Torture," Princess | 2 | 'Tis Time for "Torture," Princess, season 1, 'Tis Time for "Torture," Princess, season 2 | a |
+| `Q120076961` | Spice and Wolf: Merchant Meets the Wise Wolf | 2 | Spice and Wolf: Merchant Meets the Wise Wolf, season 1, Spice and Wolf: Merchant Meets the Wise Wolf, season 2 | a |
+| `Q120141279` | Natsume's Book of Friends | 7 | Natsume's Book of Friends, season 1, Natsume's Book of Friends Continued, Natsume's Book of Friends Three | a |
+| `Q120334047` | Love Live! School Idol Project | 2 | Love Live! School Idol Project, season 1, Love Live! School Idol Project, season 2 | a |
+| `Q120472193` | Hyakushō Kizoku | 3 | Hyakushō Kizoku, season 1, Hyakushō Kizoku, season 2, Hyakushō Kizoku, season 3 | a |
+| `Q120689976` | Ishura | 2 | Ishura, season 1, Ishura, season 2 | a |
+| `Q120825031` | Sasaki and Peeps | 2 | Sasaki and Peeps, season 1, Sasaki and Peeps, season 2 | a |
+| `Q121095332` | Oblivion Battery | 2 | Oblivion Battery, season 1, Oblivion Battery, season 2 | a |
+| `Q121337625` | Sengoku Youko | 2 | Sengoku Youko: The Reformer Siblings Arc, Sengoku Youko: The Thousandfold Chaos Arc | b |
+| `Q122489192` | Blue Miburo | 2 | Blue Miburo Season 2, Blue Miburo | b |
+| `Q122705531` | Re:Monster | 2 | Re:Monster, season 1, Re:Monster, season 2 | a |
+| `Q122908782` | Ron Kamonohashi | 2 | Ron Kamonohashi, season 1, Ron Kamonohashi, season 2 | a |
+| `Q122982741` | Asura Cryin' | 2 | Asura Cryin', season 1, Asura Cryin', season 2 | a |
+| `Q123038864` | Bye Bye, Earth | 2 | Bye Bye, Earth, season 1, Bye Bye, Earth, season 2 | a |
+| `Q123204376` | Saekano | 2 | Saekano: How to Raise a Boring Girlfriend ♭, Saekano, season 1 | a |
+| `Q123285138` | I Parry Everything | 2 | I Parry Everything, season 1, I Parry Everything, season 2 | a |
+| `Q123344317` | Snow White with the Red Hair | 2 | Snow White with the Red Hair 1st season, Snow White with the Red Hair 2nd season | a |
+| `Q123484832` | Blue Box | 2 | Blue Box, season 1, Blue Box, season 2 | a |
+| `Q123564285` | Dandadan | 3 | Dandadan, season 1, Dandadan, season 2, Dandadan, season 3 | a |
+| `Q123564308` | MF Ghost | 3 | MF Ghost, season 1, MF Ghost, season 2, MF Ghost, season 3 | a |
+| `Q123574057` | Magilumiere Magical Girls Inc. | 2 | Magilumiere Co. Ltd., season 1, Magilumiere Co. Ltd., season 2 | b |
+| `Q123785621` | Puniru Is a Cute Slime | 2 | Puniru Is a Cute Slime, season 1, Puniru Is a Cute Slime, season 2 | a |
+| `Q123819103` | Too Many Losing Heroines! | 2 | Too Many Losing Heroines!, season 1, Too Many Losing Heroines!, season 2 | a |
+| `Q124256086` | How to Become Ordinary | 2 | How to Become Ordinary, season 1, How to Become Ordinary, season 2 | a |
+| `Q124325069` | Tonbo! | 2 | Tonbo!, season 1, Tonbo!, season 2 | a |
+| `Q124329534` | Loner Life in Another World | 2 | Loner Life in Another World, season 1, Loner Life in Another World, season 2 | a |
+| `Q124454084` | Wistoria: Wand and Sword | 3 | Wistoria: Wand and Sword, season 1, Wistoria: Wand and Sword, season 2, Wistoria: Wand and Sword, season 3 | a |
+| `Q124513541` | High School DxD | 4 | High School DxD, season 1, High School DxD Born, High School DxD New | a |
+| `Q124618786` | Let This Grieving Soul Retire! | 2 | Let This Grieving Soul Retire!, season 1, Let This Grieving Soul Retire!, season 2 | a |
+| `Q124638175` | Genshiken | 2 | Genshiken, season 1, Genshiken 2 | a |
+| `Q124649269` | Hakkenden: Eight Dogs of the East | 2 | Hakkenden: Eight Dogs of the East, season 1, Hakkenden: Eight Dogs of the East, season 2 | a |
+| `Q124649505` | Rozen Maiden | 2 | Rozen Maiden, season 1, Rozen Maiden: Träumend | a |
+| `Q124660797` | Anyway, I'm Falling in Love with You | 2 | Anyway, I'm Falling in Love with You, season 1, Anyway, I'm Falling in Love with You, season 2 | a |
+| `Q124665184` | Knights of Sidonia | 2 | Knights of Sidonia, season 1, Knights of Sidonia: Battle for Planet Nine | a |
+| `Q124749024` | Seitokai Yakuindomo | 2 | Seitokai Yakuindomo, season 1, Seitokai Yakuindomo * | a |
+| `Q124805283` | Tegami Bachi | 2 | Tegami Bachi, season 1, Tegami Bachi Reverse | a |
+| `Q125857118` | Possibly the Greatest Alchemist of All Time | 2 | Possibly the Greatest Alchemist of All Time, season 1, Possibly the Greatest Alchemist of All Time, season 2 | a |
+| `Q125914887` | Medaka Kuroiwa Is Impervious to My Charms | 2 | Medaka Kuroiwa Is Impervious to My Charms, season 1, Medaka Kuroiwa Is Impervious to My Charms, season 2 | a |
+| `Q126080512` | The Summer Hikaru Died | 2 | The Summer Hikaru Died, season 1, The Summer Hikaru Died, season 2 | a |
+| `Q126545921` | Kyo Kara Maoh! | 2 | Kyo Kara Maoh!, season 1, Kyo Kara Maoh!, season 2 | a |
+| `Q126904533` | Ranma ½ | 2 | Ranma ½, season 1, Ranma ½, season 2 | a |
+| `Q126959847` | Clevatess | 2 | Clevatess, season 1, Clevatess, season 2 | a |
+| `Q127115567` | Chihayafuru | 3 | Chihayafuru, season 1, Chihayafuru 2, Chihayafuru 3 | a |
+| `Q128229869` | From Old Country Bumpkin to Master Swordsman | 2 | From Old Country Bumpkin to Master Swordsman, season 1, From Old Country Bumpkin to Master Swordsman, season 2 | a |
+| `Q129676429` | A Wild Last Boss Appeared! | 2 | A Wild Last Boss Appeared!, season 1, A Wild Last Boss Appeared!, season 2 | a |
+| `Q130234756` | I Left My A-Rank Party to Help My Former Students Reach the Dungeon Depths! | 2 | I Left My A-Rank Party to Help My Former Students Reach the Dungeon Depths!, season 1, I Left My A-Rank Party to Help My Former Students Reach the Dungeon Depths!, season 2 | a |
+| `Q130259422` | My Wife is the Student Council President | 2 | My Wife is the Student Council President, season 1, My Wife is the Student Council President+ | a |
+| `Q130322354` | Massugu ni Ikō: Go Forward. | 2 | Massugu ni Ikō, season 1, Massugu ni Ikō, season 2 | b |
+| `Q130553563` | The Unaware Atelier Master | 2 | The Unaware Atelier Master, season 1, The Unaware Atelier Master, season 2 | a |
+| `Q131160789` | Tower of God | 2 | Tower of God, season 1, Tower of God, season 2 | a |
+| `Q131316156` | You and I Are Polar Opposites | 2 | You and I Are Polar Opposites, season 1, You and I Are Polar Opposites, season 2 | a |
+| `Q131378386` | Nura: Rise of the Yokai Clan | 2 | Nura: Rise of the Yokai Clan, season 1, Nura: Rise of the Yokai Clan – Demon Capital | a |
+| `Q131381761` | Buzzer Beater | 2 | Buzzer Beater, season 1, Buzzer Beater II | a |
+| `Q131389011` | Hell Mode | 3 | Hell Mode, season 1, Hell Mode, season 2, Hell Mode, season 3 | a |
+| `Q131472736` | Nisekoi | 2 | Nisekoi, season 1, Nisekoi: | a |
+| `Q131735380` | UniteUp! | 2 | UniteUp!, UniteUp!: Uni:Birth | b |
+| `Q131923441` | Maria Holic | 2 | Maria Holic, season 1, Maria Holic: Alive | a |
+| `Q131984499` | The Ramparts of Ice | 2 | The Ramparts of Ice, season 1, The Ramparts of Ice, season 2 | a |
+| `Q131993937` | Ikki Tousen | 4 | Ikki Tousen: Dragon Destiny, Ikki Tousen: Xtreme Xecutor, Ikki Tousen, season 1 | a |
+| `Q132173434` | Ah My Buddha | 2 | Amaenaide yo!! Katsu!!, Ah My Buddha, season 1 | a |
+| `Q132181135` | Mushishi | 3 | Mushishi, season 1, Mushi-Shi: Next Passage, Mushi-Shi: The Shadow that Devours the Sun | a |
+| `Q132337374` | Azur Lane: Slow Ahead! | 2 | Azur Lane: Slow Ahead!, season 1, Azur Lane: Slow Ahead!, season 2 | a |
+| `Q132862179` | Jack-of-All-Trades, Party of None | 2 | Jack-of-All-Trades, Party of None, season 1, Jack-of-All-Trades, Party of None, season 2 | a |
+| `Q133075860` | A Tale of the Secret Saint | 2 | A Tale of the Secret Saint, season 1, A Tale of the Secret Saint, season 2 | a |
+| `Q133149713` | The Morose Mononokean | 2 | The Morose Mononokean, season 1, The Morose Mononokean, season 2 | a |
+| `Q133285531` | Bakusō Kyōdai Let's & Go!! | 3 | Bakusō Kyōdai Let's & Go!!, season 1, Bakusō Kyōdai Let's & Go!! WGP, Bakusō Kyōdai Let's & Go!! MAX | a |
+| `Q133455035` | Draw This, Then Die! | 2 | Draw This, Then Die!, season 1, Draw This, Then Die!, season 2 | a |
+| `Q134350475` | Queen's Blade | 2 | Queen's Blade: Wandering Warrior, Queen's Blade: Inheritor of the Throne | b |
+| `Q134390735` | Baki the Grappler | 2 | Baki the Grappler, season 1, Baki the Grappler: Saidai Tournament-hen | a |
+| `Q134452722` | Junjō Romantica | 3 | Junjō Romantica, season 1, Junjō Romantica 2, Junjō Romantica, season 3 | a |
+| `Q134931688` | Cardfight!! Vanguard will+Dress | 3 | Cardfight!! Vanguard will+Dress, season 1, Cardfight!! Vanguard will+Dress, season 2, Cardfight!! Vanguard will+Dress, season 3 | a |
+| `Q135106205` | Obake Zukan | 2 | Obake Zukan, Obake Zukan! | b |
+| `Q135113068` | Grander Musashi | 2 | Grander Musashi RV, Grander Musashi, season 1 | a |
+| `Q135113075` | Rin-ne | 3 | Rin-ne, season 1, Rin-ne, season 2, Rin-ne, season 3 | a |
+| `Q135213051` | The Gutsy Frog | 2 | The Gutsy Frog, season 1, The Gutsy Frog, season 2 | a |
+| `Q135221317` | Daemons of the Shadow Realm | 2 | Daemons of the Shadow Realm, season 1, Daemons of the Shadow Realm, season 2 | a |
+| `Q135278366` | Bakumatsu | 2 | Bakumatsu, season 1, Bakumatsu: Crisis | a |
+| `Q135400911` | Snowball Earth | 2 | Snowball Earth, season 1, Snowball Earth, season 2 | a |
+| `Q135855521` | Sorcerous Stabber Orphen | 2 | Sorcerous Stabber Orphen, season 1, Sorcerous Stabber Orphen 2: Revenge | a |
+| `Q135873332` | Sorcerous Stabber Orphen | 4 | Sorcerous Stabber Orphen, season 1, Sorcerous Stabber Orphen: Battle of Kimluck, Sorcerous Stabber Orphen: Chaos in Urbanrama | a |
+| `Q139149830` | Terra Formars | 2 | Terra Formars, season 1, Terra Formars: Revenge | a |
+| `Q139268612` | The Idolmaster Cinderella Girls Theater | 4 | The Idolmaster Cinderella Girls Theater, season 1, The Idolmaster Cinderella Girls Theater, season 2, The Idolmaster Cinderella Girls Theater, season 3 | a |
+| `Q139549274` | Hey, Your Cat Ears Are Showing! | 2 | Hey, Your Cat Ears Are Showing!, season 1, Hey, Your Cat Ears Are Showing!, season 2 | a |
+| `Q139567518` | Congqian Youzuo Lingjianshan | 2 | Reikenzan: Hoshikuzu-tachi no Utage, Reikenzan: Eichi e no Shikaku | b |
+| `Q140640861` | Fist of the Blue Sky: Regenesis | 2 | Fist of the Blue Sky: Regenesis, season 1, Fist of the Blue Sky: Regenesis, season 2 | a |
+| `Q141150428` | Umayuru: Full Gate! | 12 | Seven Heads Are Better than One, Where Friendships Shine! Impressions Tournament!, Let Your Passion Take Form! | b |
+| `Q141440197` | Girls Bravo | 2 | Girls Bravo, season 1, Girls Bravo, season 2 | a |
+| `Q141442913` | Corpse Princess | 2 | Corpse Princess: Aka, Corpse Princess: Kuro | b |
+| `Q141497613` | Jormungand | 2 | Jormungand, season 1, Jormungand: Perfect Order | a |
+| `Q141514772` | Moyasimon: Tales of Agriculture | 2 | Moyasimon: Tales of Agriculture, season 1, Moyasimon Returns | a |
+| `Q141514775` | Senyu | 2 | Senyu, season 1, Senyu, season 2 | a |
+| `Q141514838` | Fighting Beauty Wulong | 2 | Fighting Beauty Wulong, season 1, Fighting Beauty Wulong Rebirth | a |
+| `Q141514900` | Kimi to Boku | 2 | Kimi to Boku, season 1, Kimi to Boku, season 2 | a |
+| `Q141864122` | Pro Golfer Saru | 2 | Pro Golfer Saru, season 1, Shin Pro Golfer Saru | a |
+| `Q142154692` | Harimaware! Koinu | 2 | Harimaware! Koinu, season 1, Harimaware! Koinu, season 2 | a |
+
+### Kept as original series (first 20)
+
+| QID | Title | Children in catalogue |
+| --- | --- | ---: |
+| `Q527398` | MegaMan NT Warrior | 2 |
+| `Q704353` | Sailor Moon | 3 |
+| `Q709716` | Gintama | 4 |
+| `Q846649` | Pokémon | 2 |
+| `Q1095034` | Clannad | 3 |
+| `Q2461966` | Marvel Anime | 4 |
+| `Q3790113` | Saint Seiya: The Hades | 3 |
+| `Q4725448` | Oh My Goddess! | 5 |
+| `Q12200299` | BeyWarriors | 2 |
+| `Q17210186` | Maria-sama ga Miteru | 4 |
+| `Q22099861` | My Youth Romantic Comedy Is Wrong, as I Expected | 3 |
+| `Q23747084` | Beyblade Burst | 2 |
+| `Q28406930` | Crayon Shin-chan Gaiden | 4 |
+| `Q28859294` | Cardfight!! Vanguard G | 2 |
+| `Q33101542` | Granblue Fantasy The Animation | 2 |
+| `Q63128249` | Asatir: Mirai No Mukashi Banashi | 2 |
+| `Q64028322` | Bungo Stray Dogs | 3 |
+| `Q66366745` | Uta no Prince-sama | 2 |
+| `Q106567539` | Mitsudomoe | 2 |
+| `Q106570554` | Book Girl: Memoir | 3 |
 
 ## Classification Fill Sources
 
@@ -415,9 +411,9 @@ Provenance counts for included Wikidata titles before any manual override.
 
 | Field | Own data | Source work | Magazine | Franchise | Still empty |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `genres` | 4120 | 681 | 0 | 490 | 3128 |
-| `themes` | 1565 | 365 | 0 | 216 | 6273 |
-| `demographics` | 61 | 4 | 1314 | 26 | 7014 |
+| `genres` | 4135 | 687 | 0 | 492 | 3139 |
+| `themes` | 1572 | 367 | 0 | 216 | 6298 |
+| `demographics` | 61 | 4 | 1322 | 27 | 7039 |
 
 ## Top 30 Unmapped Labels
 
@@ -426,12 +422,12 @@ Provenance counts for included Wikidata titles before any manual override.
 | 1 | `comedy television series` | 41 |
 | 2 | `animated film` | 40 |
 | 3 | `biopunk` | 39 |
-| 4 | `love triangle romance` | 36 |
-| 5 | `anti-war fiction` | 35 |
+| 4 | `love triangle romance` | 38 |
+| 5 | `anti-war fiction` | 37 |
 | 6 | `light novel` | 35 |
-| 7 | `science fiction video game` | 32 |
-| 8 | `fantasy television series` | 30 |
-| 9 | `romance adventure game` | 30 |
+| 7 | `science fiction video game` | 33 |
+| 8 | `fantasy television series` | 31 |
+| 9 | `romance adventure game` | 31 |
 | 10 | `idol anime and manga` | 29 |
 | 11 | `xianxia` | 29 |
 | 12 | `bishōjo game` | 27 |
@@ -440,54 +436,54 @@ Provenance counts for included Wikidata titles before any manual override.
 | 15 | `adventure television series` | 24 |
 | 16 | `j-pop` | 24 |
 | 17 | `xuanhuan` | 24 |
-| 18 | `action role-playing game` | 23 |
-| 19 | `band anime and manga` | 23 |
-| 20 | `pirate fiction` | 23 |
-| 21 | `action game` | 22 |
+| 18 | `action game` | 23 |
+| 19 | `action role-playing game` | 23 |
+| 20 | `band anime and manga` | 23 |
+| 21 | `pirate fiction` | 23 |
 | 22 | `video game magazine` | 22 |
-| 23 | `adventure video game` | 19 |
-| 24 | `crossover fiction` | 19 |
-| 25 | `fairy tale` | 19 |
-| 26 | `gacha game` | 19 |
+| 23 | `gacha game` | 20 |
+| 24 | `adventure video game` | 19 |
+| 25 | `crossover fiction` | 19 |
+| 26 | `fairy tale` | 19 |
 | 27 | `manga` | 19 |
 | 28 | `drama television series` | 18 |
 | 29 | `science fiction television series` | 17 |
-| 30 | `dating sim` | 15 |
+| 30 | `romantic fiction` | 16 |
 
 ## Field Fill Rates
 
 | Field | Filled | Percentage |
 | --- | ---: | ---: |
-| `anime_id` | 8419 | 100.0% |
-| `title` | 8419 | 100.0% |
-| `english_title` | 8143 | 96.7% |
-| `japanese_title` | 8178 | 97.1% |
-| `synopsis` | 8419 | 100.0% |
-| `type` | 8419 | 100.0% |
+| `anime_id` | 8453 | 100.0% |
+| `title` | 8453 | 100.0% |
+| `english_title` | 8177 | 96.7% |
+| `japanese_title` | 8212 | 97.1% |
+| `synopsis` | 8453 | 100.0% |
+| `type` | 8453 | 100.0% |
 | `source` | 0 | 0.0% |
-| `episodes` | 4611 | 54.8% |
-| `status` | 6219 | 73.9% |
-| `duration` | 1570 | 18.6% |
-| `rating` | 172 | 2.0% |
-| `year` | 7499 | 89.1% |
-| `season` | 4994 | 59.3% |
+| `episodes` | 4634 | 54.8% |
+| `status` | 6230 | 73.7% |
+| `duration` | 1572 | 18.6% |
+| `rating` | 173 | 2.0% |
+| `year` | 7523 | 89.0% |
+| `season` | 5016 | 59.3% |
 | `score` | 0 | 0.0% |
 | `scored_by` | 0 | 0.0% |
 | `members` | 0 | 0.0% |
 | `favorites` | 0 | 0.0% |
 | `rank` | 0 | 0.0% |
-| `popularity` | 8419 | 100.0% |
-| `genres` | 5295 | 62.9% |
+| `popularity` | 8453 | 100.0% |
+| `genres` | 5318 | 62.9% |
 | `explicit_genres` | 0 | 0.0% |
-| `themes` | 2146 | 25.5% |
-| `demographics` | 1405 | 16.7% |
-| `studios` | 4950 | 58.8% |
+| `themes` | 2155 | 25.5% |
+| `demographics` | 1414 | 16.7% |
+| `studios` | 4962 | 58.7% |
 
 ## Items per Wikidata Class / Discovery Signal
 
 | Class / Property | Label | Items |
 | --- | --- | ---: |
-| `P4086` | MyAnimeList anime ID (discovery only) | 7396 |
+| `P4086` | MyAnimeList anime ID (discovery only) | 7397 |
 | `Q63952888` | anime television series | 4695 |
 | `Q20650540` | anime film | 1216 |
 | `Q220898` | original video animation | 672 |
@@ -511,15 +507,15 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 
 | Stage | Elapsed (s) |
 | --- | ---: |
-| Class discovery | 0.27 |
-| P4086 discovery | 0.18 |
-| Item details | 26.27 |
-| Title fallback | 0.25 |
-| Enrichment | 21.22 |
-| Cross-reference check | 0.41 |
-| Collate & report | 0.55 |
-| Image coverage | 10.28 |
-| **Total** | **59.44** |
+| Class discovery | 0.29 |
+| P4086 discovery | 0.20 |
+| Item details | 56.77 |
+| Title fallback | 1.00 |
+| Enrichment | 36.71 |
+| Cross-reference check | 0.39 |
+| Collate & report | 0.89 |
+| Image coverage | 13.65 |
+| **Total** | **109.91** |
 
 ## Cross-Reference Admission
 
@@ -596,12 +592,12 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q107881191` | Shelter | anidb:12482, anilist:97731, kitsu:12668, mal:34320 | animated music video | `excluded` |
 | `Q110946281` | The King's Avatar | anidb:12560, anilist:98861, mal:33926 | animated web series | `admitted` |
 | `Q114288296` | Alice in Deadly School | anidb:12330, anilist:21569, kitsu:12541, mal:33839 | anime television program | `admitted` |
-| `Q116177963` | My Three Body Season 3 | anilist:123028, mal:42461 | web series season, animated television season | `admitted` |
+| `Q116177963` | My Three Body Season 3 | anilist:123028, mal:42461 | animated television season, web series season | `admitted` |
 | `Q117864785` | Pleasant Goat and Big Big Wolf – Ultimate Battle: The Next Generation | anidb:16483, anilist:131783, mal:49079 | television series season | `admitted` |
 | `Q117865269` | Pleasant Goat and Big Big Wolf: Dunk for Victories | anidb:16482, anilist:131732, mal:49078 | television series season | `admitted` |
 | `Q118136196` | Pleasant Goat and Big Big Wolf: Against the Dark Force | anidb:16481, anilist:131731, mal:44002 | television series season | `admitted` |
 | `Q118136200` | Pleasant Goat and Big Big Wolf: The Intriguing Alien Guests | anidb:16480, anilist:131729, mal:44001 | television series season | `admitted` |
-| `Q118876026` | Gosu | anidb:17990, anilist:163991, ann:27920, mal:55034 | webtoon, manhwa series | `excluded` |
+| `Q118876026` | Gosu | anidb:17990, anilist:163991, ann:27920, mal:55034 | manhwa series, webtoon | `excluded` |
 | `Q123465873` | Pokémon Concierge | anilist:162147, mal:54633 | television series | `included_via_include_csv` |
 | `Q123531391` | Pleasant Goat and Big Big Wolf: The Little Detective | anidb:16474, anilist:131721, mal:43995 | television series season | `admitted` |
 | `Q125034983` | The Richest Man in Game | anidb:18483, anilist:156112, mal:57663 | animated web series | `admitted` |
@@ -626,18 +622,18 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q136806568` | GAEA-TIMA the Gigantis | anilist:202385, ann:38020, mal:62967 | anime project | `unclear_type` |
 | `Q136927322` | Turning Mecard W, season 1 | anilist:109871, mal:35542 | animated television season | `admitted` |
 | `Q136927334` | Turning Mecard W, season 2 | anilist:128977, mal:35543 | animated television season | `admitted` |
-| `Q137104012` | The First Order 1 | anidb:18255, anilist:141857, mal:55733 | animated television season, web series season | `admitted` |
-| `Q137104038` | The First Order 2 | anidb:19264, anilist:206283, mal:62945 | animated television season, web series season | `admitted` |
-| `Q137531126` | Beyond Time's Gaze, Season 1 | anilist:205905, mal:62340 | animated television season, web series season | `admitted` |
-| `Q137568268` | On The Edge, season 1 | anidb:16267, anilist:129832, kitsu:44785, mal:48759 | animated television season, web series season | `admitted` |
-| `Q137670145` | Hitori No Shita - The Outcast: Season 1 | anidb:12200, anilist:21840, ann:18478, kitsu:12250, mal:33421 | animated television season, web series season | `admitted` |
+| `Q137104012` | The First Order 1 | anidb:18255, anilist:141857, mal:55733 | web series season, animated television season | `admitted` |
+| `Q137104038` | The First Order 2 | anidb:19264, anilist:206283, mal:62945 | web series season, animated television season | `admitted` |
+| `Q137531126` | Beyond Time's Gaze, Season 1 | anilist:205905, mal:62340 | web series season, animated television season | `admitted` |
+| `Q137568268` | On The Edge, season 1 | anidb:16267, anilist:129832, kitsu:44785, mal:48759 | web series season, animated television season | `admitted` |
+| `Q137670145` | Hitori No Shita - The Outcast: Season 1 | anidb:12200, anilist:21840, ann:18478, kitsu:12250, mal:33421 | web series season, animated television season | `admitted` |
 | `Q137716812` | The Person I Loved Asked Me to Die in My Sister’s Stead | anidb:19815, anilist:205619, ann:38259, mal:63268 | anime project | `unclear_type` |
-| `Q137780426` | jade Dynasty Final Season | anidb:20282, anilist:206189, mal:62990 | animated television season, web series season | `admitted` |
-| `Q137802578` | Rakshasa Street 1 | anidb:12358, anilist:99707, mal:33350 | animated television season, web series season | `admitted` |
+| `Q137780426` | jade Dynasty Final Season | anidb:20282, anilist:206189, mal:62990 | web series season, animated television season | `admitted` |
+| `Q137802578` | Rakshasa Street 1 | anidb:12358, anilist:99707, mal:33350 | web series season, animated television season | `admitted` |
 | `Q137802665` | Rakshasa Street 5 | anidb:20604, anilist:202846, mal:62958 | web series season | `admitted` |
-| `Q137802735` | Rakshasa Street Ⅳ | anidb:19009, anilist:185723, mal:59969 | animated television season, web series season | `admitted` |
-| `Q137802794` | Rakshasa Street, season 3 | anidb:18139, anilist:156080, mal:55790 | animated television season, web series season | `admitted` |
-| `Q137802827` | Zhen Hun Jie 2 Chongzhi Ban | anilist:121528, mal:42359 | animated television season, web series season | `admitted` |
+| `Q137802735` | Rakshasa Street Ⅳ | anidb:19009, anilist:185723, mal:59969 | web series season, animated television season | `admitted` |
+| `Q137802794` | Rakshasa Street, season 3 | anidb:18139, anilist:156080, mal:55790 | web series season, animated television season | `admitted` |
+| `Q137802827` | Zhen Hun Jie 2 Chongzhi Ban | anilist:121528, mal:42359 | web series season, animated television season | `admitted` |
 | `Q137804140` | Thrud | anilist:141892, mal:56246 | animated web series | `admitted` |
 | `Q138427053` | Neon Genesis Evangelion | anilist:208192, mal:63534 | anime project | `excluded` |
 | `Q138581160` | The All-Devouring Whale: Homecoming, season 1 | anidb:19323, anilist:191974, kitsu:49892, mal:60572 | web series season, animated television season | `admitted` |
@@ -647,10 +643,10 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q140436158` | Jurassic Shadows | anidb:20171, anilist:213879, ann:40275, mal:64556 | anime project | `unclear_type` |
 | `Q140455795` | Pleasant Goat Sports Game | anidb:16458, anilist:131567, mal:43982 | *(none)* | `unclear_type` |
 | `Q140461309` | Oriental Martial Academy | anilist:212969, mal:62707 | animated web series | `admitted` |
-| `Q140639674` | White Lightning Season 2 | anilist:216175, mal:64653 | web series season, animated television season | `admitted` |
-| `Q140639685` | White Lightning Season 1 | anidb:18804, anilist:137802, mal:51333 | web series season, animated television season | `admitted` |
-| `Q140680217` | 端脳 第1期 | anilist:99708, mal:28673 | web series season, animated television season | `admitted` |
-| `Q141099224` | パンダ李 第1期 | anidb:20232, anilist:211220, mal:63987 | web series season, animated television season | `admitted` |
+| `Q140639674` | White Lightning Season 2 | anilist:216175, mal:64653 | animated television season, web series season | `admitted` |
+| `Q140639685` | White Lightning Season 1 | anidb:18804, anilist:137802, mal:51333 | animated television season, web series season | `admitted` |
+| `Q140680217` | 端脳 第1期 | anilist:99708, mal:28673 | animated television season, web series season | `admitted` |
+| `Q141099224` | パンダ李 第1期 | anidb:20232, anilist:211220, mal:63987 | animated television season, web series season | `admitted` |
 | `Q141245261` | Pleasant Goat and Big Big Wolf: Rescue Across Time | anidb:16479, anilist:131728, mal:44000 | television series season | `admitted` |
 | `Q141245612` | Pleasant Goat and Big Big Wolf (first season) | anidb:13392, anilist:107070, mal:31150 | television series season | `admitted` |
 | `Q141246391` | Pleasant Goat and Big Big Wolf: Mighty Little Defenders | anidb:16478, anilist:131727, mal:43999 | *(none)* | `unclear_type` |
@@ -690,18 +686,18 @@ Report-only coverage from Wikidata image statements and Wikimedia Commons extmet
 | Property | Label | Titles |
 | --- | --- | ---: |
 | `P3383` | Film poster | 0 |
-| `P154` | Logo | 399 |
-| `P18` | Image | 77 |
+| `P154` | Logo | 402 |
+| `P18` | Image | 78 |
 
 | Licence Group | Files |
 | --- | ---: |
-| CC0/public domain | 442 |
+| CC0/public domain | 446 |
 | CC BY | 10 |
 | CC BY-SA | 18 |
 | NC/ND | 0 |
 | unknown | 3 |
 
-- **Titles with at least one image in an acceptable licence (CC0/public domain, CC BY, CC BY-SA):** 468
+- **Titles with at least one image in an acceptable licence (CC0/public domain, CC BY, CC BY-SA):** 472
 
 ### Example Titles (up to 20)
 
