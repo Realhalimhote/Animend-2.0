@@ -430,7 +430,7 @@ jobs:
           retention-days: 30
 
       - name: Upload Release Distribution Bundle for Release Job
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == true)
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
         uses: actions/upload-artifact@v4
         with:
           name: animend-official-release-assets
@@ -441,7 +441,7 @@ jobs:
   publish-github-release:
     name: Publish Official GitHub Release
     needs: build-release-apk
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == true)
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
     runs-on: ubuntu-latest
     permissions:
       contents: write
