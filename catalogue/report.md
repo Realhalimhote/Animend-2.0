@@ -1,13 +1,13 @@
 # AniMend Wikidata Catalogue Report
 
-- **Generated (UTC):** 2026-12-28
-- **Mode used:** incremental (auto -> incremental (state valid, fingerprint matches, full refresh 1.1 days old))
-- **Total titles:** 8457
+- **Generated (UTC):** 2026-12-29
+- **Mode used:** incremental (auto -> incremental (state valid, fingerprint matches, full refresh 2.0 days old))
+- **Total titles:** 8458
 - **Held back titles:** 395
 - **Excluded titles (`exclude.csv`):** 25
 - Adult titles included (tagged Rx - Hentai): 173
-- **Wikidata (auto):** 4181
-- **Wikidata (unchanged preserved):** 4276
+- **Wikidata (auto):** 3347
+- **Wikidata (unchanged preserved):** 5111
 - **Wikidata (with manual override):** 0
 - **Manual (existing ID / QID-only / new):** 0 / 0 / 0
 
@@ -15,11 +15,11 @@
 
 | Metric | Count |
 | --- | ---: |
-| Changed | 23 |
-| New | 6 |
-| Removed | 2 |
-| Unchanged | 8428 |
-| Status re-checked | 321 |
+| Changed | 1 |
+| New | 1 |
+| Removed | 0 |
+| Unchanged | 8456 |
+| Status re-checked | 310 |
 
 ## Held Back by Reason
 
@@ -36,7 +36,7 @@
 - **Candidates found:** 371
 - **Held back:** 338
 - **Kept as original series:** 33
-- **5% safety cap:** not exceeded (338 would be held back of 8795 catalogue items)
+- **5% safety cap:** not exceeded (338 would be held back of 8796 catalogue items)
 
 ### Umbrellas meeting the first-season rule
 
@@ -412,68 +412,68 @@ Provenance counts for included Wikidata titles before any manual override.
 
 | Field | Own data | Source work | Magazine | Franchise | Still empty |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `genres` | 2369 | 294 | 0 | 134 | 1384 |
-| `themes` | 1049 | 179 | 0 | 69 | 2884 |
-| `demographics` | 24 | 4 | 825 | 13 | 3315 |
+| `genres` | 1802 | 210 | 0 | 121 | 1214 |
+| `themes` | 810 | 122 | 0 | 60 | 2355 |
+| `demographics` | 20 | 3 | 549 | 13 | 2762 |
 
 ## Top 30 Unmapped Labels
 
 | Rank | Label | Count |
 | ---: | --- | ---: |
-| 1 | `love triangle romance` | 25 |
-| 2 | `comedy television series` | 23 |
-| 3 | `children's fiction` | 22 |
-| 4 | `science fiction video game` | 22 |
-| 5 | `xianxia` | 21 |
-| 6 | `anti-war fiction` | 19 |
-| 7 | `bishōjo game` | 19 |
-| 8 | `fantasy television series` | 18 |
-| 9 | `biopunk` | 17 |
-| 10 | `romance adventure game` | 17 |
-| 11 | `idol anime and manga` | 16 |
-| 12 | `light novel` | 16 |
-| 13 | `xuanhuan` | 16 |
-| 14 | `video game magazine` | 15 |
-| 15 | `adventure television series` | 14 |
-| 16 | `band anime and manga` | 14 |
-| 17 | `j-pop` | 14 |
-| 18 | `manga` | 14 |
-| 19 | `action television series` | 13 |
-| 20 | `action role-playing game` | 12 |
-| 21 | `science fiction television series` | 12 |
-| 22 | `dating sim` | 11 |
-| 23 | `drama television series` | 11 |
-| 24 | `gacha game` | 11 |
-| 25 | `action game` | 10 |
-| 26 | `crossover fiction` | 10 |
-| 27 | `otome game` | 10 |
-| 28 | `late-night anime` | 9 |
-| 29 | `adventure video game` | 8 |
-| 30 | `battle royale anime and manga` | 8 |
+| 1 | `children's fiction` | 19 |
+| 2 | `science fiction video game` | 19 |
+| 3 | `bishōjo game` | 18 |
+| 4 | `anti-war fiction` | 17 |
+| 5 | `idol anime and manga` | 16 |
+| 6 | `comedy television series` | 15 |
+| 7 | `fantasy television series` | 15 |
+| 8 | `romance adventure game` | 15 |
+| 9 | `xianxia` | 15 |
+| 10 | `band anime and manga` | 14 |
+| 11 | `j-pop` | 14 |
+| 12 | `xuanhuan` | 14 |
+| 13 | `love triangle romance` | 13 |
+| 14 | `gacha game` | 11 |
+| 15 | `action television series` | 10 |
+| 16 | `adventure television series` | 10 |
+| 17 | `biopunk` | 10 |
+| 18 | `dating sim` | 10 |
+| 19 | `video game magazine` | 10 |
+| 20 | `action game` | 8 |
+| 21 | `action role-playing game` | 8 |
+| 22 | `adventure video game` | 8 |
+| 23 | `crossover fiction` | 8 |
+| 24 | `drama television series` | 8 |
+| 25 | `pirate fiction` | 8 |
+| 26 | `late-night anime` | 7 |
+| 27 | `otome game` | 7 |
+| 28 | `romantic fiction` | 7 |
+| 29 | `time-travel fiction` | 7 |
+| 30 | `kaiju` | 6 |
 
 ## Field Fill Rates
 
 | Field | Filled | Percentage |
 | --- | ---: | ---: |
-| `anime_id` | 8457 | 100.0% |
-| `title` | 8457 | 100.0% |
-| `english_title` | 8180 | 96.7% |
-| `japanese_title` | 8216 | 97.2% |
-| `synopsis` | 8457 | 100.0% |
-| `type` | 8457 | 100.0% |
+| `anime_id` | 8458 | 100.0% |
+| `title` | 8458 | 100.0% |
+| `english_title` | 8181 | 96.7% |
+| `japanese_title` | 8217 | 97.2% |
+| `synopsis` | 8458 | 100.0% |
+| `type` | 8458 | 100.0% |
 | `source` | 0 | 0.0% |
-| `episodes` | 4648 | 55.0% |
-| `status` | 6246 | 73.9% |
+| `episodes` | 4649 | 55.0% |
+| `status` | 6247 | 73.9% |
 | `duration` | 1572 | 18.6% |
 | `rating` | 173 | 2.0% |
-| `year` | 7527 | 89.0% |
+| `year` | 7528 | 89.0% |
 | `season` | 5021 | 59.4% |
 | `score` | 0 | 0.0% |
 | `scored_by` | 0 | 0.0% |
 | `members` | 0 | 0.0% |
 | `favorites` | 0 | 0.0% |
 | `rank` | 0 | 0.0% |
-| `popularity` | 8457 | 100.0% |
+| `popularity` | 8458 | 100.0% |
 | `genres` | 5319 | 62.9% |
 | `explicit_genres` | 0 | 0.0% |
 | `themes` | 2155 | 25.5% |
@@ -484,7 +484,7 @@ Provenance counts for included Wikidata titles before any manual override.
 
 | Class / Property | Label | Items |
 | --- | --- | ---: |
-| `P4086` | MyAnimeList anime ID (discovery only) | 7401 |
+| `P4086` | MyAnimeList anime ID (discovery only) | 7402 |
 | `Q63952888` | anime television series | 4695 |
 | `Q20650540` | anime film | 1216 |
 | `Q220898` | original video animation | 673 |
@@ -501,31 +501,31 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | English P1476/P1448 | 0 |
 | English Wikipedia | 0 |
 | Romanised Japanese | 0 |
-| Japanese label | 61 |
+| Japanese label | 58 |
 | Still empty | 11 |
 
 ## Run Timing
 
 | Stage | Elapsed (s) |
 | --- | ---: |
-| Class discovery | 0.58 |
-| P4086 discovery | 0.33 |
-| Date modified check | 8.36 |
-| Item details | 17.33 |
-| Title fallback | 0.10 |
-| Enrichment | 12.92 |
-| Cross-reference check | 0.66 |
-| Collate & report | 0.60 |
-| Image coverage | 11.56 |
-| **Total** | **52.46** |
+| Class discovery | 0.34 |
+| P4086 discovery | 0.19 |
+| Date modified check | 43.29 |
+| Item details | 38.11 |
+| Title fallback | 0.12 |
+| Enrichment | 25.81 |
+| Cross-reference check | 0.44 |
+| Collate & report | 0.35 |
+| Image coverage | 40.14 |
+| **Total** | **148.81** |
 
 ## Cross-Reference Admission
 
 - **Admission enabled:** `True`
-- **Candidates evaluated:** 85
-- **Would-admit:** 25
-- **Admitted:** 22
-- **Included via include.csv:** 3
+- **Candidates evaluated:** 82
+- **Would-admit:** 22
+- **Admitted:** 20
+- **Included via include.csv:** 2
 - **Held back for unclear type:** 34
 - **Rejected by rule a (insufficient external IDs):** 1
 - **Rejected by rule b (no qualifying class label / ID count):** 1
@@ -568,7 +568,6 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q48744620` | Korogashi-ya no Pun | anilist:186745, mal:35700 | *(none)* | `unclear_type` |
 | `Q55524468` | Keifuku-san | anidb:13697, anilist:101034, ann:20789, kitsu:14141, mal:36156 | anime, direct-to-video | `unclear_type` |
 | `Q56345309` | Dragon Ball Z Kai: The Final Chapters | anidb:10452, anilist:20635, kitsu:8351, mal:22777 | anime television program | `admitted` |
-| `Q57174099` | Mo Dao Zu Shi | anidb:14162, anilist:101972, kitsu:41036, mal:37208 | animated web series | `admitted` |
 | `Q57606006` | Larva Island | anilist:119837, mal:38446 | television series | `included_via_include_csv` |
 | `Q60602817` | Voice of Fox | anidb:13735, anilist:102385, ann:21265, kitsu:41942, mal:37106 | anime | `unclear_type` |
 | `Q64800360` | from ARGONAVIS | anidb:15256, anilist:113051, kitsu:42688, mal:40677 | musical group | `excluded` |
@@ -577,18 +576,17 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q107881191` | Shelter | anidb:12482, anilist:97731, kitsu:12668, mal:34320 | animated music video | `excluded` |
 | `Q110946281` | The King's Avatar | anidb:12560, anilist:98861, mal:33926 | animated web series | `admitted` |
 | `Q118876026` | Gosu | anidb:17990, anilist:163991, ann:27920, mal:55034 | webtoon, manhwa series | `excluded` |
-| `Q123465873` | Pokémon Concierge | anilist:162147, mal:54633 | television series | `included_via_include_csv` |
 | `Q125975706` | Ninja Skooler | anidb:18644, anilist:177636, ann:32740, mal:58879 | anime project | `unclear_type` |
 | `Q130326053` | Patlabor EZY | anidb:13226, anilist:113555, mal:59889 | anime project | `unclear_type` |
 | `Q134455263` | Let Me Check the Walkthrough First!? | anidb:17425, anilist:141882, mal:50571 | animated web series | `admitted` |
 | `Q135702172` | Disney Twisted-Wonderland: The Animation | anidb:16908, anilist:140291, ann:24872, mal:50139 | anime series | `admitted` |
 | `Q136027036` | Lord of Mysteries | mal:49818 | animated web series | `excluded` |
-| `Q136028097` | Lord of Mysteries: The Clown | anidb:19357, anilist:137667, mal:49818 | animated television season, web series season | `admitted` |
+| `Q136028097` | Lord of Mysteries: The Clown | anidb:19357, anilist:137667, mal:49818 | web series season, animated television season | `admitted` |
 | `Q136261721` | Dragon Raja II -The Mourner's Eyes- | anidb:19480, anilist:157692, mal:59662 | web series season | `admitted` |
 | `Q136409699` | Apprentice Nail Artist in a Foreign Land | anilist:199592, mal:62606 | anime project | `unclear_type` |
 | `Q136806568` | GAEA-TIMA the Gigantis | anilist:202385, ann:38020, mal:62967 | anime project | `unclear_type` |
-| `Q137104038` | The First Order 2 | anidb:19264, anilist:206283, mal:62945 | animated television season, web series season | `admitted` |
-| `Q137670145` | Hitori No Shita - The Outcast: Season 1 | anidb:12200, anilist:21840, ann:18478, kitsu:12250, mal:33421 | animated television season, web series season | `admitted` |
+| `Q137104038` | The First Order 2 | anidb:19264, anilist:206283, mal:62945 | web series season, animated television season | `admitted` |
+| `Q137670145` | Hitori No Shita - The Outcast: Season 1 | anidb:12200, anilist:21840, ann:18478, kitsu:12250, mal:33421 | web series season, animated television season | `admitted` |
 | `Q137716812` | The Person I Loved Asked Me to Die in My Sister’s Stead | anidb:19815, anilist:205619, ann:38259, mal:63268 | anime project | `unclear_type` |
 | `Q137802665` | Rakshasa Street 5 | anidb:20604, anilist:202846, mal:62958 | web series season | `admitted` |
 | `Q138427053` | Neon Genesis Evangelion | anilist:208192, mal:63534 | anime project | `excluded` |
@@ -609,12 +607,11 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q141630502` | Therefore, First Love Was Proven | anidb:20453, anilist:217715, mal:65106 | anime project | `unclear_type` |
 | `Q141762705` | Kaiju Decode: The Ring of Aidara | anilist:198663, ann:37927, mal:62507 | anime project | `unclear_type` |
 | `Q142065837` | 33-sai Dokushin Onna Kishi Taichō | anilist:219616, mal:65324 | anime project | `unclear_type` |
-| `Q142247542` | Girls' Frontline | anilist:110521, mal:40151 | animated web series | `admitted` |
 | `Q142308365` | Luo Xiaohei Zhanji: Xueqian Pian | anidb:20516, anilist:206244, mal:65072 | web series season | `admitted` |
 | `Q142331169` | Umineko When They Cry | anidb:20577, anilist:220419, mal:65585 | anime project | `unclear_type` |
 | `Q142442346` | Tales of Reincarnation in Maydare | mal:65682 | anime project | `unclear_type` |
 | `Q142543955` | DemVAMPS | mal:65170 | *(none)* | `unclear_type` |
-| `Q142840119` | Crowned in a Hundred Days Season 1 | anidb:20151, anilist:213484, mal:62957 | web series season, animated television season | `admitted` |
+| `Q142840119` | Crowned in a Hundred Days Season 1 | anidb:20151, anilist:213484, mal:62957 | animated television season, web series season | `admitted` |
 | `Q143133030` | White Cat Legend Season 2 | anidb:17853, anilist:121514, kitsu:da-li-si-rizhi-2, mal:50240 | web series season | `admitted` |
 | `Q143133167` | White Cat Legend Season 3 | anidb:20478, anilist:168085, kitsu:da-li-si-rizhi-3rd-season, mal:60598 | web series season | `admitted` |
 | `Q143133525` | White Cat Legend Season 1 | anidb:15514, anilist:114119, kitsu:43165, mal:38742 | web series season | `admitted` |
@@ -627,18 +624,18 @@ Report-only coverage from Wikidata image statements and Wikimedia Commons extmet
 | Property | Label | Titles |
 | --- | --- | ---: |
 | `P3383` | Film poster | 0 |
-| `P154` | Logo | 401 |
+| `P154` | Logo | 402 |
 | `P18` | Image | 78 |
 
 | Licence Group | Files |
 | --- | ---: |
-| CC0/public domain | 445 |
+| CC0/public domain | 446 |
 | CC BY | 10 |
 | CC BY-SA | 18 |
 | NC/ND | 0 |
 | unknown | 3 |
 
-- **Titles with at least one image in an acceptable licence (CC0/public domain, CC BY, CC BY-SA):** 471
+- **Titles with at least one image in an acceptable licence (CC0/public domain, CC BY, CC BY-SA):** 472
 
 ### Example Titles (up to 20)
 
@@ -668,7 +665,7 @@ Report-only coverage from Wikidata image statements and Wikimedia Commons extmet
 ## Held back: not made in Japan, Korea or China (no Japanese, Chinese or Korean language)
 
 - **Held back (`not_japanese_or_chinese`):** 10
-- **Titles with no P495 (stayed):** 202
+- **Titles with no P495 (stayed):** 201
 - **Kept by P364 language despite other P495 country (stayed):** 6
 
 | QID | Title | Language labels | Country labels |
