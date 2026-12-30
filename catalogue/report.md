@@ -1,13 +1,13 @@
 # AniMend Wikidata Catalogue Report
 
-- **Generated (UTC):** 2026-12-29
-- **Mode used:** incremental (auto -> incremental (state valid, fingerprint matches, full refresh 2.0 days old))
+- **Generated (UTC):** 2026-12-30
+- **Mode used:** incremental (auto -> incremental (state valid, fingerprint matches, full refresh 3.0 days old))
 - **Total titles:** 8458
 - **Held back titles:** 395
 - **Excluded titles (`exclude.csv`):** 25
 - Adult titles included (tagged Rx - Hentai): 173
-- **Wikidata (auto):** 3347
-- **Wikidata (unchanged preserved):** 5111
+- **Wikidata (auto):** 3265
+- **Wikidata (unchanged preserved):** 5193
 - **Wikidata (with manual override):** 0
 - **Manual (existing ID / QID-only / new):** 0 / 0 / 0
 
@@ -15,10 +15,10 @@
 
 | Metric | Count |
 | --- | ---: |
-| Changed | 1 |
-| New | 1 |
+| Changed | 3 |
+| New | 0 |
 | Removed | 0 |
-| Unchanged | 8456 |
+| Unchanged | 8455 |
 | Status re-checked | 310 |
 
 ## Held Back by Reason
@@ -412,28 +412,28 @@ Provenance counts for included Wikidata titles before any manual override.
 
 | Field | Own data | Source work | Magazine | Franchise | Still empty |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `genres` | 1802 | 210 | 0 | 121 | 1214 |
-| `themes` | 810 | 122 | 0 | 60 | 2355 |
-| `demographics` | 20 | 3 | 549 | 13 | 2762 |
+| `genres` | 1746 | 200 | 0 | 119 | 1200 |
+| `themes` | 780 | 121 | 0 | 60 | 2304 |
+| `demographics` | 19 | 3 | 545 | 13 | 2685 |
 
 ## Top 30 Unmapped Labels
 
 | Rank | Label | Count |
 | ---: | --- | ---: |
-| 1 | `children's fiction` | 19 |
-| 2 | `science fiction video game` | 19 |
-| 3 | `bishōjo game` | 18 |
-| 4 | `anti-war fiction` | 17 |
-| 5 | `idol anime and manga` | 16 |
-| 6 | `comedy television series` | 15 |
-| 7 | `fantasy television series` | 15 |
-| 8 | `romance adventure game` | 15 |
-| 9 | `xianxia` | 15 |
-| 10 | `band anime and manga` | 14 |
-| 11 | `j-pop` | 14 |
-| 12 | `xuanhuan` | 14 |
-| 13 | `love triangle romance` | 13 |
-| 14 | `gacha game` | 11 |
+| 1 | `science fiction video game` | 19 |
+| 2 | `bishōjo game` | 18 |
+| 3 | `children's fiction` | 18 |
+| 4 | `idol anime and manga` | 16 |
+| 5 | `anti-war fiction` | 15 |
+| 6 | `fantasy television series` | 15 |
+| 7 | `romance adventure game` | 15 |
+| 8 | `xianxia` | 15 |
+| 9 | `comedy television series` | 14 |
+| 10 | `j-pop` | 14 |
+| 11 | `xuanhuan` | 14 |
+| 12 | `band anime and manga` | 12 |
+| 13 | `gacha game` | 11 |
+| 14 | `love triangle romance` | 11 |
 | 15 | `action television series` | 10 |
 | 16 | `adventure television series` | 10 |
 | 17 | `biopunk` | 10 |
@@ -441,15 +441,15 @@ Provenance counts for included Wikidata titles before any manual override.
 | 19 | `video game magazine` | 10 |
 | 20 | `action game` | 8 |
 | 21 | `action role-playing game` | 8 |
-| 22 | `adventure video game` | 8 |
-| 23 | `crossover fiction` | 8 |
-| 24 | `drama television series` | 8 |
-| 25 | `pirate fiction` | 8 |
-| 26 | `late-night anime` | 7 |
-| 27 | `otome game` | 7 |
-| 28 | `romantic fiction` | 7 |
-| 29 | `time-travel fiction` | 7 |
-| 30 | `kaiju` | 6 |
+| 22 | `crossover fiction` | 8 |
+| 23 | `drama television series` | 8 |
+| 24 | `pirate fiction` | 8 |
+| 25 | `adventure video game` | 7 |
+| 26 | `otome game` | 7 |
+| 27 | `romantic fiction` | 7 |
+| 28 | `time-travel fiction` | 7 |
+| 29 | `kaiju` | 6 |
+| 30 | `science fiction television series` | 6 |
 
 ## Field Fill Rates
 
@@ -457,13 +457,13 @@ Provenance counts for included Wikidata titles before any manual override.
 | --- | ---: | ---: |
 | `anime_id` | 8458 | 100.0% |
 | `title` | 8458 | 100.0% |
-| `english_title` | 8181 | 96.7% |
+| `english_title` | 8183 | 96.7% |
 | `japanese_title` | 8217 | 97.2% |
 | `synopsis` | 8458 | 100.0% |
 | `type` | 8458 | 100.0% |
 | `source` | 0 | 0.0% |
-| `episodes` | 4649 | 55.0% |
-| `status` | 6247 | 73.9% |
+| `episodes` | 4651 | 55.0% |
+| `status` | 6249 | 73.9% |
 | `duration` | 1572 | 18.6% |
 | `rating` | 173 | 2.0% |
 | `year` | 7528 | 89.0% |
@@ -476,7 +476,7 @@ Provenance counts for included Wikidata titles before any manual override.
 | `popularity` | 8458 | 100.0% |
 | `genres` | 5319 | 62.9% |
 | `explicit_genres` | 0 | 0.0% |
-| `themes` | 2155 | 25.5% |
+| `themes` | 2156 | 25.5% |
 | `demographics` | 1415 | 16.7% |
 | `studios` | 4965 | 58.7% |
 
@@ -501,23 +501,23 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | English P1476/P1448 | 0 |
 | English Wikipedia | 0 |
 | Romanised Japanese | 0 |
-| Japanese label | 58 |
+| Japanese label | 55 |
 | Still empty | 11 |
 
 ## Run Timing
 
 | Stage | Elapsed (s) |
 | --- | ---: |
-| Class discovery | 0.34 |
-| P4086 discovery | 0.19 |
-| Date modified check | 43.29 |
-| Item details | 38.11 |
+| Class discovery | 0.35 |
+| P4086 discovery | 0.16 |
+| Date modified check | 5.05 |
+| Item details | 10.41 |
 | Title fallback | 0.12 |
-| Enrichment | 25.81 |
-| Cross-reference check | 0.44 |
-| Collate & report | 0.35 |
-| Image coverage | 40.14 |
-| **Total** | **148.81** |
+| Enrichment | 8.27 |
+| Cross-reference check | 0.40 |
+| Collate & report | 0.48 |
+| Image coverage | 8.31 |
+| **Total** | **33.54** |
 
 ## Cross-Reference Admission
 
@@ -571,7 +571,7 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q57606006` | Larva Island | anilist:119837, mal:38446 | television series | `included_via_include_csv` |
 | `Q60602817` | Voice of Fox | anidb:13735, anilist:102385, ann:21265, kitsu:41942, mal:37106 | anime | `unclear_type` |
 | `Q64800360` | from ARGONAVIS | anidb:15256, anilist:113051, kitsu:42688, mal:40677 | musical group | `excluded` |
-| `Q105824348` | Schick x Evangelion | kitsu:11143, mal:31115 | anime, television advertisement | `excluded` |
+| `Q105824348` | Schick x Evangelion | kitsu:11143, mal:31115 | television advertisement, anime | `excluded` |
 | `Q107645602` | Mrs. Warabi | anidb:16413, anilist:180850, mal:49354 | anime | `unclear_type` |
 | `Q107881191` | Shelter | anidb:12482, anilist:97731, kitsu:12668, mal:34320 | animated music video | `excluded` |
 | `Q110946281` | The King's Avatar | anidb:12560, anilist:98861, mal:33926 | animated web series | `admitted` |
@@ -581,7 +581,7 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q134455263` | Let Me Check the Walkthrough First!? | anidb:17425, anilist:141882, mal:50571 | animated web series | `admitted` |
 | `Q135702172` | Disney Twisted-Wonderland: The Animation | anidb:16908, anilist:140291, ann:24872, mal:50139 | anime series | `admitted` |
 | `Q136027036` | Lord of Mysteries | mal:49818 | animated web series | `excluded` |
-| `Q136028097` | Lord of Mysteries: The Clown | anidb:19357, anilist:137667, mal:49818 | web series season, animated television season | `admitted` |
+| `Q136028097` | Lord of Mysteries: The Clown | anidb:19357, anilist:137667, mal:49818 | animated television season, web series season | `admitted` |
 | `Q136261721` | Dragon Raja II -The Mourner's Eyes- | anidb:19480, anilist:157692, mal:59662 | web series season | `admitted` |
 | `Q136409699` | Apprentice Nail Artist in a Foreign Land | anilist:199592, mal:62606 | anime project | `unclear_type` |
 | `Q136806568` | GAEA-TIMA the Gigantis | anilist:202385, ann:38020, mal:62967 | anime project | `unclear_type` |
@@ -596,7 +596,7 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q140436158` | Jurassic Shadows | anidb:20171, anilist:213879, ann:40275, mal:64556 | anime project | `unclear_type` |
 | `Q140455795` | Pleasant Goat Sports Game | anidb:16458, anilist:131567, mal:43982 | *(none)* | `unclear_type` |
 | `Q140461309` | Oriental Martial Academy | anilist:212969, mal:62707 | animated web series | `admitted` |
-| `Q140639674` | White Lightning Season 2 | anilist:216175, mal:64653 | animated television season, web series season | `admitted` |
+| `Q140639674` | White Lightning Season 2 | anilist:216175, mal:64653 | web series season, animated television season | `admitted` |
 | `Q141099224` | パンダ李 第1期 | anidb:20232, anilist:211220, mal:63987 | animated television season, web series season | `admitted` |
 | `Q141246391` | Pleasant Goat and Big Big Wolf: Mighty Little Defenders | anidb:16478, anilist:131727, mal:43999 | *(none)* | `unclear_type` |
 | `Q141246665` | Pleasant Goat and Big Big Wolf – Flying Island: The Sky Adventure | anidb:16477, anilist:131726, mal:43998 | *(none)* | `unclear_type` |
