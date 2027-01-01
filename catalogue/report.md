@@ -1,13 +1,13 @@
 # AniMend Wikidata Catalogue Report
 
-- **Generated (UTC):** 2026-12-31
-- **Mode used:** incremental (auto -> incremental (state valid, fingerprint matches, full refresh 4.0 days old))
+- **Generated (UTC):** 2027-01-01
+- **Mode used:** incremental (auto -> incremental (state valid, fingerprint matches, full refresh 5.1 days old))
 - **Total titles:** 8459
 - **Held back titles:** 395
 - **Excluded titles (`exclude.csv`):** 25
 - Adult titles included (tagged Rx - Hentai): 173
-- **Wikidata (auto):** 2343
-- **Wikidata (unchanged preserved):** 6116
+- **Wikidata (auto):** 1002
+- **Wikidata (unchanged preserved):** 7457
 - **Wikidata (with manual override):** 0
 - **Manual (existing ID / QID-only / new):** 0 / 0 / 0
 
@@ -15,11 +15,11 @@
 
 | Metric | Count |
 | --- | ---: |
-| Changed | 0 |
-| New | 1 |
+| Changed | 89 |
+| New | 0 |
 | Removed | 0 |
-| Unchanged | 8458 |
-| Status re-checked | 310 |
+| Unchanged | 8370 |
+| Status re-checked | 260 |
 
 ## Held Back by Reason
 
@@ -412,44 +412,44 @@ Provenance counts for included Wikidata titles before any manual override.
 
 | Field | Own data | Source work | Magazine | Franchise | Still empty |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `genres` | 1165 | 166 | 0 | 111 | 901 |
-| `themes` | 506 | 104 | 0 | 53 | 1680 |
-| `demographics` | 10 | 2 | 455 | 12 | 1864 |
+| `genres` | 475 | 79 | 0 | 103 | 345 |
+| `themes` | 203 | 50 | 0 | 46 | 703 |
+| `demographics` | 8 | 0 | 192 | 13 | 789 |
 
 ## Top 30 Unmapped Labels
 
 | Rank | Label | Count |
 | ---: | --- | ---: |
-| 1 | `science fiction video game` | 18 |
-| 2 | `xianxia` | 15 |
-| 3 | `xuanhuan` | 14 |
-| 4 | `fantasy television series` | 13 |
-| 5 | `j-pop` | 11 |
-| 6 | `romance adventure game` | 11 |
-| 7 | `action television series` | 10 |
-| 8 | `anti-war fiction` | 10 |
-| 9 | `bishōjo game` | 10 |
-| 10 | `children's fiction` | 10 |
-| 11 | `gacha game` | 10 |
-| 12 | `adventure television series` | 9 |
-| 13 | `idol anime and manga` | 9 |
-| 14 | `love triangle romance` | 9 |
-| 15 | `video game magazine` | 9 |
-| 16 | `dating sim` | 8 |
-| 17 | `band anime and manga` | 7 |
-| 18 | `comedy television series` | 7 |
-| 19 | `drama television series` | 7 |
-| 20 | `light novel` | 7 |
-| 21 | `romantic fiction` | 7 |
-| 22 | `action game` | 6 |
-| 23 | `kaiju` | 6 |
-| 24 | `otome game` | 6 |
-| 25 | `tactical role-playing game` | 6 |
-| 26 | `time-travel fiction` | 6 |
-| 27 | `action role-playing game` | 5 |
-| 28 | `anime/manga style` | 5 |
-| 29 | `biopunk` | 5 |
-| 30 | `crossover fiction` | 5 |
+| 1 | `xianxia` | 13 |
+| 2 | `xuanhuan` | 11 |
+| 3 | `fantasy television series` | 9 |
+| 4 | `action television series` | 8 |
+| 5 | `idol anime and manga` | 7 |
+| 6 | `science fiction video game` | 7 |
+| 7 | `animated film` | 6 |
+| 8 | `anti-war fiction` | 6 |
+| 9 | `love triangle romance` | 6 |
+| 10 | `pirate fiction` | 6 |
+| 11 | `adventure television series` | 5 |
+| 12 | `biopunk` | 5 |
+| 13 | `children's fiction` | 5 |
+| 14 | `fantasy literature` | 5 |
+| 15 | `light novel` | 5 |
+| 16 | `anti-war film` | 4 |
+| 17 | `gacha game` | 4 |
+| 18 | `turn-based japanese role-playing game` | 4 |
+| 19 | `action game` | 3 |
+| 20 | `band anime and manga` | 3 |
+| 21 | `bildungsroman` | 3 |
+| 22 | `comedy television series` | 3 |
+| 23 | `late-night anime` | 3 |
+| 24 | `tactical role-playing game` | 3 |
+| 25 | `time-travel fiction` | 3 |
+| 26 | `web fiction` | 3 |
+| 27 | `xuanhuan novel` | 3 |
+| 28 | `action and adventure television program` | 2 |
+| 29 | `action role-playing game` | 2 |
+| 30 | `action-adventure television series` | 2 |
 
 ## Field Fill Rates
 
@@ -463,7 +463,7 @@ Provenance counts for included Wikidata titles before any manual override.
 | `type` | 8459 | 100.0% |
 | `source` | 0 | 0.0% |
 | `episodes` | 4651 | 55.0% |
-| `status` | 6249 | 73.9% |
+| `status` | 6164 | 72.9% |
 | `duration` | 1572 | 18.6% |
 | `rating` | 173 | 2.0% |
 | `year` | 7528 | 89.0% |
@@ -501,31 +501,31 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | English P1476/P1448 | 0 |
 | English Wikipedia | 0 |
 | Romanised Japanese | 0 |
-| Japanese label | 55 |
+| Japanese label | 37 |
 | Still empty | 11 |
 
 ## Run Timing
 
 | Stage | Elapsed (s) |
 | --- | ---: |
-| Class discovery | 0.26 |
-| P4086 discovery | 0.29 |
-| Date modified check | 6.73 |
-| Item details | 13.88 |
-| Title fallback | 0.35 |
-| Enrichment | 12.27 |
-| Cross-reference check | 0.61 |
-| Collate & report | 0.42 |
-| Image coverage | 13.49 |
-| **Total** | **48.29** |
+| Class discovery | 0.38 |
+| P4086 discovery | 0.20 |
+| Date modified check | 20.53 |
+| Item details | 8.18 |
+| Title fallback | 0.18 |
+| Enrichment | 5.70 |
+| Cross-reference check | 0.28 |
+| Collate & report | 0.16 |
+| Image coverage | 12.04 |
+| **Total** | **47.65** |
 
 ## Cross-Reference Admission
 
 - **Admission enabled:** `True`
-- **Candidates evaluated:** 80
-- **Would-admit:** 20
-- **Admitted:** 18
-- **Included via include.csv:** 2
+- **Candidates evaluated:** 72
+- **Would-admit:** 12
+- **Admitted:** 11
+- **Included via include.csv:** 1
 - **Held back for unclear type:** 34
 - **Rejected by rule a (insufficient external IDs):** 1
 - **Rejected by rule b (no qualifying class label / ID count):** 1
@@ -539,7 +539,6 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q1122254` | Golgo 13 | anidb:5746, anilist:4039, ann:9341, kitsu:3426, mal:4039 | media franchise | `excluded` |
 | `Q1302248` | Super Street Fighter IV | anidb:7321, anilist:8026, kitsu:5176, mal:8026 | video game, esports discipline | `excluded` |
 | `Q2291886` | Compiler | anidb:1590, anilist:3026, ann:131, kitsu:13132, mal:3026 | manga series | `excluded` |
-| `Q2419200` | Tokimeki Memorial Only Love | anilist:1555, ann:6825, mal:1555 | anime television program | `admitted` |
 | `Q2553095` | Kekko Kamen | anidb:1867, anilist:2525, ann:688, kitsu:2290, mal:2525 | film series | `excluded` |
 | `Q2632547` | Devilman | anidb:1236, anilist:2252, ann:578, kitsu:2040, mal:2252 | manga, conflation | `excluded` |
 | `Q3695858` | Minna Agechau | anidb:3357, anilist:4688, ann:5360, kitsu:3739, mal:4688 | film series | `unclear_type` |
@@ -562,30 +561,25 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q22127920` | Doamaiger D | anidb:10857, anilist:20873, kitsu:9735, mal:27785 | anime | `unclear_type` |
 | `Q22129016` | Tabimachi Late Show | anidb:11835, anilist:21544, ann:17911, kitsu:11668, mal:32309 | anime | `unclear_type` |
 | `Q28065884` | 22/7 | anidb:13399, anilist:101776, kitsu:40868, mal:36191 | female idol group, girl group | `excluded` |
-| `Q28411489` | Twin Detectives | anidb:13351, anilist:98863, kitsu:12544, mal:33969 | manhua series, webcomic | `excluded` |
+| `Q28411489` | Twin Detectives | anidb:13351, anilist:98863, kitsu:12544, mal:33969 | webcomic, manhua series | `excluded` |
 | `Q28692441` | Love Rice | anidb:12553, anilist:97862, kitsu:13148, mal:34402 | anime | `unclear_type` |
 | `Q48744620` | Korogashi-ya no Pun | anilist:186745, mal:35700 | *(none)* | `unclear_type` |
 | `Q55524468` | Keifuku-san | anidb:13697, anilist:101034, ann:20789, kitsu:14141, mal:36156 | anime, direct-to-video | `unclear_type` |
 | `Q56345309` | Dragon Ball Z Kai: The Final Chapters | anidb:10452, anilist:20635, kitsu:8351, mal:22777 | anime television program | `admitted` |
-| `Q57606006` | Larva Island | anilist:119837, mal:38446 | television series | `included_via_include_csv` |
+| `Q57174099` | Mo Dao Zu Shi | anidb:14162, anilist:101972, kitsu:41036, mal:37208 | animated web series | `admitted` |
 | `Q60602817` | Voice of Fox | anidb:13735, anilist:102385, ann:21265, kitsu:41942, mal:37106 | anime | `unclear_type` |
 | `Q64800360` | from ARGONAVIS | anidb:15256, anilist:113051, kitsu:42688, mal:40677 | musical group | `excluded` |
-| `Q105824348` | Schick x Evangelion | kitsu:11143, mal:31115 | television advertisement, anime | `excluded` |
+| `Q105824348` | Schick x Evangelion | kitsu:11143, mal:31115 | anime, television advertisement | `excluded` |
 | `Q107645602` | Mrs. Warabi | anidb:16413, anilist:180850, mal:49354 | anime | `unclear_type` |
 | `Q107881191` | Shelter | anidb:12482, anilist:97731, kitsu:12668, mal:34320 | animated music video | `excluded` |
 | `Q110946281` | The King's Avatar | anidb:12560, anilist:98861, mal:33926 | animated web series | `admitted` |
 | `Q118876026` | Gosu | anidb:17990, anilist:163991, ann:27920, mal:55034 | webtoon, manhwa series | `excluded` |
 | `Q125975706` | Ninja Skooler | anidb:18644, anilist:177636, ann:32740, mal:58879 | anime project | `unclear_type` |
 | `Q130326053` | Patlabor EZY | anidb:13226, anilist:113555, mal:59889 | anime project | `unclear_type` |
-| `Q134455263` | Let Me Check the Walkthrough First!? | anidb:17425, anilist:141882, mal:50571 | animated web series | `admitted` |
-| `Q135702172` | Disney Twisted-Wonderland: The Animation | anidb:16908, anilist:140291, ann:24872, mal:50139 | anime series | `admitted` |
 | `Q136027036` | Lord of Mysteries | mal:49818 | animated web series | `excluded` |
-| `Q136028097` | Lord of Mysteries: The Clown | anidb:19357, anilist:137667, mal:49818 | animated television season, web series season | `admitted` |
-| `Q136261721` | Dragon Raja II -The Mourner's Eyes- | anidb:19480, anilist:157692, mal:59662 | web series season | `admitted` |
 | `Q136409699` | Apprentice Nail Artist in a Foreign Land | anilist:199592, mal:62606 | anime project | `unclear_type` |
 | `Q136806568` | GAEA-TIMA the Gigantis | anilist:202385, ann:38020, mal:62967 | anime project | `unclear_type` |
 | `Q137104038` | The First Order 2 | anidb:19264, anilist:206283, mal:62945 | animated television season, web series season | `admitted` |
-| `Q137670145` | Hitori No Shita - The Outcast: Season 1 | anidb:12200, anilist:21840, ann:18478, kitsu:12250, mal:33421 | animated television season, web series season | `admitted` |
 | `Q137716812` | The Person I Loved Asked Me to Die in My Sister’s Stead | anidb:19815, anilist:205619, ann:38259, mal:63268 | anime project | `unclear_type` |
 | `Q137802665` | Rakshasa Street 5 | anidb:20604, anilist:202846, mal:62958 | web series season | `admitted` |
 | `Q138427053` | Neon Genesis Evangelion | anilist:208192, mal:63534 | anime project | `excluded` |
@@ -610,9 +604,7 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q142331169` | Umineko When They Cry | anidb:20577, anilist:220419, mal:65585 | anime project | `unclear_type` |
 | `Q142442346` | Tales of Reincarnation in Maydare | mal:65682 | anime project | `unclear_type` |
 | `Q142543955` | DemVAMPS | mal:65170 | *(none)* | `unclear_type` |
-| `Q142840119` | Crowned in a Hundred Days Season 1 | anidb:20151, anilist:213484, mal:62957 | animated television season, web series season | `admitted` |
-| `Q143133030` | White Cat Legend Season 2 | anidb:17853, anilist:121514, kitsu:da-li-si-rizhi-2, mal:50240 | web series season | `admitted` |
-| `Q143133525` | White Cat Legend Season 1 | anidb:15514, anilist:114119, kitsu:43165, mal:38742 | web series season | `admitted` |
+| `Q142840119` | Crowned in a Hundred Days Season 1 | anidb:20151, anilist:213484, mal:62957 | web series season, animated television season | `admitted` |
 | `Q143168701` | この恋で鼻血を止めて 第1期 | anidb:18748, mal:59012 | web series season | `rule_a` |
 
 ## Image Coverage
@@ -622,18 +614,18 @@ Report-only coverage from Wikidata image statements and Wikimedia Commons extmet
 | Property | Label | Titles |
 | --- | --- | ---: |
 | `P3383` | Film poster | 0 |
-| `P154` | Logo | 402 |
+| `P154` | Logo | 403 |
 | `P18` | Image | 78 |
 
 | Licence Group | Files |
 | --- | ---: |
-| CC0/public domain | 446 |
+| CC0/public domain | 447 |
 | CC BY | 10 |
 | CC BY-SA | 18 |
 | NC/ND | 0 |
 | unknown | 3 |
 
-- **Titles with at least one image in an acceptable licence (CC0/public domain, CC BY, CC BY-SA):** 472
+- **Titles with at least one image in an acceptable licence (CC0/public domain, CC BY, CC BY-SA):** 473
 
 ### Example Titles (up to 20)
 
@@ -668,7 +660,7 @@ Report-only coverage from Wikidata image statements and Wikimedia Commons extmet
 
 | QID | Title | Language labels | Country labels |
 | --- | --- | --- | --- |
-| `Q823376` | Die Bambus-Bären-Bande | French | Germany, France |
+| `Q823376` | Die Bambus-Bären-Bande | French | France, Germany |
 | `Q838313` | Around the World with Willy Fog | Spanish | Spain |
 | `Q913207` | Once Upon a Time... Life | French | France |
 | `Q1106732` | Ark | English | United States |
