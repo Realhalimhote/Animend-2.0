@@ -1,13 +1,13 @@
 # AniMend Wikidata Catalogue Report
 
-- **Generated (UTC):** 2027-01-01
-- **Mode used:** incremental (auto -> incremental (state valid, fingerprint matches, full refresh 5.1 days old))
+- **Generated (UTC):** 2027-01-02
+- **Mode used:** incremental (auto -> incremental (state valid, fingerprint matches, full refresh 6.0 days old))
 - **Total titles:** 8459
-- **Held back titles:** 395
+- **Held back titles:** 396
 - **Excluded titles (`exclude.csv`):** 25
 - Adult titles included (tagged Rx - Hentai): 173
-- **Wikidata (auto):** 1002
-- **Wikidata (unchanged preserved):** 7457
+- **Wikidata (auto):** 948
+- **Wikidata (unchanged preserved):** 7511
 - **Wikidata (with manual override):** 0
 - **Manual (existing ID / QID-only / new):** 0 / 0 / 0
 
@@ -15,11 +15,11 @@
 
 | Metric | Count |
 | --- | ---: |
-| Changed | 89 |
+| Changed | 3 |
 | New | 0 |
 | Removed | 0 |
-| Unchanged | 8370 |
-| Status re-checked | 260 |
+| Unchanged | 8456 |
+| Status re-checked | 258 |
 
 ## Held Back by Reason
 
@@ -27,7 +27,7 @@
 | --- | ---: |
 | `umbrella_series` | 338 |
 | `unclear_type` | 34 |
-| `no_title` | 11 |
+| `no_title` | 12 |
 | `not_japanese_or_chinese` | 10 |
 | `unrecognised_format` | 2 |
 
@@ -412,44 +412,44 @@ Provenance counts for included Wikidata titles before any manual override.
 
 | Field | Own data | Source work | Magazine | Franchise | Still empty |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `genres` | 475 | 79 | 0 | 103 | 345 |
-| `themes` | 203 | 50 | 0 | 46 | 703 |
-| `demographics` | 8 | 0 | 192 | 13 | 789 |
+| `genres` | 466 | 72 | 0 | 112 | 298 |
+| `themes` | 192 | 52 | 0 | 52 | 652 |
+| `demographics` | 7 | 0 | 179 | 13 | 749 |
 
 ## Top 30 Unmapped Labels
 
 | Rank | Label | Count |
 | ---: | --- | ---: |
 | 1 | `xianxia` | 13 |
-| 2 | `xuanhuan` | 11 |
-| 3 | `fantasy television series` | 9 |
-| 4 | `action television series` | 8 |
-| 5 | `idol anime and manga` | 7 |
-| 6 | `science fiction video game` | 7 |
-| 7 | `animated film` | 6 |
+| 2 | `xuanhuan` | 10 |
+| 3 | `animated film` | 8 |
+| 4 | `idol anime and manga` | 8 |
+| 5 | `science fiction video game` | 8 |
+| 6 | `action television series` | 7 |
+| 7 | `fantasy television series` | 7 |
 | 8 | `anti-war fiction` | 6 |
 | 9 | `love triangle romance` | 6 |
 | 10 | `pirate fiction` | 6 |
-| 11 | `adventure television series` | 5 |
-| 12 | `biopunk` | 5 |
-| 13 | `children's fiction` | 5 |
-| 14 | `fantasy literature` | 5 |
-| 15 | `light novel` | 5 |
-| 16 | `anti-war film` | 4 |
-| 17 | `gacha game` | 4 |
-| 18 | `turn-based japanese role-playing game` | 4 |
-| 19 | `action game` | 3 |
-| 20 | `band anime and manga` | 3 |
-| 21 | `bildungsroman` | 3 |
-| 22 | `comedy television series` | 3 |
-| 23 | `late-night anime` | 3 |
-| 24 | `tactical role-playing game` | 3 |
-| 25 | `time-travel fiction` | 3 |
-| 26 | `web fiction` | 3 |
-| 27 | `xuanhuan novel` | 3 |
-| 28 | `action and adventure television program` | 2 |
-| 29 | `action role-playing game` | 2 |
-| 30 | `action-adventure television series` | 2 |
+| 11 | `biopunk` | 5 |
+| 12 | `children's fiction` | 5 |
+| 13 | `fantasy literature` | 5 |
+| 14 | `light novel` | 5 |
+| 15 | `action game` | 4 |
+| 16 | `adventure television series` | 4 |
+| 17 | `band anime and manga` | 4 |
+| 18 | `gacha game` | 4 |
+| 19 | `turn-based japanese role-playing game` | 4 |
+| 20 | `action role-playing game` | 3 |
+| 21 | `anti-war film` | 3 |
+| 22 | `battle royale anime and manga` | 3 |
+| 23 | `bildungsroman` | 3 |
+| 24 | `comedy television series` | 3 |
+| 25 | `tactical role-playing game` | 3 |
+| 26 | `time-travel fiction` | 3 |
+| 27 | `web fiction` | 3 |
+| 28 | `xuanhuan novel` | 3 |
+| 29 | `action-adventure television series` | 2 |
+| 30 | `alternate history` | 2 |
 
 ## Field Fill Rates
 
@@ -484,7 +484,7 @@ Provenance counts for included Wikidata titles before any manual override.
 
 | Class / Property | Label | Items |
 | --- | --- | ---: |
-| `P4086` | MyAnimeList anime ID (discovery only) | 7402 |
+| `P4086` | MyAnimeList anime ID (discovery only) | 7403 |
 | `Q63952888` | anime television series | 4696 |
 | `Q20650540` | anime film | 1216 |
 | `Q220898` | original video animation | 673 |
@@ -501,30 +501,30 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | English P1476/P1448 | 0 |
 | English Wikipedia | 0 |
 | Romanised Japanese | 0 |
-| Japanese label | 37 |
-| Still empty | 11 |
+| Japanese label | 22 |
+| Still empty | 12 |
 
 ## Run Timing
 
 | Stage | Elapsed (s) |
 | --- | ---: |
-| Class discovery | 0.38 |
-| P4086 discovery | 0.20 |
-| Date modified check | 20.53 |
-| Item details | 8.18 |
-| Title fallback | 0.18 |
-| Enrichment | 5.70 |
-| Cross-reference check | 0.28 |
-| Collate & report | 0.16 |
-| Image coverage | 12.04 |
-| **Total** | **47.65** |
+| Class discovery | 0.23 |
+| P4086 discovery | 0.17 |
+| Date modified check | 6.95 |
+| Item details | 6.36 |
+| Title fallback | 0.11 |
+| Enrichment | 5.90 |
+| Cross-reference check | 0.77 |
+| Collate & report | 0.27 |
+| Image coverage | 12.57 |
+| **Total** | **33.34** |
 
 ## Cross-Reference Admission
 
 - **Admission enabled:** `True`
-- **Candidates evaluated:** 72
-- **Would-admit:** 12
-- **Admitted:** 11
+- **Candidates evaluated:** 74
+- **Would-admit:** 14
+- **Admitted:** 13
 - **Included via include.csv:** 1
 - **Held back for unclear type:** 34
 - **Rejected by rule a (insufficient external IDs):** 1
@@ -554,14 +554,14 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q11605236` | Crimson Wolf | anidb:1466, anilist:6090, kitsu:4420, mal:6090 | anime | `unclear_type` |
 | `Q12594696` | Milo's Bug Quest | anidb:13194, mal:48197 | television program | `included_via_include_csv` |
 | `Q12620638` | Fairy Dick | anidb:3628, anilist:7625, kitsu:5058, mal:7625 | anime | `unclear_type` |
-| `Q15267922` | Chain Chronicle | anidb:10971, anilist:20986, ann:16638, kitsu:10071, mal:28833 | video game, anime | `excluded` |
+| `Q15267922` | Chain Chronicle | anidb:10971, anilist:20986, ann:16638, kitsu:10071, mal:28833 | anime, video game | `excluded` |
 | `Q17216128` | Heritage from Father | anilist:2190, mal:2190 | video game | `excluded` |
 | `Q19954356` | Bikini Warriors | anidb:11251, anilist:21192, ann:17084, kitsu:10920, mal:30782 | media franchise | `rule_b` |
 | `Q22124166` | Nemurenu Yoru no Chiisana Ohanashi | anilist:165983, ann:21647, mal:27843 | *(none)* | `unclear_type` |
 | `Q22127920` | Doamaiger D | anidb:10857, anilist:20873, kitsu:9735, mal:27785 | anime | `unclear_type` |
 | `Q22129016` | Tabimachi Late Show | anidb:11835, anilist:21544, ann:17911, kitsu:11668, mal:32309 | anime | `unclear_type` |
-| `Q28065884` | 22/7 | anidb:13399, anilist:101776, kitsu:40868, mal:36191 | female idol group, girl group | `excluded` |
-| `Q28411489` | Twin Detectives | anidb:13351, anilist:98863, kitsu:12544, mal:33969 | webcomic, manhua series | `excluded` |
+| `Q28065884` | 22/7 | anidb:13399, anilist:101776, kitsu:40868, mal:36191 | girl group, female idol group | `excluded` |
+| `Q28411489` | Twin Detectives | anidb:13351, anilist:98863, kitsu:12544, mal:33969 | manhua series, webcomic | `excluded` |
 | `Q28692441` | Love Rice | anidb:12553, anilist:97862, kitsu:13148, mal:34402 | anime | `unclear_type` |
 | `Q48744620` | Korogashi-ya no Pun | anilist:186745, mal:35700 | *(none)* | `unclear_type` |
 | `Q55524468` | Keifuku-san | anidb:13697, anilist:101034, ann:20789, kitsu:14141, mal:36156 | anime, direct-to-video | `unclear_type` |
@@ -579,7 +579,7 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q136027036` | Lord of Mysteries | mal:49818 | animated web series | `excluded` |
 | `Q136409699` | Apprentice Nail Artist in a Foreign Land | anilist:199592, mal:62606 | anime project | `unclear_type` |
 | `Q136806568` | GAEA-TIMA the Gigantis | anilist:202385, ann:38020, mal:62967 | anime project | `unclear_type` |
-| `Q137104038` | The First Order 2 | anidb:19264, anilist:206283, mal:62945 | animated television season, web series season | `admitted` |
+| `Q137104038` | The First Order 2 | anidb:19264, anilist:206283, mal:62945 | web series season, animated television season | `admitted` |
 | `Q137716812` | The Person I Loved Asked Me to Die in My Sister’s Stead | anidb:19815, anilist:205619, ann:38259, mal:63268 | anime project | `unclear_type` |
 | `Q137802665` | Rakshasa Street 5 | anidb:20604, anilist:202846, mal:62958 | web series season | `admitted` |
 | `Q138427053` | Neon Genesis Evangelion | anilist:208192, mal:63534 | anime project | `excluded` |
@@ -604,7 +604,9 @@ Fallback title resolution for Wikidata items missing both `en` and `mul` labels.
 | `Q142331169` | Umineko When They Cry | anidb:20577, anilist:220419, mal:65585 | anime project | `unclear_type` |
 | `Q142442346` | Tales of Reincarnation in Maydare | mal:65682 | anime project | `unclear_type` |
 | `Q142543955` | DemVAMPS | mal:65170 | *(none)* | `unclear_type` |
-| `Q142840119` | Crowned in a Hundred Days Season 1 | anidb:20151, anilist:213484, mal:62957 | web series season, animated television season | `admitted` |
+| `Q142840119` | Crowned in a Hundred Days Season 1 | anidb:20151, anilist:213484, mal:62957 | animated television season, web series season | `admitted` |
+| `Q143133030` | White Cat Legend Season 2 | anidb:17853, anilist:121514, kitsu:45489, mal:50240 | web series season | `admitted` |
+| `Q143133167` | White Cat Legend Season 3 | anidb:20478, anilist:168085, kitsu:51158, mal:60598 | web series season | `admitted` |
 | `Q143168701` | この恋で鼻血を止めて 第1期 | anidb:18748, mal:59012 | web series season | `rule_a` |
 
 ## Image Coverage
@@ -614,18 +616,18 @@ Report-only coverage from Wikidata image statements and Wikimedia Commons extmet
 | Property | Label | Titles |
 | --- | --- | ---: |
 | `P3383` | Film poster | 0 |
-| `P154` | Logo | 403 |
+| `P154` | Logo | 404 |
 | `P18` | Image | 78 |
 
 | Licence Group | Files |
 | --- | ---: |
-| CC0/public domain | 447 |
+| CC0/public domain | 448 |
 | CC BY | 10 |
 | CC BY-SA | 18 |
 | NC/ND | 0 |
 | unknown | 3 |
 
-- **Titles with at least one image in an acceptable licence (CC0/public domain, CC BY, CC BY-SA):** 473
+- **Titles with at least one image in an acceptable licence (CC0/public domain, CC BY, CC BY-SA):** 474
 
 ### Example Titles (up to 20)
 
